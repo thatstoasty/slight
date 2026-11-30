@@ -11,11 +11,14 @@ See the official documentation for more information:
 
 from slight.c.types import MutExternalPointer, sqlite3_backup
 from slight.connection import Connection
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
+from slight.error import SqliteError
 
 
-@explicit_destroy("You must call `.finish()` to finish the backup before the `Backup` is destroyed.")
-struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where False, Movable):
+struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
+    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed.",
+    Movable
+):
     """A handle to an in-progress online backup operation, copying the
     contents of one database connection into another.
 
@@ -57,7 +60,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where
         source: Pointer[Connection, Self.source_origin],
         var dest_schema: String = "main",
         var source_schema: String = "main",
-    ) raises:
+    ) raises SqliteError:
         """Initializes a new backup operation.
 
         Args:
@@ -89,9 +92,9 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where
             Error: If the underlying SQLite call fails.
         """
         var rc = self.source[].db.backup_step(self.handle, n_pages)
-        if rc == SQLite3Result.DONE:
+        if rc == SqliteResult.DONE:
             return False
-        elif rc == SQLite3Result.OK:
+        elif rc == SqliteResult.OK:
             return True
         else:
             raise self.dest[].decode_error(rc)

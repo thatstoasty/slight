@@ -21,7 +21,7 @@ from slight.limits import Limit
 from slight.params import Params
 from slight.pragma import Sql
 from slight.raw_statement import RawStatement
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.row import Int, Row, RowTransformFn  # RowIndex extension for Int
 from slight.statement import Statement
 from slight.transaction import Savepoint, Transaction, TransactionBehavior
@@ -47,6 +47,7 @@ from slight.vtab import (
     VTabColumnFn,
     VTabRowidFn,
 )
+from slight.error import SqliteError
 
 
 struct Connection(Movable):
@@ -165,7 +166,7 @@ struct Connection(Movable):
         """
         return self.db.unsafe_ptr().unsafe_origin_cast[origin]()
 
-    def raise_if_error(self, code: SQLite3Result) raises:
+    def raise_if_error(self, code: SqliteResult) raises SqliteError:
         """Raises if the SQLite error code is not `SQLITE_OK`.
 
         Args:
@@ -176,7 +177,7 @@ struct Connection(Movable):
         """
         self.db.raise_if_error(code)
 
-    def error_code(self) -> SQLite3Result:
+    def error_code(self) -> SqliteResult:
         """Returns the primary result code of the most recent failed call on this connection.
 
         Errors raised by slight are plain `Error`s whose message includes the code, e.g.
@@ -186,7 +187,7 @@ struct Connection(Movable):
 
         ```mojo
         from slight import Connection
-        from slight.result import SQLite3Result
+        from slight.result import SqliteResult
 
         def main() raises:
             var db = Connection.open_in_memory()
@@ -194,29 +195,29 @@ struct Connection(Movable):
             try:
                 _ = db.execute("INSERT INTO t VALUES (1)")
             except e:
-                if db.error_code() == SQLite3Result.CONSTRAINT:
+                if db.error_code() == SqliteResult.CONSTRAINT:
                     print("duplicate:", db.extended_error_code().name())
         ```
 
         Returns:
-            The primary result code, e.g. `SQLite3Result.CONSTRAINT`.
+            The primary result code, e.g. `SqliteResult.CONSTRAINT`.
         """
         return self.db.error_code()
 
-    def extended_error_code(self) -> SQLite3Result:
+    def extended_error_code(self) -> SqliteResult:
         """Returns the extended result code of the most recent failed call on this connection.
 
         Extended codes refine the primary code, e.g. `SQLITE_CONSTRAINT_UNIQUE` or
         `SQLITE_CONSTRAINT_NOTNULL` rather than just `SQLITE_CONSTRAINT`. Use
-        `SQLite3Result.primary()` to get the primary code back. See `error_code()` for when the
+        `SqliteResult.primary()` to get the primary code back. See `error_code()` for when the
         value is meaningful.
 
         Returns:
-            The extended result code, e.g. `SQLite3Result.CONSTRAINT_UNIQUE`.
+            The extended result code, e.g. `SqliteResult.CONSTRAINT_UNIQUE`.
         """
         return self.db.extended_error_code()
 
-    def error_msg(self, code: SQLite3Result) -> Optional[String]:
+    def error_msg(self, code: SqliteResult) -> Optional[String]:
         """Checks for the error message set in sqlite3, or what the description of the provided code is.
 
         Args:
@@ -227,14 +228,14 @@ struct Connection(Movable):
         """
         return self.db.error_msg(code)
 
-    def decode_error(self, code: SQLite3Result) -> Error:
+    def decode_error(self, code: SqliteResult) -> SqliteError:
         """Return an error if the SQLite error code is not `SQLITE_OK`.
 
         Args:
             code: The SQLite error code.
 
         Returns:
-            Error: If the SQLite error code is not `SQLITE_OK`.
+            SqliteError: If the SQLite error code is not `SQLITE_OK`.
         """
         return self.db.decode_error(code)
 
@@ -258,7 +259,7 @@ struct Connection(Movable):
         """
         return self.db.is_busy()
 
-    def interrupt(mut self) -> None:
+    def interrupt(mut self):
         """Interrupts the longest-running query currently executing on this
         connection, causing it to abort at its earliest opportunity.
 
@@ -295,7 +296,7 @@ struct Connection(Movable):
         """
         return self.db.total_changes()
 
-    def prepare(mut self, sql: String, flags: PrepFlag = PrepFlag.NONE) raises -> Statement[origin_of(self)]:
+    def prepare(mut self, sql: String, flags: PrepFlag = PrepFlag.NONE) raises SqliteError -> Statement[origin_of(self)]:
         """Prepares a SQL statement for execution.
 
         Args:
@@ -566,9 +567,10 @@ struct Connection(Movable):
             Error: If the underlying SQLite call fails.
         """
         sqlite_ffi()[].require_function("sqlite3_table_column_metadata")
-        var not_null: Int32 = 0
-        var primary_key: Int32 = 0
-        var auto_inc: Int32 = 0
+        # Wrapped in `Some` so SQLite is asked to fill them in; None would skip that output.
+        var not_null: Optional[Int32] = Int32(0)
+        var primary_key: Optional[Int32] = Int32(0)
+        var auto_inc: Optional[Int32] = Int32(0)
         var data_type: Optional[String] = None
         var coll_seq: Optional[String] = None
 
@@ -587,11 +589,11 @@ struct Connection(Movable):
         )
 
         return ColumnMetadata(
-            data_type=data_type.value() if data_type else Optional[String](None),
-            collation_sequence=coll_seq.value() if coll_seq else Optional[String](None),
-            not_null=not_null != 0,
-            primary_key=primary_key != 0,
-            auto_increment=auto_inc != 0,
+            data_type=data_type^,
+            collation_sequence=coll_seq^,
+            not_null=not_null.value() != 0,
+            primary_key=primary_key.value() != 0,
+            auto_increment=auto_inc.value() != 0,
         )
 
     def exists(
@@ -614,21 +616,27 @@ struct Connection(Movable):
             Error: If the underlying SQLite call fails with an unexpected error.
         """
         sqlite_ffi()[].require_function("sqlite3_table_column_metadata")
+        # Only the result code matters here; the string outputs are discarded and the flags skipped.
+        var data_type: Optional[String] = None
+        var coll_seq: Optional[String] = None
+        var not_null: Optional[Int32] = None
+        var primary_key: Optional[Int32] = None
+        var auto_inc: Optional[Int32] = None
         var r = sqlite_ffi()[].table_column_metadata(
             self.db.db,
             table,
             db,
             column,
-            None,
-            None,
-            None,
-            None,
-            None,
+            data_type,
+            coll_seq,
+            not_null,
+            primary_key,
+            auto_inc,
         )
 
-        if r == SQLite3Result.OK:
+        if r == SqliteResult.OK:
             return True
-        elif r == SQLite3Result.ERROR:
+        elif r == SqliteResult.ERROR:
             return False
         else:
             raise self.decode_error(r)
@@ -744,7 +752,7 @@ struct Connection(Movable):
         query.push_pragma(pragma, schema)
         return self.one_row[transform](String(query))
 
-    def pragma_query[callback: def(Row) raises thin -> None](mut self, schema: Optional[String], pragma: String) raises:
+    def pragma_query[callback: def(Row) raises thin](mut self, schema: Optional[String], pragma: String) raises:
         """Query the current rows/values of a pragma.
 
         Prefer [PRAGMA function](https://sqlite.org/pragma.html#pragfunc) introduced in SQLite 3.20:
@@ -783,7 +791,7 @@ struct Connection(Movable):
         rows.raise_if_error()
 
     def pragma[
-        T: AnyType, //, callback: def(Row) raises thin -> None
+        T: AnyType, //, callback: def(Row) raises thin
     ](mut self, pragma: StringSpan, value: T, schema: Optional[String] = None,) raises:
         """Query the current value(s) of a pragma associated with a value.
 
@@ -1420,7 +1428,7 @@ struct Connection(Movable):
         unregister it.
 
         Args:
-            callback: A `def() -> None` callback.
+            callback: A `def()` callback.
         """
         self.db.register_rollback_hook(callback)
 
@@ -1437,7 +1445,7 @@ struct Connection(Movable):
         unregister it.
 
         Args:
-            callback: A `def(UpdateOperation, String, String, Int64) -> None`
+            callback: A `def(UpdateOperation, String, String, Int64)`
                 callback receiving the operation type, database name, table
                 name, and rowid of the affected row.
         """
@@ -1628,7 +1636,7 @@ struct Connection(Movable):
         sqlite_ffi()[].require_function("sqlite3_deserialize")
         self.db.deserialize(data^, schema, read_only)
 
-    def is_locked(self, rc: SQLite3Result) -> Bool:
+    def is_locked(self, rc: SqliteResult) -> Bool:
         """Check whether a result code indicates shared-cache lock contention.
 
         Args:
@@ -1639,7 +1647,7 @@ struct Connection(Movable):
         """
         return self.db.is_locked(rc)
 
-    def wait_for_unlock_notify(mut self) -> SQLite3Result:
+    def wait_for_unlock_notify(mut self) -> SqliteResult:
         """Block until an unlock-notify callback fires, then return SQLITE_OK.
 
         Should only be called after a `SQLITE_LOCKED` result in shared-cache mode.

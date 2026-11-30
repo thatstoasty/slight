@@ -11,7 +11,7 @@ implementation returns to choose between borrowing and owning.
 """
 
 
-__enum Value(Copyable, Defaultable, Writable):
+__union Value(Copyable, Defaultable, Writable):
     """An owning dynamic SQL value.
 
     This mirrors `ValueRef`, but every payload is owned rather than borrowed,
@@ -22,7 +22,7 @@ __enum Value(Copyable, Defaultable, Writable):
     value directly; `match` arms such as `case .null:` are unaffected.
     """
 
-    case null
+    case null()
     """An owned SQL NULL value."""
     case integer(Int64)
     """An owned SQL INTEGER value."""
@@ -32,10 +32,6 @@ __enum Value(Copyable, Defaultable, Writable):
     """An owned SQL TEXT value."""
     case blob(List[Byte])
     """An owned SQL BLOB value."""
-
-    def __init__(out self):
-        """Initialize a NULL value."""
-        self = materialize[Self.null]()
 
     def write_to(self, mut writer: Some[Writer]):
         """Write the string representation of the SQL value to the given writer.
@@ -47,7 +43,7 @@ __enum Value(Copyable, Defaultable, Writable):
             writer: The writer to which the string representation will be written.
         """
         match self:
-            case .null:
+            case .null():
                 writer.write("NULL")
             case .integer(value):
                 writer.write(value)

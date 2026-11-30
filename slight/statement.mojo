@@ -5,12 +5,12 @@ from std.utils import Variant
 from std.ffi import c_char, CStringSpan
 from slight.c.raw_bindings import sqlite3_stmt
 from slight.c.types import MutExternalPointer, ResultDestructorFn
-from slight.sqlite_string import SQLiteMallocString
+from slight.sqlite_string import SqliteMallocString
 from slight.connection import Connection
 from slight.params import List, Params
 from slight.raw_statement import RawStatement
 from slight.trace import StatementStatus
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.row import MappedRows, Row, Rows, TypedRows, RowTransformFn
 from slight.types.from_sql import FromSQL
 from slight.types.to_sql import ToSQL, ToSqlOutput
@@ -278,7 +278,7 @@ struct Statement[conn: MutOrigin](Movable):
                 except e:
                     abort(String(e))
 
-    def finalize(deinit self) raises -> None:
+    def finalize(deinit self) raises:
         """Finalizes the statement and releases its resources.
 
         After calling this method, the statement should not be used again.
@@ -298,14 +298,14 @@ struct Statement[conn: MutOrigin](Movable):
             Error: If an error occurs during statement execution.
         """
         var r = self.stmt.step()
-        if r == SQLite3Result.ROW:
+        if r == SqliteResult.ROW:
             return True
-        elif r == SQLite3Result.DONE:
+        elif r == SqliteResult.DONE:
             return False
         else:
             raise self.connection[].decode_error(r)
 
-    def reset(mut self) raises -> None:
+    def reset(mut self) raises:
         """Resets the statement to its initial state for re-execution.
 
         This allows the statement to be executed again with the same or different
@@ -334,10 +334,10 @@ struct Statement[conn: MutOrigin](Movable):
         var r = self.stmt.step()
         var rr = self.stmt.reset()
 
-        if r == SQLite3Result.DONE:
+        if r == SqliteResult.DONE:
             self.connection[].raise_if_error(rr)
             return self.connection[].changes()
-        elif r == SQLite3Result.ROW:
+        elif r == SqliteResult.ROW:
             raise Error("Query returned rows.")
         else:
             raise self.connection[].decode_error(r)
@@ -370,7 +370,7 @@ struct Statement[conn: MutOrigin](Movable):
         params.bind(self)
         return self._execute()
 
-    def bind_null(mut self, index: UInt) raises -> None:
+    def bind_null(mut self, index: UInt) raises:
         """Binds a NULL value to the specified parameter.
 
         Args:
@@ -381,7 +381,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         self.connection[].raise_if_error(self.stmt.bind_null(index))
 
-    def bind_int64(mut self, index: UInt, value: Int64) raises -> None:
+    def bind_int64(mut self, index: UInt, value: Int64) raises:
         """Binds a 64-bit integer value to the specified parameter.
 
         Args:
@@ -393,7 +393,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         self.connection[].raise_if_error(self.stmt.bind_int64(index, value))
 
-    def bind_double(mut self, index: UInt, value: Float64) raises -> None:
+    def bind_double(mut self, index: UInt, value: Float64) raises:
         """Binds a double-precision float value to the specified parameter.
 
         Args:
@@ -405,7 +405,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         self.connection[].raise_if_error(self.stmt.bind_double(index, value))
 
-    def bind_text[origin: ImmOrigin, //](mut self, index: UInt, value: StringSpan[origin]) raises -> None:
+    def bind_text[origin: ImmOrigin, //](mut self, index: UInt, value: StringSpan[origin]) raises:
         """Binds a text string value to the specified parameter.
 
         The text is borrowed rather than copied on the Mojo side; SQLite is
@@ -426,7 +426,7 @@ struct Statement[conn: MutOrigin](Movable):
         # Enforce transient destructor so sqlite copies the data.
         self.connection[].raise_if_error(self.stmt.bind_text(index, value, DestructorHint.transient.destructor()))
 
-    def bind_blob[origin: ImmOrigin, //](mut self, index: UInt, value: ImmSpan[Byte, origin]) raises -> None:
+    def bind_blob[origin: ImmOrigin, //](mut self, index: UInt, value: ImmSpan[Byte, origin]) raises:
         """Binds a blob value to the specified parameter.
 
         Args:
@@ -699,7 +699,7 @@ struct Statement[conn: MutOrigin](Movable):
             raise Error("No rows returned by query.")
         return row.value().get[T](0)
 
-    def clear_bindings(mut self) raises -> None:
+    def clear_bindings(mut self) raises:
         """Clears all bound parameters from the statement.
 
         This resets the statement's parameter bindings, allowing you to

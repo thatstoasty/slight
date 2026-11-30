@@ -131,3 +131,26 @@ __enum DestructorHint(ImplicitlyCopyable, Writable):
             case .transient:
                 sentinel = -1
         return Pointer(to=sentinel).unsafe_bitcast[ResultDestructorFn]()[]
+
+
+__enum StatementReadOnly(ImplicitlyCopyable, Writable, Equatable):
+    """Enum representing if a database is read-only, read/write, or couldn't be found in a Connection."""
+
+    case read_write
+    """Sqlite returned 0, indicating the database is read/write."""
+    case read_only
+    """Sqlite returned 1, indicating the database is read only."""
+    case does_not_exist
+    """Sqlite returned -1, indicating the database name does not exist on the connection."""
+
+
+__enum StatementIsExplain(ImplicitlyCopyable, Writable, Equatable):
+    """Enum representing if a statement is an explain, explain query plan, or other."""
+
+    case explain
+    """Statement is an EXPLAIN."""
+    case explain_query_plan
+    """Statement is an EXPLAIN QUERY PLAN."""
+    case other
+    """The statement is an ordinary statement or a NULL pointer."""
+

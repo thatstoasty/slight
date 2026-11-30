@@ -15,9 +15,11 @@ See:
 """
 
 from std.ffi import c_char, c_int, CStringSpan
+from slight.error import SqliteError
 from slight.c.raw_bindings import sqlite3_connection, sqlite3_stmt
 from slight.c.types import MutExternalPointer
 from slight.api import sqlite_ffi
+from slight.result import SqliteResult
 
 
 # ── Trace event codes (bitmask) ────────────────────────────────────────
@@ -312,12 +314,11 @@ struct TraceEvent:
             The statement's SQL text, or an empty string if unavailable.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        var sql_ptr = sqlite_ffi()[].sql(stmt)
-        if not sql_ptr:
+        guard case .Some(sql) = sqlite_ffi()[].sql(stmt) else:
             return ""
-        return String(CStringSpan(unsafe_from_ptr=sql_ptr.value()))
+        return String(sql)
 
-    def expanded_sql(self) raises -> String:
+    def expanded_sql(self) raises SqliteError -> String:
         """Return expanded SQL (parameters substituted) from the statement.
 
         Valid for STMT, PROFILE, and ROW events.
@@ -329,8 +330,9 @@ struct TraceEvent:
             Error: If the expanded SQL string cannot be allocated due to an OOM error.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        var s = sqlite_ffi()[].expanded_sql(stmt)
-        return String(s.as_string_slice())
+        guard case .Some(str) = sqlite_ffi()[].expanded_sql(stmt) else:
+            raise SqliteError(SqliteResult.NO_MEM, "")
+        return String(str.as_string_slice())
 
     def duration_ns(self) -> Int64:
         """Return elapsed wall-clock time in nanoseconds.
@@ -356,7 +358,7 @@ struct TraceEvent:
             The current value of the counter.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        return sqlite_ffi()[].stmt_status(stmt, c_int(status.value), c_int(0))
+        return sqlite_ffi()[].stmt_status(stmt, status.value, 0)
 
     def is_autocommit(self) -> Bool:
         """Test whether the connection is in auto-commit mode.
@@ -379,11 +381,10 @@ struct TraceEvent:
         """
         var db = self._p.unsafe_bitcast[sqlite3_connection]()
         var db_name = "main"
-        var file = sqlite_ffi()[].db_filename(db, db_name)
-        if not file:
+        guard case .Some(file) = sqlite_ffi()[].db_filename(db, db_name) else:
             return None
 
-        var s = String(file.value())
+        var s = String(file)
         if s.byte_length() == 0:
             return None
 
@@ -418,10 +419,7 @@ def _trace_v2_callback(
     var fn_as_int = Int(ctx)
     var callback = Pointer(to=fn_as_int).unsafe_bitcast[TraceFn]()[]
     callback(TraceEvent(evt, p, x))
-    return c_int(0)
-
-
-# ── Free function: log ─────────────────────────────────────────────────
+    return 0
 
 
 def log(err_code: Int32, mut msg: String):
@@ -434,4 +432,4 @@ def log(err_code: Int32, mut msg: String):
         err_code: An SQLite error code to associate with the message.
         msg: The log message text.
     """
-    sqlite_ffi()[].log(c_int(err_code), msg)
+    sqlite_ffi()[].log(err_code, msg)

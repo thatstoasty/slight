@@ -37,65 +37,6 @@ comptime ImmExternalStringSlice = StringSpan[origin=ImmUntrackedOrigin]
 comptime MutExternalStringSlice = StringSpan[origin=MutUntrackedOrigin]
 """Mutable External StringSpan. This points to data owned by SQLite and may be modified by Mojo code."""
 
-comptime SQLITE_OPEN_READONLY: c_int = 0x00000001  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Read Only."""
-comptime SQLITE_OPEN_READWRITE: c_int = 0x00000002  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Read Write."""
-comptime SQLITE_OPEN_CREATE: c_int = 0x00000004  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Create (if the database file does not exist)."""
-comptime SQLITE_OPEN_DELETEONCLOSE: c_int = 0x00000008  # VFS only
-"""SQLITE Open Flag: Delete the database file when the connection is closed."""
-comptime SQLITE_OPEN_EXCLUSIVE: c_int = 0x00000010  # VFS only
-"""SQLITE Open Flag: Fail if the database file already exists."""
-comptime SQLITE_OPEN_AUTOPROXY: c_int = 0x00000020  # VFS only
-"""SQLITE Open Flag: Automatically use a proxy if the file is not accessible."""
-comptime SQLITE_OPEN_URI: c_int = 0x00000040  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Interpret the filename as a URI with query parameters."""
-comptime SQLITE_OPEN_MEMORY: c_int = 0x00000080  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Open an in-memory database."""
-comptime SQLITE_OPEN_MAIN_DB: c_int = 0x00000100  # VFS only
-"""SQLITE Open Flag: Open the main database file."""
-comptime SQLITE_OPEN_TEMP_DB: c_int = 0x00000200  # VFS only
-"""SQLITE Open Flag: Open the temporary database file."""
-comptime SQLITE_OPEN_TRANSIENT_DB: c_int = 0x00000400  # VFS only
-"""SQLITE Open Flag: Open a transient database that is automatically deleted when the connection is closed."""
-comptime SQLITE_OPEN_MAIN_JOURNAL: c_int = 0x00000800  # VFS only
-"""SQLITE Open Flag: Open the main journal file."""
-comptime SQLITE_OPEN_TEMP_JOURNAL: c_int = 0x00001000  # VFS only
-"""SQLITE Open Flag: Open the temporary journal file."""
-comptime SQLITE_OPEN_SUBJOURNAL: c_int = 0x00002000  # VFS only
-"""SQLITE Open Flag: Open the sub-journal file."""
-comptime SQLITE_OPEN_SUPER_JOURNAL: c_int = 0x00004000  # VFS only
-"""SQLITE Open Flag: Open the super-journal file."""
-comptime SQLITE_OPEN_NOMUTEX: c_int = 0x00008000  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Do not use mutexes. The connection will be single-threaded."""
-comptime SQLITE_OPEN_FULLMUTEX: c_int = 0x00010000  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Use mutexes for serialized threading mode."""
-comptime SQLITE_OPEN_SHAREDCACHE: c_int = 0x00020000  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Enable shared cache mode for the connection."""
-comptime SQLITE_OPEN_PRIVATECACHE: c_int = 0x00040000  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Disable shared cache mode for the connection."""
-comptime SQLITE_OPEN_WAL: c_int = 0x00080000  # VFS only
-"""SQLITE Open Flag: Open the database in WAL mode."""
-comptime SQLITE_OPEN_NOFOLLOW: c_int = 0x01000000  # Ok for sqlite3_open_v2()
-"""SQLITE Open Flag: Do not follow symbolic links when opening the database file."""
-comptime SQLITE_OPEN_EXRESCODE: c_int = 0x02000000  # Extended result codes
-"""SQLITE Open Flag: Return extended error codes from sqlite3_open_v2()."""
-
-comptime SQLITE_SERIALIZE_NOCOPY: c_uint = 0x0001
-"""SQLITE Serialize Flag: Return a pointer to the database's own in-memory buffer
-instead of a fresh copy. Only succeeds if the database is already entirely
-in-memory and contiguous; the caller must not free the returned pointer."""
-
-comptime SQLITE_DESERIALIZE_FREEONCLOSE: c_uint = 0x0001
-"""SQLITE Deserialize Flag: SQLite will call `sqlite3_free()` on the supplied
-buffer when the database connection closes."""
-comptime SQLITE_DESERIALIZE_RESIZEABLE: c_uint = 0x0002
-"""SQLITE Deserialize Flag: Allow SQLite to grow the buffer using
-`sqlite3_realloc64()` if the database needs to expand."""
-comptime SQLITE_DESERIALIZE_READONLY: c_uint = 0x0004
-"""SQLITE Deserialize Flag: Treat the deserialized database as read-only."""
-
 comptime SQLITE_OK: c_int = 0
 """SQLITE Result Code: Successful result."""
 comptime SQLITE_ERROR: c_int = 1
@@ -154,12 +95,495 @@ comptime SQLITE_NOTICE: c_int = 27
 """SQLITE Result Code: Notifications from sqlite3_log()."""
 comptime SQLITE_WARNING: c_int = 28
 """SQLITE Result Code: Warnings from sqlite3_log()."""
-comptime SQLITE_LOCKED_SHAREDCACHE: c_int = 262
-"""SQLITE Extended Result Code: SQLITE_LOCKED with shared cache."""
 comptime SQLITE_ROW: c_int = 100
 """SQLITE Result Code: sqlite3_step() has another row ready."""
 comptime SQLITE_DONE: c_int = 101
 """SQLITE Result Code: sqlite3_step() has finished executing."""
+comptime SQLITE_ERROR_MISSING_COLLSEQ: c_int = 257
+comptime SQLITE_ERROR_RETRY: c_int = 513
+comptime SQLITE_ERROR_SNAPSHOT: c_int = 769
+comptime SQLITE_IOERR_READ: c_int = 266
+comptime SQLITE_IOERR_SHORT_READ: c_int = 522
+comptime SQLITE_IOERR_WRITE: c_int = 778
+comptime SQLITE_IOERR_FSYNC: c_int = 1034
+comptime SQLITE_IOERR_DIR_FSYNC: c_int = 1290
+comptime SQLITE_IOERR_TRUNCATE: c_int = 1546
+comptime SQLITE_IOERR_FSTAT: c_int = 1802
+comptime SQLITE_IOERR_UNLOCK: c_int = 2058
+comptime SQLITE_IOERR_RDLOCK: c_int = 2314
+comptime SQLITE_IOERR_DELETE: c_int = 2570
+comptime SQLITE_IOERR_BLOCKED: c_int = 2826
+comptime SQLITE_IOERR_NOMEM: c_int = 3082
+comptime SQLITE_IOERR_ACCESS: c_int = 3338
+comptime SQLITE_IOERR_CHECKRESERVEDLOCK: c_int = 3594
+comptime SQLITE_IOERR_LOCK: c_int = 3850
+comptime SQLITE_IOERR_CLOSE: c_int = 4106
+comptime SQLITE_IOERR_DIR_CLOSE: c_int = 4362
+comptime SQLITE_IOERR_SHMOPEN: c_int = 4618
+comptime SQLITE_IOERR_SHMSIZE: c_int = 4874
+comptime SQLITE_IOERR_SHMLOCK: c_int = 5130
+comptime SQLITE_IOERR_SHMMAP: c_int = 5386
+comptime SQLITE_IOERR_SEEK: c_int = 5642
+comptime SQLITE_IOERR_DELETE_NOENT: c_int = 5898
+comptime SQLITE_IOERR_MMAP: c_int = 6154
+comptime SQLITE_IOERR_GETTEMPPATH: c_int = 6410
+comptime SQLITE_IOERR_CONVPATH: c_int = 6666
+comptime SQLITE_IOERR_VNODE: c_int = 6922
+comptime SQLITE_IOERR_AUTH: c_int = 7178
+comptime SQLITE_IOERR_BEGIN_ATOMIC: c_int = 7434
+comptime SQLITE_IOERR_COMMIT_ATOMIC: c_int = 7690
+comptime SQLITE_IOERR_ROLLBACK_ATOMIC: c_int = 7946
+comptime SQLITE_IOERR_DATA: c_int = 8202
+comptime SQLITE_IOERR_CORRUPTFS: c_int = 8458
+comptime SQLITE_IOERR_IN_PAGE: c_int = 8714
+comptime SQLITE_LOCKED_SHAREDCACHE: c_int = 262
+"""SQLITE Extended Result Code: SQLITE_LOCKED with shared cache."""
+comptime SQLITE_LOCKED_VTAB: c_int = 518
+comptime SQLITE_BUSY_RECOVERY: c_int = 261
+comptime SQLITE_BUSY_SNAPSHOT: c_int = 517
+comptime SQLITE_BUSY_TIMEOUT: c_int = 773
+comptime SQLITE_CANTOPEN_NOTEMPDIR: c_int = 270
+comptime SQLITE_CANTOPEN_ISDIR: c_int = 526
+comptime SQLITE_CANTOPEN_FULLPATH: c_int = 782
+comptime SQLITE_CANTOPEN_CONVPATH: c_int = 1038
+comptime SQLITE_CANTOPEN_DIRTYWAL: c_int = 1294
+comptime SQLITE_CANTOPEN_SYMLINK: c_int = 1550
+comptime SQLITE_CORRUPT_VTAB: c_int = 267
+comptime SQLITE_CORRUPT_SEQUENCE: c_int = 523
+comptime SQLITE_CORRUPT_INDEX: c_int = 779
+comptime SQLITE_READONLY_RECOVERY: c_int = 264
+comptime SQLITE_READONLY_CANTLOCK: c_int = 520
+comptime SQLITE_READONLY_ROLLBACK: c_int = 776
+comptime SQLITE_READONLY_DBMOVED: c_int = 1032
+comptime SQLITE_READONLY_CANTINIT: c_int = 1288
+comptime SQLITE_READONLY_DIRECTORY: c_int = 1544
+comptime SQLITE_ABORT_ROLLBACK: c_int = 516
+comptime SQLITE_CONSTRAINT_CHECK: c_int = 275
+comptime SQLITE_CONSTRAINT_COMMITHOOK: c_int = 531
+comptime SQLITE_CONSTRAINT_FOREIGNKEY: c_int = 787
+comptime SQLITE_CONSTRAINT_FUNCTION: c_int = 1043
+comptime SQLITE_CONSTRAINT_NOTNULL: c_int = 1299
+comptime SQLITE_CONSTRAINT_PRIMARYKEY: c_int = 1555
+comptime SQLITE_CONSTRAINT_TRIGGER: c_int = 1811
+comptime SQLITE_CONSTRAINT_UNIQUE: c_int = 2067
+comptime SQLITE_CONSTRAINT_VTAB: c_int = 2323
+comptime SQLITE_CONSTRAINT_ROWID: c_int = 2579
+comptime SQLITE_CONSTRAINT_PINNED: c_int = 2835
+comptime SQLITE_CONSTRAINT_DATATYPE: c_int = 3091
+comptime SQLITE_NOTICE_RECOVER_WAL: c_int = 283
+comptime SQLITE_NOTICE_RECOVER_ROLLBACK: c_int = 539
+comptime SQLITE_NOTICE_RBU: c_int = 795
+comptime SQLITE_WARNING_AUTOINDEX: c_int = 284
+comptime SQLITE_AUTH_USER: c_int = 279
+comptime SQLITE_OK_LOAD_PERMANENTLY: c_int = 256
+comptime SQLITE_OK_SYMLINK: c_int = 512
+comptime SQLITE_OPEN_READONLY: c_int = 0x00000001  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Read Only."""
+comptime SQLITE_OPEN_READWRITE: c_int = 0x00000002  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Read Write."""
+comptime SQLITE_OPEN_CREATE: c_int = 0x00000004  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Create (if the database file does not exist)."""
+comptime SQLITE_OPEN_DELETEONCLOSE: c_int = 0x00000008  # VFS only
+"""SQLITE Open Flag: Delete the database file when the connection is closed."""
+comptime SQLITE_OPEN_EXCLUSIVE: c_int = 0x00000010  # VFS only
+"""SQLITE Open Flag: Fail if the database file already exists."""
+comptime SQLITE_OPEN_AUTOPROXY: c_int = 0x00000020  # VFS only
+"""SQLITE Open Flag: Automatically use a proxy if the file is not accessible."""
+comptime SQLITE_OPEN_URI: c_int = 0x00000040  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Interpret the filename as a URI with query parameters."""
+comptime SQLITE_OPEN_MEMORY: c_int = 0x00000080  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Open an in-memory database."""
+comptime SQLITE_OPEN_MAIN_DB: c_int = 0x00000100  # VFS only
+"""SQLITE Open Flag: Open the main database file."""
+comptime SQLITE_OPEN_TEMP_DB: c_int = 0x00000200  # VFS only
+"""SQLITE Open Flag: Open the temporary database file."""
+comptime SQLITE_OPEN_TRANSIENT_DB: c_int = 0x00000400  # VFS only
+"""SQLITE Open Flag: Open a transient database that is automatically deleted when the connection is closed."""
+comptime SQLITE_OPEN_MAIN_JOURNAL: c_int = 0x00000800  # VFS only
+"""SQLITE Open Flag: Open the main journal file."""
+comptime SQLITE_OPEN_TEMP_JOURNAL: c_int = 0x00001000  # VFS only
+"""SQLITE Open Flag: Open the temporary journal file."""
+comptime SQLITE_OPEN_SUBJOURNAL: c_int = 0x00002000  # VFS only
+"""SQLITE Open Flag: Open the sub-journal file."""
+comptime SQLITE_OPEN_SUPER_JOURNAL: c_int = 0x00004000  # VFS only
+"""SQLITE Open Flag: Open the super-journal file."""
+comptime SQLITE_OPEN_NOMUTEX: c_int = 0x00008000  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Do not use mutexes. The connection will be single-threaded."""
+comptime SQLITE_OPEN_FULLMUTEX: c_int = 0x00010000  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Use mutexes for serialized threading mode."""
+comptime SQLITE_OPEN_SHAREDCACHE: c_int = 0x00020000  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Enable shared cache mode for the connection."""
+comptime SQLITE_OPEN_PRIVATECACHE: c_int = 0x00040000  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Disable shared cache mode for the connection."""
+comptime SQLITE_OPEN_WAL: c_int = 0x00080000  # VFS only
+"""SQLITE Open Flag: Open the database in WAL mode."""
+comptime SQLITE_OPEN_NOFOLLOW: c_int = 0x01000000  # Ok for sqlite3_open_v2()
+"""SQLITE Open Flag: Do not follow symbolic links when opening the database file."""
+comptime SQLITE_OPEN_EXRESCODE: c_int = 0x02000000  # Extended result codes
+"""SQLITE Open Flag: Return extended error codes from sqlite3_open_v2()."""
+comptime SQLITE_OPEN_MASTER_JOURNAL: c_int = 16384
+comptime SQLITE_IOCAP_ATOMIC: c_int = 1
+comptime SQLITE_IOCAP_ATOMIC512: c_int = 2
+comptime SQLITE_IOCAP_ATOMIC1K: c_int = 4
+comptime SQLITE_IOCAP_ATOMIC2K: c_int = 8
+comptime SQLITE_IOCAP_ATOMIC4K: c_int = 16
+comptime SQLITE_IOCAP_ATOMIC8K: c_int = 32
+comptime SQLITE_IOCAP_ATOMIC16K: c_int = 64
+comptime SQLITE_IOCAP_ATOMIC32K: c_int = 128
+comptime SQLITE_IOCAP_ATOMIC64K: c_int = 256
+comptime SQLITE_IOCAP_SAFE_APPEND: c_int = 512
+comptime SQLITE_IOCAP_SEQUENTIAL: c_int = 1024
+comptime SQLITE_IOCAP_UNDELETABLE_WHEN_OPEN: c_int = 2048
+comptime SQLITE_IOCAP_POWERSAFE_OVERWRITE: c_int = 4096
+comptime SQLITE_IOCAP_IMMUTABLE: c_int = 8192
+comptime SQLITE_IOCAP_BATCH_ATOMIC: c_int = 16384
+comptime SQLITE_LOCK_NONE: c_int = 0
+comptime SQLITE_LOCK_SHARED: c_int = 1
+comptime SQLITE_LOCK_RESERVED: c_int = 2
+comptime SQLITE_LOCK_PENDING: c_int = 3
+comptime SQLITE_LOCK_EXCLUSIVE: c_int = 4
+comptime SQLITE_SYNC_NORMAL: c_int = 2
+comptime SQLITE_SYNC_FULL: c_int = 3
+comptime SQLITE_SYNC_DATAONLY: c_int = 16
+comptime SQLITE_FCNTL_LOCKSTATE: c_int = 1
+comptime SQLITE_FCNTL_GET_LOCKPROXYFILE: c_int = 2
+comptime SQLITE_FCNTL_SET_LOCKPROXYFILE: c_int = 3
+comptime SQLITE_FCNTL_LAST_ERRNO: c_int = 4
+comptime SQLITE_FCNTL_SIZE_HINT: c_int = 5
+comptime SQLITE_FCNTL_CHUNK_SIZE: c_int = 6
+comptime SQLITE_FCNTL_FILE_POINTER: c_int = 7
+comptime SQLITE_FCNTL_SYNC_OMITTED: c_int = 8
+comptime SQLITE_FCNTL_WIN32_AV_RETRY: c_int = 9
+comptime SQLITE_FCNTL_PERSIST_WAL: c_int = 10
+comptime SQLITE_FCNTL_OVERWRITE: c_int = 11
+comptime SQLITE_FCNTL_VFSNAME: c_int = 12
+comptime SQLITE_FCNTL_POWERSAFE_OVERWRITE: c_int = 13
+comptime SQLITE_FCNTL_PRAGMA: c_int = 14
+comptime SQLITE_FCNTL_BUSYHANDLER: c_int = 15
+comptime SQLITE_FCNTL_TEMPFILENAME: c_int = 16
+comptime SQLITE_FCNTL_MMAP_SIZE: c_int = 18
+comptime SQLITE_FCNTL_TRACE: c_int = 19
+comptime SQLITE_FCNTL_HAS_MOVED: c_int = 20
+comptime SQLITE_FCNTL_SYNC: c_int = 21
+comptime SQLITE_FCNTL_COMMIT_PHASETWO: c_int = 22
+comptime SQLITE_FCNTL_WIN32_SET_HANDLE: c_int = 23
+comptime SQLITE_FCNTL_WAL_BLOCK: c_int = 24
+comptime SQLITE_FCNTL_ZIPVFS: c_int = 25
+comptime SQLITE_FCNTL_RBU: c_int = 26
+comptime SQLITE_FCNTL_VFS_POINTER: c_int = 27
+comptime SQLITE_FCNTL_JOURNAL_POINTER: c_int = 28
+comptime SQLITE_FCNTL_WIN32_GET_HANDLE: c_int = 29
+comptime SQLITE_FCNTL_PDB: c_int = 30
+comptime SQLITE_FCNTL_BEGIN_ATOMIC_WRITE: c_int = 31
+comptime SQLITE_FCNTL_COMMIT_ATOMIC_WRITE: c_int = 32
+comptime SQLITE_FCNTL_ROLLBACK_ATOMIC_WRITE: c_int = 33
+comptime SQLITE_FCNTL_LOCK_TIMEOUT: c_int = 34
+comptime SQLITE_FCNTL_DATA_VERSION: c_int = 35
+comptime SQLITE_FCNTL_SIZE_LIMIT: c_int = 36
+comptime SQLITE_FCNTL_CKPT_DONE: c_int = 37
+comptime SQLITE_FCNTL_RESERVE_BYTES: c_int = 38
+comptime SQLITE_FCNTL_CKPT_START: c_int = 39
+comptime SQLITE_FCNTL_EXTERNAL_READER: c_int = 40
+comptime SQLITE_FCNTL_CKSM_FILE: c_int = 41
+comptime SQLITE_FCNTL_RESET_CACHE: c_int = 42
+comptime SQLITE_GET_LOCKPROXYFILE: c_int = 2
+comptime SQLITE_SET_LOCKPROXYFILE: c_int = 3
+comptime SQLITE_LAST_ERRNO: c_int = 4
+comptime SQLITE_ACCESS_EXISTS: c_int = 0
+comptime SQLITE_ACCESS_READWRITE: c_int = 1
+comptime SQLITE_ACCESS_READ: c_int = 2
+comptime SQLITE_SHM_UNLOCK: c_int = 1
+comptime SQLITE_SHM_LOCK: c_int = 2
+comptime SQLITE_SHM_SHARED: c_int = 4
+comptime SQLITE_SHM_EXCLUSIVE: c_int = 8
+comptime SQLITE_SHM_NLOCK: c_int = 8
+comptime SQLITE_CONFIG_SINGLETHREAD: c_int = 1
+comptime SQLITE_CONFIG_MULTITHREAD: c_int = 2
+comptime SQLITE_CONFIG_SERIALIZED: c_int = 3
+comptime SQLITE_CONFIG_MALLOC: c_int = 4
+comptime SQLITE_CONFIG_GETMALLOC: c_int = 5
+comptime SQLITE_CONFIG_SCRATCH: c_int = 6
+comptime SQLITE_CONFIG_PAGECACHE: c_int = 7
+comptime SQLITE_CONFIG_HEAP: c_int = 8
+comptime SQLITE_CONFIG_MEMSTATUS: c_int = 9
+comptime SQLITE_CONFIG_MUTEX: c_int = 10
+comptime SQLITE_CONFIG_GETMUTEX: c_int = 11
+comptime SQLITE_CONFIG_LOOKASIDE: c_int = 13
+comptime SQLITE_CONFIG_PCACHE: c_int = 14
+comptime SQLITE_CONFIG_GETPCACHE: c_int = 15
+comptime SQLITE_CONFIG_LOG: c_int = 16
+comptime SQLITE_CONFIG_URI: c_int = 17
+comptime SQLITE_CONFIG_PCACHE2: c_int = 18
+comptime SQLITE_CONFIG_GETPCACHE2: c_int = 19
+comptime SQLITE_CONFIG_COVERING_INDEX_SCAN: c_int = 20
+comptime SQLITE_CONFIG_SQLLOG: c_int = 21
+comptime SQLITE_CONFIG_MMAP_SIZE: c_int = 22
+comptime SQLITE_CONFIG_WIN32_HEAPSIZE: c_int = 23
+comptime SQLITE_CONFIG_PCACHE_HDRSZ: c_int = 24
+comptime SQLITE_CONFIG_PMASZ: c_int = 25
+comptime SQLITE_CONFIG_STMTJRNL_SPILL: c_int = 26
+comptime SQLITE_CONFIG_SMALL_MALLOC: c_int = 27
+comptime SQLITE_CONFIG_SORTERREF_SIZE: c_int = 28
+comptime SQLITE_CONFIG_MEMDB_MAXSIZE: c_int = 29
+comptime SQLITE_CONFIG_ROWID_IN_VIEW: c_int = 30
+comptime SQLITE_DBCONFIG_MAINDBNAME: c_int = 1000
+comptime SQLITE_DBCONFIG_LOOKASIDE: c_int = 1001
+comptime SQLITE_DBCONFIG_ENABLE_FKEY: c_int = 1002
+comptime SQLITE_DBCONFIG_ENABLE_TRIGGER: c_int = 1003
+comptime SQLITE_DBCONFIG_ENABLE_FTS3_TOKENIZER: c_int = 1004
+comptime SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION: c_int = 1005
+comptime SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE: c_int = 1006
+comptime SQLITE_DBCONFIG_ENABLE_QPSG: c_int = 1007
+comptime SQLITE_DBCONFIG_TRIGGER_EQP: c_int = 1008
+comptime SQLITE_DBCONFIG_RESET_DATABASE: c_int = 1009
+comptime SQLITE_DBCONFIG_DEFENSIVE: c_int = 1010
+comptime SQLITE_DBCONFIG_WRITABLE_SCHEMA: c_int = 1011
+comptime SQLITE_DBCONFIG_LEGACY_ALTER_TABLE: c_int = 1012
+comptime SQLITE_DBCONFIG_DQS_DML: c_int = 1013
+comptime SQLITE_DBCONFIG_DQS_DDL: c_int = 1014
+comptime SQLITE_DBCONFIG_ENABLE_VIEW: c_int = 1015
+comptime SQLITE_DBCONFIG_LEGACY_FILE_FORMAT: c_int = 1016
+comptime SQLITE_DBCONFIG_TRUSTED_SCHEMA: c_int = 1017
+comptime SQLITE_DBCONFIG_STMT_SCANSTATUS: c_int = 1018
+comptime SQLITE_DBCONFIG_REVERSE_SCANORDER: c_int = 1019
+comptime SQLITE_DBCONFIG_MAX: c_int = 1019
+comptime SQLITE_DENY: c_int = 1
+comptime SQLITE_IGNORE: c_int = 2
+comptime SQLITE_CREATE_INDEX: c_int = 1
+comptime SQLITE_CREATE_TABLE: c_int = 2
+comptime SQLITE_CREATE_TEMP_INDEX: c_int = 3
+comptime SQLITE_CREATE_TEMP_TABLE: c_int = 4
+comptime SQLITE_CREATE_TEMP_TRIGGER: c_int = 5
+comptime SQLITE_CREATE_TEMP_VIEW: c_int = 6
+comptime SQLITE_CREATE_TRIGGER: c_int = 7
+comptime SQLITE_CREATE_VIEW: c_int = 8
+comptime SQLITE_DELETE: c_int = 9
+comptime SQLITE_DROP_INDEX: c_int = 10
+comptime SQLITE_DROP_TABLE: c_int = 11
+comptime SQLITE_DROP_TEMP_INDEX: c_int = 12
+comptime SQLITE_DROP_TEMP_TABLE: c_int = 13
+comptime SQLITE_DROP_TEMP_TRIGGER: c_int = 14
+comptime SQLITE_DROP_TEMP_VIEW: c_int = 15
+comptime SQLITE_DROP_TRIGGER: c_int = 16
+comptime SQLITE_DROP_VIEW: c_int = 17
+comptime SQLITE_INSERT: c_int = 18
+comptime SQLITE_PRAGMA: c_int = 19
+comptime SQLITE_READ: c_int = 20
+comptime SQLITE_SELECT: c_int = 21
+comptime SQLITE_TRANSACTION: c_int = 22
+comptime SQLITE_UPDATE: c_int = 23
+comptime SQLITE_ATTACH: c_int = 24
+comptime SQLITE_DETACH: c_int = 25
+comptime SQLITE_ALTER_TABLE: c_int = 26
+comptime SQLITE_REINDEX: c_int = 27
+comptime SQLITE_ANALYZE: c_int = 28
+comptime SQLITE_CREATE_VTABLE: c_int = 29
+comptime SQLITE_DROP_VTABLE: c_int = 30
+comptime SQLITE_FUNCTION: c_int = 31
+comptime SQLITE_SAVEPOINT: c_int = 32
+comptime SQLITE_COPY: c_int = 0
+comptime SQLITE_RECURSIVE: c_int = 33
+comptime SQLITE_TRACE_STMT: c_uint = 1
+comptime SQLITE_TRACE_PROFILE: c_uint = 2
+comptime SQLITE_TRACE_ROW: c_uint = 4
+comptime SQLITE_TRACE_CLOSE: c_uint = 8
+comptime SQLITE_LIMIT_LENGTH: c_int = 0
+comptime SQLITE_LIMIT_SQL_LENGTH: c_int = 1
+comptime SQLITE_LIMIT_COLUMN: c_int = 2
+comptime SQLITE_LIMIT_EXPR_DEPTH: c_int = 3
+comptime SQLITE_LIMIT_COMPOUND_SELECT: c_int = 4
+comptime SQLITE_LIMIT_VDBE_OP: c_int = 5
+comptime SQLITE_LIMIT_FUNCTION_ARG: c_int = 6
+comptime SQLITE_LIMIT_ATTACHED: c_int = 7
+comptime SQLITE_LIMIT_LIKE_PATTERN_LENGTH: c_int = 8
+comptime SQLITE_LIMIT_VARIABLE_NUMBER: c_int = 9
+comptime SQLITE_LIMIT_TRIGGER_DEPTH: c_int = 10
+comptime SQLITE_LIMIT_WORKER_THREADS: c_int = 11
+comptime SQLITE_PREPARE_PERSISTENT: c_uint = 1
+comptime SQLITE_PREPARE_NORMALIZE: c_uint = 2
+comptime SQLITE_PREPARE_NO_VTAB: c_uint = 4
+comptime SQLITE_INTEGER: c_int = 1
+comptime SQLITE_FLOAT: c_int = 2
+comptime SQLITE_BLOB: c_int = 4
+comptime SQLITE_NULL: c_int = 5
+comptime SQLITE_TEXT: c_int = 3
+comptime SQLITE3_TEXT: c_int = 3
+comptime SQLITE_UTF8: c_int = 1
+comptime SQLITE_UTF16LE: c_int = 2
+comptime SQLITE_UTF16BE: c_int = 3
+comptime SQLITE_UTF16: c_int = 4
+comptime SQLITE_ANY: c_int = 5
+comptime SQLITE_UTF16_ALIGNED: c_int = 8
+comptime SQLITE_DETERMINISTIC: c_int = 2048
+comptime SQLITE_DIRECTONLY: c_int = 524288
+comptime SQLITE_SUBTYPE: c_int = 1048576
+comptime SQLITE_INNOCUOUS: c_int = 2097152
+comptime SQLITE_RESULT_SUBTYPE: c_int = 16777216
+comptime SQLITE_WIN32_DATA_DIRECTORY_TYPE: c_int = 1
+comptime SQLITE_WIN32_TEMP_DIRECTORY_TYPE: c_int = 2
+comptime SQLITE_TXN_NONE: c_int = 0
+comptime SQLITE_TXN_READ: c_int = 1
+comptime SQLITE_TXN_WRITE: c_int = 2
+comptime SQLITE_INDEX_SCAN_UNIQUE: c_int = 1
+comptime SQLITE_INDEX_CONSTRAINT_EQ: c_int = 2
+comptime SQLITE_INDEX_CONSTRAINT_GT: c_int = 4
+comptime SQLITE_INDEX_CONSTRAINT_LE: c_int = 8
+comptime SQLITE_INDEX_CONSTRAINT_LT: c_int = 16
+comptime SQLITE_INDEX_CONSTRAINT_GE: c_int = 32
+comptime SQLITE_INDEX_CONSTRAINT_MATCH: c_int = 64
+comptime SQLITE_INDEX_CONSTRAINT_LIKE: c_int = 65
+comptime SQLITE_INDEX_CONSTRAINT_GLOB: c_int = 66
+comptime SQLITE_INDEX_CONSTRAINT_REGEXP: c_int = 67
+comptime SQLITE_INDEX_CONSTRAINT_NE: c_int = 68
+comptime SQLITE_INDEX_CONSTRAINT_ISNOT: c_int = 69
+comptime SQLITE_INDEX_CONSTRAINT_ISNOTNULL: c_int = 70
+comptime SQLITE_INDEX_CONSTRAINT_ISNULL: c_int = 71
+comptime SQLITE_INDEX_CONSTRAINT_IS: c_int = 72
+comptime SQLITE_INDEX_CONSTRAINT_LIMIT: c_int = 73
+comptime SQLITE_INDEX_CONSTRAINT_OFFSET: c_int = 74
+comptime SQLITE_INDEX_CONSTRAINT_FUNCTION: c_int = 150
+comptime SQLITE_MUTEX_FAST: c_int = 0
+comptime SQLITE_MUTEX_RECURSIVE: c_int = 1
+comptime SQLITE_MUTEX_STATIC_MAIN: c_int = 2
+comptime SQLITE_MUTEX_STATIC_MEM: c_int = 3
+comptime SQLITE_MUTEX_STATIC_MEM2: c_int = 4
+comptime SQLITE_MUTEX_STATIC_OPEN: c_int = 4
+comptime SQLITE_MUTEX_STATIC_PRNG: c_int = 5
+comptime SQLITE_MUTEX_STATIC_LRU: c_int = 6
+comptime SQLITE_MUTEX_STATIC_LRU2: c_int = 7
+comptime SQLITE_MUTEX_STATIC_PMEM: c_int = 7
+comptime SQLITE_MUTEX_STATIC_APP1: c_int = 8
+comptime SQLITE_MUTEX_STATIC_APP2: c_int = 9
+comptime SQLITE_MUTEX_STATIC_APP3: c_int = 10
+comptime SQLITE_MUTEX_STATIC_VFS1: c_int = 11
+comptime SQLITE_MUTEX_STATIC_VFS2: c_int = 12
+comptime SQLITE_MUTEX_STATIC_VFS3: c_int = 13
+comptime SQLITE_MUTEX_STATIC_MASTER: c_int = 2
+comptime SQLITE_TESTCTRL_FIRST: c_int = 5
+comptime SQLITE_TESTCTRL_PRNG_SAVE: c_int = 5
+comptime SQLITE_TESTCTRL_PRNG_RESTORE: c_int = 6
+comptime SQLITE_TESTCTRL_PRNG_RESET: c_int = 7
+comptime SQLITE_TESTCTRL_FK_NO_ACTION: c_int = 7
+comptime SQLITE_TESTCTRL_BITVEC_TEST: c_int = 8
+comptime SQLITE_TESTCTRL_FAULT_INSTALL: c_int = 9
+comptime SQLITE_TESTCTRL_BENIGN_MALLOC_HOOKS: c_int = 10
+comptime SQLITE_TESTCTRL_PENDING_BYTE: c_int = 11
+comptime SQLITE_TESTCTRL_ASSERT: c_int = 12
+comptime SQLITE_TESTCTRL_ALWAYS: c_int = 13
+comptime SQLITE_TESTCTRL_RESERVE: c_int = 14
+comptime SQLITE_TESTCTRL_JSON_SELFCHECK: c_int = 14
+comptime SQLITE_TESTCTRL_OPTIMIZATIONS: c_int = 15
+comptime SQLITE_TESTCTRL_ISKEYWORD: c_int = 16
+comptime SQLITE_TESTCTRL_SCRATCHMALLOC: c_int = 17
+comptime SQLITE_TESTCTRL_INTERNAL_FUNCTIONS: c_int = 17
+comptime SQLITE_TESTCTRL_LOCALTIME_FAULT: c_int = 18
+comptime SQLITE_TESTCTRL_EXPLAIN_STMT: c_int = 19
+comptime SQLITE_TESTCTRL_ONCE_RESET_THRESHOLD: c_int = 19
+comptime SQLITE_TESTCTRL_NEVER_CORRUPT: c_int = 20
+comptime SQLITE_TESTCTRL_VDBE_COVERAGE: c_int = 21
+comptime SQLITE_TESTCTRL_BYTEORDER: c_int = 22
+comptime SQLITE_TESTCTRL_ISINIT: c_int = 23
+comptime SQLITE_TESTCTRL_SORTER_MMAP: c_int = 24
+comptime SQLITE_TESTCTRL_IMPOSTER: c_int = 25
+comptime SQLITE_TESTCTRL_PARSER_COVERAGE: c_int = 26
+comptime SQLITE_TESTCTRL_RESULT_INTREAL: c_int = 27
+comptime SQLITE_TESTCTRL_PRNG_SEED: c_int = 28
+comptime SQLITE_TESTCTRL_EXTRA_SCHEMA_CHECKS: c_int = 29
+comptime SQLITE_TESTCTRL_SEEK_COUNT: c_int = 30
+comptime SQLITE_TESTCTRL_TRACEFLAGS: c_int = 31
+comptime SQLITE_TESTCTRL_TUNE: c_int = 32
+comptime SQLITE_TESTCTRL_LOGEST: c_int = 33
+comptime SQLITE_TESTCTRL_USELONGDOUBLE: c_int = 34
+comptime SQLITE_TESTCTRL_LAST: c_int = 34
+comptime SQLITE_STATUS_MEMORY_USED: c_int = 0
+comptime SQLITE_STATUS_PAGECACHE_USED: c_int = 1
+comptime SQLITE_STATUS_PAGECACHE_OVERFLOW: c_int = 2
+comptime SQLITE_STATUS_SCRATCH_USED: c_int = 3
+comptime SQLITE_STATUS_SCRATCH_OVERFLOW: c_int = 4
+comptime SQLITE_STATUS_MALLOC_SIZE: c_int = 5
+comptime SQLITE_STATUS_PARSER_STACK: c_int = 6
+comptime SQLITE_STATUS_PAGECACHE_SIZE: c_int = 7
+comptime SQLITE_STATUS_SCRATCH_SIZE: c_int = 8
+comptime SQLITE_STATUS_MALLOC_COUNT: c_int = 9
+comptime SQLITE_DBSTATUS_LOOKASIDE_USED: c_int = 0
+comptime SQLITE_DBSTATUS_CACHE_USED: c_int = 1
+comptime SQLITE_DBSTATUS_SCHEMA_USED: c_int = 2
+comptime SQLITE_DBSTATUS_STMT_USED: c_int = 3
+comptime SQLITE_DBSTATUS_LOOKASIDE_HIT: c_int = 4
+comptime SQLITE_DBSTATUS_LOOKASIDE_MISS_SIZE: c_int = 5
+comptime SQLITE_DBSTATUS_LOOKASIDE_MISS_FULL: c_int = 6
+comptime SQLITE_DBSTATUS_CACHE_HIT: c_int = 7
+comptime SQLITE_DBSTATUS_CACHE_MISS: c_int = 8
+comptime SQLITE_DBSTATUS_CACHE_WRITE: c_int = 9
+comptime SQLITE_DBSTATUS_DEFERRED_FKS: c_int = 10
+comptime SQLITE_DBSTATUS_CACHE_USED_SHARED: c_int = 11
+comptime SQLITE_DBSTATUS_CACHE_SPILL: c_int = 12
+comptime SQLITE_DBSTATUS_MAX: c_int = 12
+comptime SQLITE_STMTSTATUS_FULLSCAN_STEP: c_int = 1
+comptime SQLITE_STMTSTATUS_SORT: c_int = 2
+comptime SQLITE_STMTSTATUS_AUTOINDEX: c_int = 3
+comptime SQLITE_STMTSTATUS_VM_STEP: c_int = 4
+comptime SQLITE_STMTSTATUS_REPREPARE: c_int = 5
+comptime SQLITE_STMTSTATUS_RUN: c_int = 6
+comptime SQLITE_STMTSTATUS_FILTER_MISS: c_int = 7
+comptime SQLITE_STMTSTATUS_FILTER_HIT: c_int = 8
+comptime SQLITE_STMTSTATUS_MEMUSED: c_int = 99
+comptime SQLITE_CHECKPOINT_PASSIVE: c_int = 0
+comptime SQLITE_CHECKPOINT_FULL: c_int = 1
+comptime SQLITE_CHECKPOINT_RESTART: c_int = 2
+comptime SQLITE_CHECKPOINT_TRUNCATE: c_int = 3
+comptime SQLITE_VTAB_CONSTRAINT_SUPPORT: c_int = 1
+comptime SQLITE_VTAB_INNOCUOUS: c_int = 2
+comptime SQLITE_VTAB_DIRECTONLY: c_int = 3
+comptime SQLITE_VTAB_USES_ALL_SCHEMAS: c_int = 4
+comptime SQLITE_ROLLBACK: c_int = 1
+comptime SQLITE_FAIL: c_int = 3
+comptime SQLITE_REPLACE: c_int = 5
+comptime SQLITE_SCANSTAT_NLOOP: c_int = 0
+comptime SQLITE_SCANSTAT_NVISIT: c_int = 1
+comptime SQLITE_SCANSTAT_EST: c_int = 2
+comptime SQLITE_SCANSTAT_NAME: c_int = 3
+comptime SQLITE_SCANSTAT_EXPLAIN: c_int = 4
+comptime SQLITE_SCANSTAT_SELECTID: c_int = 5
+comptime SQLITE_SCANSTAT_PARENTID: c_int = 6
+comptime SQLITE_SCANSTAT_NCYCLE: c_int = 7
+comptime SQLITE_SCANSTAT_COMPLEX: c_int = 1
+comptime SQLITE_SERIALIZE_NOCOPY: c_uint = 0x0001
+"""SQLITE Serialize Flag: Return a pointer to the database's own in-memory buffer
+instead of a fresh copy. Only succeeds if the database is already entirely
+in-memory and contiguous the caller must not free the returned pointer."""
+comptime SQLITE_DESERIALIZE_FREEONCLOSE: c_uint = 0x0001
+"""SQLITE Deserialize Flag: SQLite will call `sqlite3_free()` on the supplied
+buffer when the database connection closes."""
+comptime SQLITE_DESERIALIZE_RESIZEABLE: c_uint = 0x0002
+"""SQLITE Deserialize Flag: Allow SQLite to grow the buffer using
+`sqlite3_realloc64()` if the database needs to expand."""
+comptime SQLITE_DESERIALIZE_READONLY: c_uint = 0x0004
+"""SQLITE Deserialize Flag: Treat the deserialized database as read-only."""
+comptime NOT_WITHIN: c_int = 0
+comptime PARTLY_WITHIN: c_int = 1
+comptime FULLY_WITHIN: c_int = 2
+comptime SQLITE_SESSION_OBJCONFIG_SIZE: c_int = 1
+comptime SQLITE_SESSION_OBJCONFIG_ROWID: c_int = 2
+comptime SQLITE_CHANGESETSTART_INVERT: c_int = 2
+comptime SQLITE_CHANGESETAPPLY_NOSAVEPOINT: c_int = 1
+comptime SQLITE_CHANGESETAPPLY_INVERT: c_int = 2
+comptime SQLITE_CHANGESETAPPLY_IGNORENOOP: c_int = 4
+comptime SQLITE_CHANGESETAPPLY_FKNOACTION: c_int = 8
+comptime SQLITE_CHANGESET_DATA: c_int = 1
+comptime SQLITE_CHANGESET_NOTFOUND: c_int = 2
+comptime SQLITE_CHANGESET_CONFLICT: c_int = 3
+comptime SQLITE_CHANGESET_CONSTRAINT: c_int = 4
+comptime SQLITE_CHANGESET_FOREIGN_KEY: c_int = 5
+comptime SQLITE_CHANGESET_OMIT: c_int = 0
+comptime SQLITE_CHANGESET_REPLACE: c_int = 1
+comptime SQLITE_CHANGESET_ABORT: c_int = 2
+comptime SQLITE_SESSION_CONFIG_STRMSIZE: c_int = 1
+comptime FTS5_TOKENIZE_QUERY: c_int = 1
+comptime FTS5_TOKENIZE_PREFIX: c_int = 2
+comptime FTS5_TOKENIZE_DOCUMENT: c_int = 4
+comptime FTS5_TOKENIZE_AUX: c_int = 8
+comptime FTS5_TOKEN_COLOCATED: c_int = 1
 
 
 struct sqlite3_connection(Movable):
@@ -341,7 +765,7 @@ comptime AuthCallbackFn = def(
 """Callback Function Type for `sqlite3_set_authorizer()`.
 
 The four `const char*` arguments may be NULL depending on the action code and
-are modeled as `Optional[ImmExternalPointer[c_char]]`; the null-pointer niche
+are modeled as `Optional[ImmExternalPointer[c_char]]` the null-pointer niche
 lets a NULL argument arrive as `None`.
 """
 

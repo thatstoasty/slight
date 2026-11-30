@@ -10,7 +10,7 @@ from slight.hooks import UpdateOperation
 from slight.limits import Limit
 from slight.load_extension import ExtensionLoadGuard
 from slight.params import Dict, List, Array, Tuple, Params
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.row import Int, MappedRows, Row, RowIndex, Rows, String, StringSpan, UInt
 from slight.statement import Statement
 from slight.types.value_ref import ValueRef

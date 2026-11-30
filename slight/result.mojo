@@ -35,7 +35,7 @@ from slight.c.types import (
 )
 
 
-struct SQLite3Result(Equatable, Intable, TrivialRegisterPassable, Writable):
+struct SqliteResult(Equatable, Intable, TrivialRegisterPassable, Writable):
     """A wrapper around SQLite result codes that provides more descriptive error handling and utilities."""
 
     var value: Int32
@@ -272,7 +272,7 @@ struct SQLite3Result(Equatable, Intable, TrivialRegisterPassable, Writable):
 
     @implicit
     def __init__(out self, value: Int32):
-        """Initializes a SQLite3Result with the given result code value.
+        """Initializes a SqliteResult with the given result code value.
 
         Args:
             value: The SQLite result code value to wrap.
@@ -280,7 +280,7 @@ struct SQLite3Result(Equatable, Intable, TrivialRegisterPassable, Writable):
         self.value = value
 
     def __int__(self) -> Int:
-        """Converts the SQLite3Result to its underlying integer value.
+        """Converts the SqliteResult to its underlying integer value.
 
         Returns:
             The integer value of the SQLite result code.
@@ -288,24 +288,24 @@ struct SQLite3Result(Equatable, Intable, TrivialRegisterPassable, Writable):
         return Int(self.value)
 
     def __eq__(self, other: Int32) -> Bool:
-        """Checks if this SQLite3Result is equal to a raw integer result code.
+        """Checks if this SqliteResult is equal to a raw integer result code.
 
         Args:
             other: The raw integer result code to compare against.
 
         Returns:
-            True if the SQLite3Result's value is equal to the raw integer result code, False otherwise.
+            True if the SqliteResult's value is equal to the raw integer result code, False otherwise.
         """
         return self.value == other
 
     def __ne__(self, other: Int32) -> Bool:
-        """Checks if this SQLite3Result is not equal to a raw integer result code.
+        """Checks if this SqliteResult is not equal to a raw integer result code.
 
         Args:
             other: The raw integer result code to compare against.
 
         Returns:
-            True if the SQLite3Result's value is not equal to the raw integer result code, False otherwise.
+            True if the SqliteResult's value is not equal to the raw integer result code, False otherwise.
         """
         return self.value != other
 
@@ -556,15 +556,15 @@ struct SQLite3Result(Equatable, Intable, TrivialRegisterPassable, Writable):
         return Self(self.value & 0xFF)
 
     def write_repr_to(self) -> String:
-        """Returns a string representation of the SQLite3Result, including its integer value.
+        """Returns a string representation of the SqliteResult, including its integer value.
 
         Returns:
-            A string representation of the SQLite3Result.
+            A string representation of the SqliteResult.
         """
-        return String(t"SQLite3Result({self.value})")
+        return String(t"SqliteResult({self.value})")
 
     def write_to(self, mut writer: Some[Writer]):
-        """Writes a human-readable string representation of the SQLite3Result, including a description of the result code.
+        """Writes a human-readable string representation of the SqliteResult, including a description of the result code.
 
         Args:
             writer: The writer to write to.

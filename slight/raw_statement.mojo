@@ -3,14 +3,16 @@ from std.ffi import c_int, c_char, CStringSpan
 from std.os import abort
 from slight.c.types import ImmExternalPointer, MutExternalPointer, ResultDestructorFn, sqlite3_stmt
 from slight.api import sqlite_ffi
-from slight.sqlite_string import SQLiteMallocString
-from slight.result import SQLite3Result
-from slight.enums import DataType, TextEncoding
+from slight.sqlite_string import SqliteMallocString
+from slight.result import SqliteResult
+from slight.enums import DataType, TextEncoding, StatementIsExplain
 from slight.trace import StatementStatus
 
 
-@explicit_destroy("RawStatement must be explicitly destroyed. Use self.finalize() to destroy.")
-struct RawStatement(Deinitable where False, Movable):
+struct RawStatement(
+    not Deinitable else "RawStatement must be explicitly destroyed. Use self.finalize() to destroy.",
+    Movable
+):
     """A raw SQL statement wrapper around a pointer to a `sqlite3_stmt`."""
 
     var stmt: MutExternalPointer[sqlite3_stmt]
@@ -175,7 +177,7 @@ struct RawStatement(Deinitable where False, Movable):
         """
         return sqlite_ffi()[].bind_parameter_count(self.unsafe_ptr())
 
-    def bind_null(mut self, index: UInt) -> SQLite3Result:
+    def bind_null(mut self, index: UInt) -> SqliteResult:
         """Binds a NULL value to the specified parameter.
 
         Args:
@@ -186,7 +188,7 @@ struct RawStatement(Deinitable where False, Movable):
         """
         return sqlite_ffi()[].bind_null(self.unsafe_ptr(), Int32(index))
 
-    def bind_int64(mut self, index: UInt, value: Int64) -> SQLite3Result:
+    def bind_int64(mut self, index: UInt, value: Int64) -> SqliteResult:
         """Binds a 64-bit integer value to the specified parameter.
 
         Args:
@@ -198,7 +200,7 @@ struct RawStatement(Deinitable where False, Movable):
         """
         return sqlite_ffi()[].bind_int64(self.unsafe_ptr(), Int32(index), value)
 
-    def bind_double(mut self, index: UInt, value: Float64) -> SQLite3Result:
+    def bind_double(mut self, index: UInt, value: Float64) -> SqliteResult:
         """Binds a double-precision float value to the specified parameter.
 
         Args:
@@ -212,7 +214,7 @@ struct RawStatement(Deinitable where False, Movable):
 
     def bind_text[
         origin: ImmOrigin, //
-    ](mut self, index: UInt, value: StringSpan[origin], destructor_callback: ResultDestructorFn) -> SQLite3Result:
+    ](mut self, index: UInt, value: StringSpan[origin], destructor_callback: ResultDestructorFn) -> SqliteResult:
         """Binds a text string value to the specified parameter.
 
         The text is borrowed, not copied: SQLite is given a pointer and an
@@ -243,7 +245,7 @@ struct RawStatement(Deinitable where False, Movable):
 
     def bind_blob[
         origin: ImmOrigin, //
-    ](mut self, index: UInt, value: Span[Byte, origin], destructor_callback: ResultDestructorFn) -> SQLite3Result:
+    ](mut self, index: UInt, value: Span[Byte, origin], destructor_callback: ResultDestructorFn) -> SqliteResult:
         """Binds a blob value to the specified parameter.
 
         Args:
@@ -270,14 +272,13 @@ struct RawStatement(Deinitable where False, Movable):
         """
         # We don't really know the origin of this string, it's a pointer returned by SQLite.
         # But it should be valid as long as the statement is valid, so we use the same origin as the statement.
-        var sql_ptr = sqlite_ffi()[].sql(self.unsafe_ptr())
-        if not sql_ptr:
+        guard case .Some(sql) = sqlite_ffi()[].sql(self.unsafe_ptr()) else:
             return None
         return StringSpan(
-            unsafe_from_utf8=CStringSpan(unsafe_from_ptr=sql_ptr.value().unsafe_origin_cast[origin_of(self)]())
+            unsafe_from_utf8=CStringSpan(unsafe_from_ptr=sql.ptr().unsafe_origin_cast[origin_of(self)]())
         )
 
-    def expanded_sql(self) raises -> Optional[SQLiteMallocString]:
+    def expanded_sql(self) raises -> Optional[SqliteMallocString]:
         """Returns the SQL text of the prepared statement with bound parameters expanded.
 
         Returns:
@@ -291,7 +292,7 @@ struct RawStatement(Deinitable where False, Movable):
         # But it should be valid as long as the statement is valid, so we use the same origin as the statement.
         return sqlite_ffi()[].expanded_sql(self.unsafe_ptr())
 
-    def finalize(deinit self) -> SQLite3Result:
+    def finalize(deinit self) -> SqliteResult:
         """Destroys the prepared statement and releases its resources.
 
         After calling this method, the statement should not be used again.
@@ -301,7 +302,7 @@ struct RawStatement(Deinitable where False, Movable):
         """
         return sqlite_ffi()[].finalize(self.unsafe_ptr())
 
-    def step(mut self) -> SQLite3Result:
+    def step(mut self) -> SqliteResult:
         """Executes the prepared statement and advances to the next result row.
 
         Returns:
@@ -310,7 +311,7 @@ struct RawStatement(Deinitable where False, Movable):
         """
         return sqlite_ffi()[].step(self.unsafe_ptr())
 
-    def reset(mut self) -> SQLite3Result:
+    def reset(mut self) -> SqliteResult:
         """Resets the prepared statement back to its initial state.
 
         This allows the statement to be re-executed with the same or different
@@ -321,7 +322,7 @@ struct RawStatement(Deinitable where False, Movable):
         """
         return sqlite_ffi()[].reset(self.unsafe_ptr())
 
-    def clear_bindings(mut self) -> SQLite3Result:
+    def clear_bindings(mut self) -> SqliteResult:
         """Clears all bound parameter values from the prepared statement.
 
         This allows the statement to be re-executed with new parameter values.
@@ -331,7 +332,7 @@ struct RawStatement(Deinitable where False, Movable):
         """
         return sqlite_ffi()[].clear_bindings(self.unsafe_ptr())
 
-    def column_name(self, idx: UInt) -> Optional[ImmExternalPointer[c_char]]:
+    def column_name(self, idx: UInt) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Returns the name of the specified column.
 
         Args:
@@ -345,19 +346,18 @@ struct RawStatement(Deinitable where False, Movable):
             return None
 
         # Null ptr indicates an OOM, which we treat as None here.
-        var ptr = sqlite_ffi()[].column_name(self.unsafe_ptr(), i)
-        if not ptr:
+        guard case .Some(ptr) = sqlite_ffi()[].column_name(self.unsafe_ptr(), i) else:
             return None
 
         return ptr
 
-    def is_explain(self) -> Int32:
+    def is_explain(self) -> StatementIsExplain:
         """Returns whether the prepared statement is an EXPLAIN statement.
 
         Returns:
-            * 0 if it is an ordinary statement or a NULL pointer.
-            * 1 if the prepared statement is an EXPLAIN statement.
-            * 2 if the statement is an EXPLAIN QUERY PLAN.
+            * StatementIsExplain.other if it is an ordinary statement or a NULL pointer.
+            * StatementIsExplain.explain if the prepared statement is an EXPLAIN statement.
+            * StatementIsExplain.explain_query_plan if the statement is an EXPLAIN QUERY PLAN.
         """
         return sqlite_ffi()[].stmt_isexplain(self.unsafe_ptr())
 
@@ -369,7 +369,7 @@ struct RawStatement(Deinitable where False, Movable):
         Returns:
             True if the statement is read-only, False otherwise.
         """
-        return sqlite_ffi()[].stmt_readonly(self.unsafe_ptr()) != 0
+        return sqlite_ffi()[].stmt_readonly(self.unsafe_ptr())
 
     def get_status(self, status: StatementStatus) -> Int32:
         """Returns the current value of a status counter for this statement.
@@ -383,7 +383,7 @@ struct RawStatement(Deinitable where False, Movable):
         Returns:
             The current value of the requested counter.
         """
-        return sqlite_ffi()[].stmt_status(self.unsafe_ptr(), c_int(status.value), c_int(0))
+        return sqlite_ffi()[].stmt_status(self.unsafe_ptr(), status.value, 0)
 
     def reset_status(mut self, status: StatementStatus) -> Int32:
         """Returns the current value of a status counter, then resets it to zero.
@@ -394,4 +394,4 @@ struct RawStatement(Deinitable where False, Movable):
         Returns:
             The value of the counter before it was reset.
         """
-        return sqlite_ffi()[].stmt_status(self.unsafe_ptr(), c_int(status.value), c_int(1))
+        return sqlite_ffi()[].stmt_status(self.unsafe_ptr(), status.value, 1)

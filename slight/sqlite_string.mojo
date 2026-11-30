@@ -5,7 +5,7 @@ from std.ffi import c_char, CStringSpan
 
 
 @fieldwise_init
-struct SQLiteMallocString(Movable):
+struct SqliteMallocString(Movable):
     """A string we are in charge of freeing that's allocated on the SQLite heap.
 
     Automatically calls `sqlite3_free` when deleted."""
@@ -14,7 +14,7 @@ struct SQLiteMallocString(Movable):
     """A pointer to the C string allocated by SQLite."""
 
     def __deinit__(deinit self):
-        """Frees the C string using `sqlite3_free` when the `SQLiteMallocString` is deleted."""
+        """Frees the C string using `sqlite3_free` when the `SqliteMallocString` is deleted."""
         sqlite_ffi()[].free(self.ptr.unsafe_bitcast[NoneType]())
 
     def unsafe_ptr[
@@ -23,8 +23,8 @@ struct SQLiteMallocString(Movable):
         """Retrieves a pointer to the underlying memory.
 
         Parameters:
-            origin: The origin of the `SQLiteMallocString`.
-            address_space: The `AddressSpace` of the `SQLiteMallocString`.
+            origin: The origin of the `SqliteMallocString`.
+            address_space: The `AddressSpace` of the `SqliteMallocString`.
 
         Returns:
             The pointer to the underlying memory.

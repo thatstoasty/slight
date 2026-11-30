@@ -3754,7 +3754,7 @@ struct _sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xCallback: Optional[MutExternalPointer[UpdateHookCallbackFn]],
         pArg: Optional[MutExternalPointer[NoneType]],
-    ) -> None:
+    ):
         """Data Change Notification Callbacks.
 
         This routine registers a callback function with the database connection

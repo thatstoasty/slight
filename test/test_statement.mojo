@@ -1,6 +1,6 @@
 from slight.api import sqlite_ffi
 from slight.connection import Connection
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.row import Row
 from slight.statement import InvalidColumnError, InvalidColumnIndexError, InvalidColumnNameError
 from slight.trace import StatementStatus
@@ -137,7 +137,7 @@ def test_unbound_parameters_are_null() raises:
 
     var stmt = db.prepare("INSERT INTO test (x, y) VALUES (:x, :y)")
     _ = stmt.execute({":x": "one"})
-    def get_value(r: Row) raises -> NoneType:
+    def get_value(r: Row) raisesType:
         # Exercises the get_ref() zero-copy escape hatch.
         var result = r.get_ref(0)
         if result.is_null():
@@ -881,20 +881,20 @@ def test_error_code_accessors() raises:
         _ = db.execute("INSERT INTO t VALUES (1, 0)")
         raise Error("expected a CHECK constraint failure")
     except:
-        assert_true(db.error_code() == SQLite3Result.CONSTRAINT)
-        assert_true(db.extended_error_code() == SQLite3Result.CONSTRAINT_CHECK)
-        assert_true(db.extended_error_code().primary() == SQLite3Result.CONSTRAINT)
+        assert_true(db.error_code() == SqliteResult.CONSTRAINT)
+        assert_true(db.extended_error_code() == SqliteResult.CONSTRAINT_CHECK)
+        assert_true(db.extended_error_code().primary() == SqliteResult.CONSTRAINT)
 
 
 def test_result_code_names() raises:
-    assert_equal(String(SQLite3Result.OK.name()), "SQLITE_OK")
-    assert_equal(String(SQLite3Result.CONSTRAINT.name()), "SQLITE_CONSTRAINT")
-    assert_equal(String(SQLite3Result(2067).name()), "SQLITE_CONSTRAINT_UNIQUE")
-    assert_equal(String(SQLite3Result.IOERR_READ.name()), "SQLITE_IOERR_READ")
-    assert_equal(String(SQLite3Result(12345).name()), "SQLITE_UNKNOWN")
-    assert_true(SQLite3Result.BUSY_TIMEOUT.primary() == SQLite3Result.BUSY)
+    assert_equal(String(SqliteResult.OK.name()), "SQLITE_OK")
+    assert_equal(String(SqliteResult.CONSTRAINT.name()), "SQLITE_CONSTRAINT")
+    assert_equal(String(SqliteResult(2067).name()), "SQLITE_CONSTRAINT_UNIQUE")
+    assert_equal(String(SqliteResult.IOERR_READ.name()), "SQLITE_IOERR_READ")
+    assert_equal(String(SqliteResult(12345).name()), "SQLITE_UNKNOWN")
+    assert_true(SqliteResult.BUSY_TIMEOUT.primary() == SqliteResult.BUSY)
     # `write_to` used to test SQLITE_NOTFOUND twice, so SQLITE_NOTADB was never described.
-    assert_true("SQLITE_NOTADB" in String(SQLite3Result(26)))
+    assert_true("SQLITE_NOTADB" in String(SqliteResult(26)))
 
 
 def test_float64_accepts_integer() raises:

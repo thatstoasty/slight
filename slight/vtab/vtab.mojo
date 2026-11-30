@@ -43,7 +43,7 @@ from slight.c.types import (
     _sqlite3_index_info_sqlite3_index_constraint_usage,
 )
 from slight.context import Context
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.util import MoveDestructible
 
 # ===----------------------------------------------------------------------=== #

@@ -15,8 +15,11 @@ from slight.connection import Connection
 
 
 @fieldwise_init
-@explicit_destroy("You must call `.close()` to close the BLOB before the `Blob` is destroyed.")
-struct Blob[conn_origin: MutOrigin, read_only: Bool = False](Deinitable where False, Movable, Sized):
+struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
+    not Deinitable else "You must call `.close()` to close the BLOB before the `Blob` is destroyed.",
+    Movable,
+    Sized
+):
     """A handle for incremental BLOB I/O, allowing a BLOB value to be read
     or written in chunks without loading the entire value into memory.
 
@@ -56,8 +59,8 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](Deinitable where Fa
         """Retrieves a pointer to the underlying memory.
 
         Parameters:
-            origin: The origin of the `SQLiteMallocString`.
-            address_space: The `AddressSpace` of the `SQLiteMallocString`.
+            origin: The origin of the `SqliteMallocString`.
+            address_space: The `AddressSpace` of the `SqliteMallocString`.
 
         Returns:
             The pointer to the underlying memory.
@@ -76,7 +79,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](Deinitable where Fa
         """
         return Int(sqlite_ffi()[].blob_bytes(self.unsafe_ptr()))
 
-    def read(self, mut buffer: List[Byte], offset: Int = 0) raises:
+    def read(self, mut buffer: List[Byte], offset: Int = 0) raises SqliteError:
         """Reads data from the BLOB incrementally into `buffer`.
 
         The number of bytes read is determined by `len(buffer)`.
@@ -115,7 +118,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](Deinitable where Fa
     # But we're altering the blob, so self being borrow immutably is wrong.
     def write[
         origin: ImmOrigin, //
-    ](mut self, data: Span[Byte, origin], offset: Int = 0) raises where not Self.read_only:
+    ](mut self, data: Span[Byte, origin], offset: Int = 0) raises SqliteError where not Self.read_only:
         """Writes data into the BLOB incrementally.
 
         The BLOB must have been opened with `read_only=False`.
@@ -136,7 +139,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](Deinitable where Fa
             )
         )
 
-    def reopen(mut self, row_id: Int64) raises:
+    def reopen(mut self, row_id: Int64) raises SqliteError:
         """Moves this BLOB handle to point to a different row of the same
         database table.
 
@@ -151,7 +154,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](Deinitable where Fa
         """
         self._conn[].raise_if_error(sqlite_ffi()[].blob_reopen(self.unsafe_ptr(), row_id))
 
-    def close(deinit self) raises:
+    def close(deinit self) raises SqliteError:
         """Closes the BLOB handle, committing any changes made via `write()`.
 
         Raises:

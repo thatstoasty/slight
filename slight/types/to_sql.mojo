@@ -6,6 +6,7 @@ into SQLite-compatible values for binding to prepared statements.
 from slight.types import value
 from slight.types.value_ref import ValueRef
 from slight.types.value import Value
+from slight.error import ToSQLConversionError
 from std.utils.variant import Variant
 from std.sys import size_of
 
@@ -81,7 +82,7 @@ trait ToSQL(Movable):
 
     # TODO: How can I enforce an immutable origin here? If I don't use ref, then
     # it complains that self might be a register_passable type.
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) raises ToSQLConversionError -> ToSqlOutput[origin_of(self)]:
         """Convert this value into something bindable to SQL.
 
         Return a `ValueRef` when the SQL representation already exists in
@@ -92,14 +93,14 @@ trait ToSQL(Movable):
             A `ToSqlOutput` containing the SQLite-compatible value.
 
         Raises:
-            Error: If the value cannot be converted to a SQLite-compatible value.
+            ToSQLConversionError: If the value cannot be converted to a SQLite-compatible value.
         """
         ...
 
 
 # TODO: Probably need to handle the interior origin of the Optional correctly here.
 __extension Optional(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) raises ToSQLConversionError -> ToSqlOutput[origin_of(self)]:
         """Convert an Optional value to a SQL parameter, handling None as NULL.
 
         Returns:
@@ -111,7 +112,7 @@ __extension Optional(ToSQL):
             " does not implement `ToSQL`.",
         )
         if not self:
-            return ValueRef[origin_of(self)].null
+            return ValueRef[origin_of(self)].null()
 
         # Delegate to the wrapped value. A borrowed result is re-origined onto
         # `self` (the payload lives inside it), while an owned inner value
@@ -135,7 +136,7 @@ __extension Bool(ToSQL):
 
 
 __extension SIMD(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) raises ToSQLConversionError -> ToSqlOutput[origin_of(self)]:
         """Convert a SIMD scalar to a SQL parameter.
 
         Returns:
@@ -183,11 +184,11 @@ __extension NoneType(ToSQL):
         Returns:
             A ValueRef containing the SQLite-compatible value.
         """
-        return ValueRef[origin_of(self)].null
+        return ValueRef[origin_of(self)].null()
 
 
 __extension List(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSqlOutput[origin_of(self)]:
         """Convert Bytes to a SQL Blob parameter.
 
         Returns:
@@ -200,7 +201,7 @@ __extension List(ToSQL):
 
 
 __extension Span(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSqlOutput[origin_of(self)]:
         """Convert Bytes to a SQL Blob parameter.
 
         Returns:

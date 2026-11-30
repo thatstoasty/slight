@@ -498,20 +498,29 @@ def test_column_metadata() raises:
     # Get column metadata for the 'type' column in sqlite_master table
     var metadata = db.column_metadata("sqlite_master", "type")
     
-    # Check data type (should be TEXT)
+    # Check data type (should be TEXT). Asserted unconditionally so a missing output is caught.
     var data_type = metadata.data_type
-    if data_type:
-        assert_equal(data_type.value().upper(), "TEXT")
-    
+    assert_true(data_type)
+    assert_equal(data_type.value().upper(), "TEXT")
+
     # Check collation sequence (should be BINARY)
     var coll_seq = metadata.collation_sequence
-    if coll_seq:
-        assert_equal(coll_seq.value(), "BINARY")
-    
+    assert_true(coll_seq)
+    assert_equal(coll_seq.value(), "BINARY")
+
     # Check constraints
     assert_false(metadata.not_null)
     assert_false(metadata.primary_key)
     assert_false(metadata.auto_increment)
+
+    # True flags must make it back to the caller too.
+    _ = db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE)")
+    var id_meta = db.column_metadata("t", "id")
+    assert_true(id_meta.primary_key)
+    assert_true(id_meta.auto_increment)
+    var name_meta = db.column_metadata("t", "name")
+    assert_true(name_meta.not_null)
+    assert_equal(name_meta.collation_sequence.value(), "NOCASE")
     
     # Test that querying non-existent column raises an error
     with assert_raises():
@@ -579,7 +588,7 @@ def test_dynamic() raises:
     var sql = """CREATE TABLE foo(x INTEGER, y TEXT);
     INSERT INTO foo VALUES(4, 'hello');"""
     
-    def check_columns(r: Row) raises -> NoneType:
+    def check_columns(r: Row) raisesType:
         # TODO: column_count() method not yet implemented
         assert_equal(r.stmt[].column_count(), 2)
         return None

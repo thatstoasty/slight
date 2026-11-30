@@ -110,9 +110,9 @@ def _to_string_span(ptr: Optional[ImmExternalPointer[c_char]]) -> Optional[ImmEx
     Returns:
         `None` if `ptr` is NULL, otherwise the decoded `StringSpan`.
     """
-    if not ptr:
+    guard case .Some(p) = ptr else:
         return None
-    return StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=ptr.value()))
+    return StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=p))
 
 
 def _authorizer_callback(

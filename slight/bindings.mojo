@@ -3,7 +3,7 @@ from std.ffi import c_char, c_int, c_uchar, c_uint, CStringSpan
 from std.memory import MutOpaquePointer, MutPointer
 from std.pathlib import Path
 from slight.c.raw_bindings import _sqlite3
-from slight.sqlite_string import SQLiteMallocString
+from slight.sqlite_string import SqliteMallocString
 from slight.c.types import (
     AggFinalCallback,
     AggStepCallback,
@@ -39,18 +39,50 @@ from slight.c.types import (
     sqlite3_snapshot,
     sqlite3_stmt,
     sqlite3_value,
+    SQLITE_TXN_NONE,
+    SQLITE_TXN_READ,
+    SQLITE_TXN_WRITE
 )
-from slight.result import SQLite3Result
-from slight.enums import DataType, DestructorHint, TextEncoding
+from slight.result import SqliteResult
+from slight.enums import DataType, DestructorHint, TextEncoding, StatementIsExplain, StatementReadOnly
+from slight.transaction import TransactionState
+from slight.flags import OpenFlag, PrepFlag
 
 
-def _opt_ptr(mut opt: Optional[String]) -> Optional[ImmPointer[c_char, origin_of(opt._value)]]:
-    return opt.value().as_c_string_span().ptr() if opt else None
+# These helpers take `ref[o]` rather than `mut` because a `mut` argument's origin can't be returned when the
+# type might be register-passable. Each pointer is cast up from the payload's field origin to the whole
+# Optional's origin `o`, which is a broader borrow and therefore safe.
 
 
-def _opt_int_to_ptr(mut x: Optional[c_int]) -> Optional[MutPointer[c_int, origin_of(x._value)]]:
-    return Pointer(to=x.value()) if x else None
+def _opt_ptr[o: MutOrigin, //](ref[o] opt: Optional[String]) -> Optional[ImmPointer[c_char, ImmOrigin(o)]]:
+    if opt:
+        return opt.unsafe_value().as_c_string_span().ptr().unsafe_mut_cast[False]().unsafe_origin_cast[ImmOrigin(o)]()
+    return None
 
+
+def _opt_value[o: MutOrigin, //](ref[o] opt: Optional[String]) -> Optional[CStringSpan[ImmOrigin(o)]]:
+    var ptr = _opt_ptr(opt)
+    if ptr:
+        return CStringSpan(unsafe_from_ptr=ptr.unsafe_value())
+    return None
+
+
+def _opt_int_to_ptr[o: MutOrigin, //](ref[o] x: Optional[c_int]) -> Optional[MutPointer[c_int, o]]:
+    if x:
+        return Pointer(to=x.unsafe_value()).unsafe_origin_cast[o]()
+    return None
+
+def _c_char_ptr_to_string_span(var ptr: ImmExternalPointer[c_char]) -> CStringSpan[ImmUntrackedOrigin]:
+    return CStringSpan(unsafe_from_ptr=ptr)
+
+def _c_uchar_ptr_to_string_span(var ptr: ImmExternalPointer[c_uchar]) -> CStringSpan[ImmUntrackedOrigin]:
+    return CStringSpan(unsafe_from_ptr=ptr.unsafe_bitcast[c_char]())
+
+def _ptr_to_sqlite_malloc_string(var ptr: MutExternalPointer[c_char]) -> SqliteMallocString:
+    return SqliteMallocString(ptr)
+
+# def _ptr_to_span(var ptr: ImmExternalPointer[NoneType]) -> Span[Byte, ImmUntrackedOrigin]:
+#     return Span(unsafe_from_ptr=ptr.unsafe_bitcast[Byte]())
 
 struct sqlite3(Movable):
     """SQLite3 C API binding struct.
@@ -104,7 +136,7 @@ struct sqlite3(Movable):
                 t" options or is newer than its SQLite version."
             )
 
-    def version(self) -> ImmExternalPointer[c_char]:
+    def version(self) -> CStringSpan[ImmUntrackedOrigin]:
         """Get the SQLite library version string.
 
         Returns a pointer to a string containing the version of the SQLite
@@ -114,9 +146,9 @@ struct sqlite3(Movable):
         Returns:
             StringSpan containing the SQLite version.
         """
-        return self.lib.sqlite3_libversion()
+        return CStringSpan(unsafe_from_ptr=self.lib.sqlite3_libversion())
 
-    def source_id(self) -> ImmExternalPointer[c_char]:
+    def source_id(self) -> CStringSpan[ImmUntrackedOrigin]:
         """Get the SQLite source ID.
 
         Returns a pointer to a string containing the date and time of
@@ -125,7 +157,7 @@ struct sqlite3(Movable):
         Returns:
             StringSpan containing the SQLite source identifier.
         """
-        return self.lib.sqlite3_sourceid()
+        return CStringSpan(unsafe_from_ptr=self.lib.sqlite3_sourceid())
 
     def library_version_number(self) -> c_int:
         """Get the SQLite library version number.
@@ -139,7 +171,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_libversion_number()
 
-    def test_thread_safety(self) -> SQLite3Result:
+    def test_thread_safety(self) -> SqliteResult:
         """Test if the library is threadsafe.
 
         Returns zero if and only if SQLite was compiled with mutexing code
@@ -152,7 +184,7 @@ struct sqlite3(Movable):
 
     def close[
         conn_origin: MutOrigin, //
-    ](self, connection: MutPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, connection: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Closing A Database Connection.
 
         * The `sqlite3_close()` and `sqlite3_close_v2()` routines are destructors
@@ -198,7 +230,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_close(connection)
 
-    def configure_sqlite(self, op: c_int) -> SQLite3Result:
+    def configure_sqlite(self, op: c_int) -> SqliteResult:
         """Configure The SQLite Library.
 
         The sqlite3_config() interface is used to make global configuration
@@ -222,7 +254,7 @@ struct sqlite3(Movable):
 
     def configure_database_connection[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) -> SqliteResult:
         """Configure Database Connection Options.
 
         The sqlite3_db_config() interface is used to make configuration
@@ -246,7 +278,7 @@ struct sqlite3(Movable):
 
     def extended_result_codes[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], onoff: c_int) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], onoff: c_int) -> SqliteResult:
         """Enable Or Disable Extended Result Codes.
 
         The sqlite3_extended_result_codes() routine enables or disables the
@@ -323,7 +355,7 @@ struct sqlite3(Movable):
 
     def total_changes[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Count The Total Number of Rows Modified.
 
         This function returns the total number of rows inserted, modified or
@@ -365,7 +397,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_total_changes64(db)
 
-    def interrupt[conn_origin: MutOrigin, //](self, db: MutPointer[sqlite3_connection, conn_origin]) -> None:
+    def interrupt[conn_origin: MutOrigin, //](self, db: MutPointer[sqlite3_connection, conn_origin]):
         """Interrupt A Long-Running Query.
 
         This routine causes any pending database operation to abort and
@@ -410,7 +442,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         callback: BusyHandlerCallbackFn,
         arg: MutOpaquePointer[arg_origin],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Set A Busy Handler.
 
         This routine sets a callback function that is invoked when an attempt is made
@@ -438,7 +470,7 @@ struct sqlite3(Movable):
 
     def busy_timeout[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], ms: c_int) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], ms: c_int) -> SqliteResult:
         """Set A Busy Timeout.
 
         This routine sets a busy handler that sleeps for a specified amount of time
@@ -496,7 +528,7 @@ struct sqlite3(Movable):
         auth_callback: AuthCallbackFn,
     ](
         self, db: MutPointer[sqlite3_connection, conn_origin], pUserData: MutOpaquePointer[userdata_origin]
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Register An Authorizer Callback.
 
         This routine registers a callback function to be invoked by SQLite whenever
@@ -518,7 +550,7 @@ struct sqlite3(Movable):
 
     def remove_authorizer[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Register An Authorizer Callback.
 
         This routine registers a callback function to be invoked by SQLite whenever
@@ -594,7 +626,7 @@ struct sqlite3(Movable):
         uMask: UInt32,
         xCallback: TraceV2CallbackFn,
         pCtx: Optional[MutExternalPointer[NoneType]],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Register A Trace Callback (Version 2).
 
         This routine registers a callback function to be invoked for various
@@ -643,9 +675,9 @@ struct sqlite3(Movable):
         self,
         mut filename: String,
         ppDb: MutPointer[MutPointer[sqlite3_connection, conn_origin], db_origin],
-        flags: c_int,
+        flags: OpenFlag,
         var zVfs: Optional[String] = None,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Open A Database Connection with specified flags and VFS.
 
         This routine opens a connection to an SQLite database file and returns
@@ -675,12 +707,12 @@ struct sqlite3(Movable):
         """
         if zVfs:
             return self.lib.sqlite3_open_v2(
-                filename.as_c_string_span().ptr(), ppDb, flags, zVfs.value().as_c_string_span().ptr()
+                filename.as_c_string_span().ptr(), ppDb, flags.value, zVfs.value().as_c_string_span().ptr()
             )
         else:
-            return self.lib.sqlite3_open_v2(filename.as_c_string_span().ptr(), ppDb, flags)
+            return self.lib.sqlite3_open_v2(filename.as_c_string_span().ptr(), ppDb, flags.value)
 
-    def errcode[conn_origin: ImmOrigin, //](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    def errcode[conn_origin: ImmOrigin, //](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Retrieve the most recent error code for a database connection.
 
         This function returns the numeric result code or extended result code
@@ -698,7 +730,7 @@ struct sqlite3(Movable):
 
     def extended_errcode[
         conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Retrieve the most recent extended error code for a database connection.
 
         This function returns the extended result code for the most recent
@@ -716,7 +748,7 @@ struct sqlite3(Movable):
 
     def errmsg[
         conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> Optional[ImmExternalPointer[c_char]]:
+    ](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Retrieve the English-language error message for the most recent error.
 
         This function returns a pointer to a UTF-8 encoded error message
@@ -728,15 +760,11 @@ struct sqlite3(Movable):
             db: Database connection handle.
 
         Returns:
-            Pointer to UTF-8 encoded error message string.
+            Optional error message.
         """
-        return self.lib.sqlite3_errmsg(db)
-        # var ptr = self.lib.sqlite3_errmsg(db)
-        # if not ptr:
-        #     return None
-        # return StringSpan(unsafe_from_utf8_ptr=ptr).get_immutable()
+        return self.lib.sqlite3_errmsg(db).map(_c_char_ptr_to_string_span)
 
-    def errstr(self, e: c_int) -> Optional[ImmExternalPointer[c_char]]:
+    def errstr(self, e: c_int) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Retrieve the English-language text for a result code.
 
         This function returns a pointer to a UTF-8 encoded string that
@@ -749,20 +777,16 @@ struct sqlite3(Movable):
             e: Result code value.
 
         Returns:
-            Pointer to UTF-8 encoded descriptive text for the result code.
+            Optional descriptive text for the result code.
             If None is returned, then it's typically due to:
-            * Invalid Result Code: The value passed to sqlite3_errstr is not recognized by the current version of SQLite as a valid error or result code.
+            * Invalid Result Code: The value passed to `sqlite3_errstr` is not recognized by the current version of SQLite as a valid error or result code.
             * No Error Available: No error message is currently available for that database connection.
         """
-        return self.lib.sqlite3_errstr(e)
-        # var ptr = self.lib.sqlite3_errstr(e)
-        # if not ptr:
-        #     return None
-        # return StringSpan(unsafe_from_utf8_ptr=ptr).get_immutable()
+        return self.lib.sqlite3_errstr(e).map(_c_char_ptr_to_string_span)
 
     def error_offset[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> Optional[c_int]:
         """Get byte offset of SQL error.
 
         This function returns the byte offset into the SQL text of the most
@@ -775,7 +799,7 @@ struct sqlite3(Movable):
             db: Database connection handle.
 
         Returns:
-            Byte offset of error in SQL text, or -1 if not applicable.
+            Byte offset of error in SQL text, or None if not applicable.
         """
         return self.lib.sqlite3_error_offset(db)
 
@@ -821,7 +845,7 @@ struct sqlite3(Movable):
         nByte: c_int,
         mut ppStmt: MutExternalPointer[sqlite3_stmt],
         mut pzTail: ImmPointer[c_char, origin],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Compile an SQL statement into a prepared statement object (Version 2).
 
         This function compiles SQL text into a prepared statement object that
@@ -857,7 +881,7 @@ struct sqlite3(Movable):
         prepFlags: UInt32,
         mut ppStmt: Optional[MutExternalPointer[sqlite3_stmt]],
         pzTail: MutPointer[ImmPointer[c_char, origin=sql], tail],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Compile an SQL statement into a prepared statement object (Version 3).
 
         This function is an enhanced version of sqlite3_prepare_v2() that allows
@@ -883,7 +907,7 @@ struct sqlite3(Movable):
 
     def sql[
         stmt_origin: ImmOrigin, //
-    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> Optional[ImmExternalPointer[c_char]]:
+    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Retrieve the SQL text of a prepared statement.
 
         Returns a pointer to a copy of the UTF-8 SQL text used to create the
@@ -896,11 +920,11 @@ struct sqlite3(Movable):
         Returns:
             Pointer to the SQL text used to create the statement.
         """
-        return self.lib.sqlite3_sql(pStmt)
+        return self.lib.sqlite3_sql(pStmt).map(_c_char_ptr_to_string_span)
 
     def expanded_sql[
         stmt_origin: ImmOrigin, //
-    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) raises -> SQLiteMallocString:
+    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> Optional[SqliteMallocString]:
         """Retrieve SQL with bound parameters expanded.
 
         Returns a pointer to a UTF-8 string containing the SQL text of the
@@ -911,17 +935,13 @@ struct sqlite3(Movable):
             pStmt: Pointer to the prepared statement.
 
         Returns:
-            A String wrapper around a pointer to the expanded SQL text.
-
-        Raises:
-            Error: If the expanded SQL string cannot be allocated due to an OOM error.
+            A String wrapper around a pointer to the expanded SQL text, or None if the expanded SQL string
+            could not be allocated by sqlite due to an OOM error
+            or if the result would exceed the maximum string length determined by the `SQLITE_LIMIT_LENGTH`.
         """
-        var expanded_sql = self.lib.sqlite3_expanded_sql(pStmt)
-        if not expanded_sql:
-            raise Error("SQLite failed to allocate memory for the expanded SQL string.")
-        return SQLiteMallocString(expanded_sql.value())
+        return self.lib.sqlite3_expanded_sql(pStmt).map(_ptr_to_sqlite_malloc_string)
 
-    def stmt_readonly[stmt_origin: ImmOrigin, //](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> SQLite3Result:
+    def stmt_readonly[stmt_origin: ImmOrigin, //](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> Bool:
         """Determine if a prepared statement is read-only.
 
         Returns true (non-zero) if and only if the prepared statement makes
@@ -935,9 +955,9 @@ struct sqlite3(Movable):
         Returns:
             Non-zero if the statement is read-only, zero if it writes.
         """
-        return self.lib.sqlite3_stmt_readonly(pStmt)
+        return self.lib.sqlite3_stmt_readonly(pStmt) != 0
 
-    def stmt_isexplain[stmt_origin: ImmOrigin, //](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> c_int:
+    def stmt_isexplain[stmt_origin: ImmOrigin, //](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> StatementIsExplain:
         """Determine If A Prepared Statement Is An EXPLAIN.
 
         This routine returns 1 if the prepared statement is an EXPLAIN statement,
@@ -950,7 +970,15 @@ struct sqlite3(Movable):
         Returns:
             1 for EXPLAIN, 2 for EXPLAIN QUERY PLAN, 0 otherwise.
         """
-        return self.lib.sqlite3_stmt_isexplain(pStmt)
+        var state = self.lib.sqlite3_stmt_isexplain(pStmt)
+        if state == 0:
+            return StatementIsExplain.other
+        elif state == 1:
+            return StatementIsExplain.explain
+        else:
+            # TODO: sqlite should return only 2 here, not going to try handling the case
+            # where sqlite returns an invalid value, for now.
+            return StatementIsExplain.explain_query_plan
 
     def stmt_busy(self, pStmt: MutExternalPointer[sqlite3_stmt]) -> Bool:
         """Determine If A Prepared Statement Has Been Reset.
@@ -977,7 +1005,7 @@ struct sqlite3(Movable):
         value: ImmOpaquePointer[value_origin],
         n: UInt64,
         destructor_callback: ResultDestructorFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Binding Values To Prepared Statements - BLOB (64-bit).
 
         This routine binds a BLOB value to a parameter in a prepared statement.
@@ -1001,7 +1029,7 @@ struct sqlite3(Movable):
 
     def bind_double[
         stmt_origin: MutOrigin, //
-    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int, value: Float64) -> SQLite3Result:
+    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int, value: Float64) -> SqliteResult:
         """Binding Values To Prepared Statements - REAL.
 
         This routine binds a floating point value to a parameter in a prepared statement.
@@ -1019,7 +1047,7 @@ struct sqlite3(Movable):
 
     def bind_int64[
         stmt_origin: MutOrigin, //
-    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int, value: Int64) -> SQLite3Result:
+    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int, value: Int64) -> SqliteResult:
         """Binding Values To Prepared Statements - INTEGER (64-bit).
 
         This routine binds a 64-bit signed integer value to a parameter in a
@@ -1037,7 +1065,7 @@ struct sqlite3(Movable):
 
     def bind_null[
         stmt_origin: MutOrigin, //
-    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int) -> SQLite3Result:
+    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int) -> SqliteResult:
         """Binding Values To Prepared Statements - NULL.
 
         This routine binds a NULL value to a parameter in a prepared statement.
@@ -1062,7 +1090,7 @@ struct sqlite3(Movable):
         n: UInt64,
         encoding: TextEncoding,
         destructor_callback: ResultDestructorFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Binding Values To Prepared Statements - TEXT (64-bit).
 
         This routine binds a text string to a parameter in a prepared statement.
@@ -1100,7 +1128,7 @@ struct sqlite3(Movable):
         value: MutOpaquePointer[value_origin],
         mut typeStr: String,
         destructor_callback: ResultDestructorFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Binding Values To Prepared Statements - Pointer.
 
         This routine binds a pointer value to a parameter in a prepared statement.
@@ -1125,7 +1153,7 @@ struct sqlite3(Movable):
 
     def bind_zeroblob[
         stmt_origin: MutOrigin, //
-    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int, n: c_int) -> SQLite3Result:
+    ](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin], idx: c_int, n: c_int) -> SqliteResult:
         """Binding Values To Prepared Statements - Zeroblob.
 
         This routine binds a BLOB filled with zeros to a parameter in a prepared
@@ -1159,7 +1187,7 @@ struct sqlite3(Movable):
 
     def bind_parameter_name(
         self, pStmt: MutExternalPointer[sqlite3_stmt], idx: c_int
-    ) -> Optional[ImmExternalPointer[c_char]]:
+    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the name of a parameter in a prepared statement.
 
         This function returns the name of the N-th SQL parameter in the prepared
@@ -1173,9 +1201,9 @@ struct sqlite3(Movable):
             idx: Index of the parameter (1-based).
 
         Returns:
-            The name of the parameter, or empty string if it has no name.
+            The name of the parameter, or None if it has no name.
         """
-        return self.lib.sqlite3_bind_parameter_name(pStmt, idx)
+        return self.lib.sqlite3_bind_parameter_name(pStmt, idx).map(_c_char_ptr_to_string_span)
 
     def bind_parameter_index[
         stmt_origin: ImmOrigin, //
@@ -1195,7 +1223,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_bind_parameter_index(pStmt, zName.as_c_string_span().ptr())
 
-    def clear_bindings[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SQLite3Result:
+    def clear_bindings[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SqliteResult:
         """Reset All Bindings On A Prepared Statement.
 
         Contrary to the intuition of many, sqlite3_reset() does not reset
@@ -1227,7 +1255,7 @@ struct sqlite3(Movable):
 
     def column_name[
         stmt_origin: ImmOrigin, //
-    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin], N: c_int) -> Optional[ImmExternalPointer[c_char]]:
+    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin], N: c_int) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the name of a column in a result set.
 
         This function returns the name assigned to a particular column in the
@@ -1242,11 +1270,11 @@ struct sqlite3(Movable):
         Returns:
             The column name, or None if N is out of range.
         """
-        return self.lib.sqlite3_column_name(pStmt, N)
+        return self.lib.sqlite3_column_name(pStmt, N).map(_c_char_ptr_to_string_span)
 
     def column_database_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) -> Optional[ImmExternalPointer[c_char]]:
+    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the database name of a column.
 
         This function returns the name of the database that is the origin of
@@ -1260,12 +1288,7 @@ struct sqlite3(Movable):
         Returns:
             The database name, or None if not available.
         """
-        return self.lib.sqlite3_column_database_name(pStmt, idx)
-        # var ptr = self.lib.sqlite3_column_database_name(pStmt, idx)
-        # if not ptr:
-        #     return None
-
-        # return CStringSpan(unsafe_from_ptr=ptr).get_immutable()
+        return self.lib.sqlite3_column_database_name(pStmt, idx).map(_c_char_ptr_to_string_span)
 
     def column_table_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
@@ -1283,15 +1306,11 @@ struct sqlite3(Movable):
         Returns:
             The table name, or None if not available.
         """
-        var ptr = self.lib.sqlite3_column_table_name(pStmt, idx)
-        if not ptr:
-            return None
-
-        return CStringSpan(unsafe_from_ptr=ptr.take())
+        return self.lib.sqlite3_column_table_name(pStmt, idx).map(_c_char_ptr_to_string_span)
 
     def column_origin_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) raises -> CStringSpan[ImmUntrackedOrigin]:
+    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the origin column name.
 
         This function returns the name of the table column that is the origin
@@ -1303,24 +1322,14 @@ struct sqlite3(Movable):
             idx: Index of the column (0-based).
 
         Returns:
-            The origin column name, or None if not available.
-
-        Raises:
-            Error: If the origin column name is not available (index out of range,
-                or SQLite was not compiled with `SQLITE_ENABLE_COLUMN_METADATA`).
+            The origin column name, or None if not available or sqlite was not compiled
+            with `SQLITE_ENABLE_COLUMN_METADATA`.
         """
-        var ptr = self.lib.sqlite3_column_origin_name(pStmt, idx)
-        if not ptr:
-            raise Error(
-                t"Origin column name not available for column index: {idx}. Index may be out of range or SQLite was not"
-                t" compiled with `SQLITE_ENABLE_COLUMN_METADATA` enabled."
-            )
-
-        return CStringSpan(unsafe_from_ptr=ptr.take())
+        return self.lib.sqlite3_column_origin_name(pStmt, idx).map(_c_char_ptr_to_string_span)
 
     def column_decltype(
         self, pStmt: MutExternalPointer[sqlite3_stmt], idx: c_int
-    ) raises -> CStringSpan[ImmUntrackedOrigin]:
+    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the declared datatype of a column.
 
         This function returns the declared datatype of a result column. The
@@ -1334,17 +1343,10 @@ struct sqlite3(Movable):
 
         Returns:
             The declared datatype, or None if not available.
-
-        Raises:
-            Error: If the declared datatype is not available for the given column index, which may indicate that the index is out of range or an OOM error occurred.
         """
-        var ptr = self.lib.sqlite3_column_decltype(pStmt, idx)
-        if not ptr:
-            raise Error(t"Declared datatype not available for column index: {idx}. Index may be out of range.")
+        return self.lib.sqlite3_column_decltype(pStmt, idx).map(_c_char_ptr_to_string_span)
 
-        return CStringSpan(unsafe_from_ptr=ptr.take())
-
-    def step[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SQLite3Result:
+    def step[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SqliteResult:
         """Execute a prepared statement.
 
         This function is used to evaluate a prepared statement that has been
@@ -1434,16 +1436,12 @@ struct sqlite3(Movable):
         Returns:
             A StringSpan containing the column value as UTF-8 text, or None if the column is NULL.
         """
-        var ptr = self.lib.sqlite3_column_text(pStmt, iCol)
-        if not ptr:
-            return None
-
-        return CStringSpan(unsafe_from_ptr=ptr.take().unsafe_bitcast[c_char]())
+        return self.lib.sqlite3_column_text(pStmt, iCol).map(_c_uchar_ptr_to_string_span)
 
     def column_value(
         self, pStmt: MutExternalPointer[sqlite3_stmt], iCol: c_int
-    ) raises -> MutExternalPointer[sqlite3_value]:
-        """Result Values From A Query - Unprotected sqlite3_value.
+    ) -> Optional[MutExternalPointer[sqlite3_value]]:
+        """Result Values From A Query - Unprotected `sqlite3_value`.
 
         This routine returns the sqlite3_value object for the specified column.
         The returned value is unprotected, meaning it is only valid until the
@@ -1455,16 +1453,10 @@ struct sqlite3(Movable):
             iCol: Index of the column (leftmost column is 0).
 
         Returns:
-            Pointer to the sqlite3_value object for the column.
-
-        Raises:
-            Error: If the sqlite3_value cannot be retrieved for the given column index, which may indicate that the index is out of range.
+            Pointer to the sqlite3_value object for the column, None if the `sqlite3_value` cannot be retrieved for the given column index.
         """
-        var ptr = self.lib.sqlite3_column_value(pStmt, iCol)
-        if not ptr:
-            raise Error(t"Failed to retrieve sqlite3_value for column index: {iCol}. Index may be out of range.")
+        return self.lib.sqlite3_column_value(pStmt, iCol)
 
-        return ptr.take()
 
     def column_bytes[
         stmt_origin: ImmOrigin, //
@@ -1504,7 +1496,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_column_type(pStmt, iCol)
 
-    def finalize[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SQLite3Result:
+    def finalize[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SqliteResult:
         """Finalize a prepared statement.
 
         This function is used to delete a prepared statement. If the most recent
@@ -1520,7 +1512,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_finalize(pStmt)
 
-    def reset[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SQLite3Result:
+    def reset[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> SqliteResult:
         """Reset a prepared statement.
 
         This function resets a prepared statement back to its initial state,
@@ -1539,7 +1531,7 @@ struct sqlite3(Movable):
 
     def remove_function[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], mut zFunctionName: String, nArg: c_int,) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], mut zFunctionName: String, nArg: c_int,) -> SqliteResult:
         """Remove a user-defined SQL function or aggregate.
 
         This function is used to remove a user-defined SQL function or aggregate from the database connection.
@@ -1569,7 +1561,7 @@ struct sqlite3(Movable):
         pApp: MutOpaquePointer[app_origin],
         xFunc: ScalarFnCallback,
         destructor_callback: ResultDestructorFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1606,7 +1598,7 @@ struct sqlite3(Movable):
         nArg: c_int,
         eTextRep: c_int,
         xFunc: ScalarFnCallback,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1639,7 +1631,7 @@ struct sqlite3(Movable):
         xStep: AggStepCallback,
         xFinal: AggFinalCallback,
         destructor_callback: ResultDestructorFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1678,7 +1670,7 @@ struct sqlite3(Movable):
         eTextRep: c_int,
         xStep: AggStepCallback,
         xFinal: AggFinalCallback,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1716,7 +1708,7 @@ struct sqlite3(Movable):
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
         destructor_callback: ResultDestructorFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1768,7 +1760,7 @@ struct sqlite3(Movable):
         xFinal: AggFinalCallback,
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1794,7 +1786,7 @@ struct sqlite3(Movable):
             db, func_name.as_c_string_span().ptr(), nArg, eTextRep, xStep, xFinal, xValue, xInverse
         )
 
-    def aggregate_count(self, ctx: MutExternalPointer[sqlite3_context]) -> SQLite3Result:
+    def aggregate_count(self, ctx: MutExternalPointer[sqlite3_context]) -> SqliteResult:
         """Number Of Rows In An Aggregate Context (Deprecated).
 
         This function returns the number of times that the step function of
@@ -1825,7 +1817,7 @@ struct sqlite3(Movable):
 
     def transfer_bindings(
         self, fromStmt: MutExternalPointer[sqlite3_stmt], toStmt: MutExternalPointer[sqlite3_stmt]
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Transfer Bindings From One Statement To Another (Deprecated).
 
         This function was used to transfer bindings from one prepared statement
@@ -1840,7 +1832,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_transfer_bindings(fromStmt, toStmt)
 
-    def global_recover(self) -> SQLite3Result:
+    def global_recover(self) -> SqliteResult:
         """Attempt To Free Heap Memory (Deprecated).
 
         This function was used to attempt to recover from allocation failures.
@@ -1861,7 +1853,7 @@ struct sqlite3(Movable):
 
     def memory_alarm[
         origin: MutOrigin, //
-    ](self, callback: MemoryAlarmCallbackFn, arg: MutOpaquePointer[origin], n: Int64,) -> SQLite3Result:
+    ](self, callback: MemoryAlarmCallbackFn, arg: MutOpaquePointer[origin], n: Int64,) -> SqliteResult:
         """Register A Callback For Memory Allocation Events (Deprecated).
 
         This function was used to register a callback that would be invoked
@@ -1891,13 +1883,15 @@ struct sqlite3(Movable):
         Returns:
             Span of bytes representing the BLOB value, or None if the value is NULL.
         """
-        var ptr = self.lib.sqlite3_value_blob(value)
-        if not ptr:
+        guard case .Some(ptr) = self.lib.sqlite3_value_blob(value) else:
             # SQLite returns a NULL pointer for a zero-length BLOB too; only the type tells them apart.
-            if DataType(self.lib.sqlite3_value_type(value)) == DataType.blob:
-                return Span[Byte, ImmUntrackedOrigin]()
-            return None
-        return Span(unsafe_ptr=ptr.take().unsafe_bitcast[Byte](), length=Int(self.lib.sqlite3_value_bytes(value)))
+            match DataType(self.lib.sqlite3_value_type(value)):
+                case DataType.blob:
+                    return Span[Byte, ImmUntrackedOrigin]()
+                case _:
+                    return None
+
+        return Span(unsafe_ptr=ptr.unsafe_bitcast[Byte](), length=Int(self.lib.sqlite3_value_bytes(value)))
 
     def value_double(self, value: MutExternalPointer[sqlite3_value]) -> Float64:
         """Obtaining SQL Values - REAL.
@@ -1927,7 +1921,7 @@ struct sqlite3(Movable):
 
     def value_pointer(
         self, value: MutExternalPointer[sqlite3_value], mut typeStr: String
-    ) raises -> MutExternalPointer[NoneType]:
+    ) -> Optional[MutExternalPointer[NoneType]]:
         """Obtaining SQL Values - Pointer.
 
         This routine extracts a pointer value from an sqlite3_value object.
@@ -1939,20 +1933,11 @@ struct sqlite3(Movable):
             typeStr: Type identifier string for the pointer.
 
         Returns:
-            The opaque pointer.
-
-        Raises:
-            Error: If the pointer value cannot be retrieved, which may indicate that the type string does not match or the value is not a pointer.
+            The opaque pointer, or None if the pointer value cannot be retrieved. This may indicate that the type string does not match or the value is not a pointer.
         """
-        var ptr = self.lib.sqlite3_value_pointer(value, typeStr.as_c_string_span().ptr())
-        if not ptr:
-            raise Error(
-                t"Failed to retrieve pointer value for type: {typeStr}. Type string may not match or value may not be a"
-                t" pointer."
-            )
-        return ptr.take()
+        return self.lib.sqlite3_value_pointer(value, typeStr.as_c_string_span().ptr())
 
-    def value_text(self, value: MutExternalPointer[sqlite3_value]) -> Optional[StringSpan[ImmUntrackedOrigin]]:
+    def value_text(self, value: MutExternalPointer[sqlite3_value]) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Obtaining SQL Values - TEXT.
 
         This routine extracts a text string from an sqlite3_value object.
@@ -1963,12 +1948,11 @@ struct sqlite3(Movable):
         Returns:
             The value as a UTF-8 encoded string, or None if the value is NULL.
         """
-        var ptr = self.lib.sqlite3_value_text(value)
-        if not ptr:
+        guard case .Some(ptr) = self.lib.sqlite3_value_text(value) else:
             return None
-        return StringSpan(unsafe_from_utf8=Span(unsafe_ptr=ptr.take(), length=Int(self.lib.sqlite3_value_bytes(value))))
+        return CStringSpan(unsafe_from_ptr=ptr.unsafe_bitcast[c_char]())
 
-    def value_bytes(self, value: MutExternalPointer[sqlite3_value]) -> SQLite3Result:
+    def value_bytes(self, value: MutExternalPointer[sqlite3_value]) -> SqliteResult:
         """Size Of A BLOB Or TEXT Value In Bytes.
 
         This routine returns the number of bytes in a BLOB or TEXT value.
@@ -1994,7 +1978,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_value_type(value)
 
-    def value_nochange(self, value: MutExternalPointer[sqlite3_value]) -> SQLite3Result:
+    def value_nochange(self, value: MutExternalPointer[sqlite3_value]) -> SqliteResult:
         """Detect No-Op Column Updates.
 
         This function is used within virtual table UPDATE methods to determine
@@ -2308,7 +2292,7 @@ struct sqlite3(Movable):
         pArg: MutOpaquePointer[arg_origin],
         xCompare: CollationCompareCallbackFn,
         destructor_callback: ResultDestructorFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Define New Collating Sequences.
 
         This routine creates a new collating sequence for the database connection.
@@ -2338,7 +2322,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         pArg: MutOpaquePointer[arg_origin],
         callback: CollationNeededCallbackFn,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Collation Needed Callback.
 
         This routine registers a callback that is invoked when SQLite needs a collating
@@ -2357,7 +2341,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_collation_needed(db, pArg, callback)
 
-    def soft_heap_limit(self, n: c_int) -> SQLite3Result:
+    def soft_heap_limit(self, n: c_int) -> SqliteResult:
         """Set Soft Heap Memory Limit (Deprecated).
 
         This routine sets the soft heap memory limit for SQLite. This function is
@@ -2392,7 +2376,7 @@ struct sqlite3(Movable):
 
         This routine retrieves runtime status information about a prepared statement.
 
-        Note the return value is a counter value, not a `SQLite3Result` code.
+        Note the return value is a counter value, not a `SqliteResult` code.
 
         Parameters:
             stmt_origin: The origin of the prepared statement pointer.
@@ -2413,53 +2397,53 @@ struct sqlite3(Movable):
         self,
         db: MutPointer[sqlite3_connection, conn_origin],
         mut zTableName: String,
-        var zDbName: Optional[String] = None,
-        var zColumnName: Optional[String] = None,
-        var pzDataType: Optional[String] = None,
-        var pzCollSeq: Optional[String] = None,
-        var pNotNull: Optional[c_int] = None,
-        var pPrimaryKey: Optional[c_int] = None,
-        var pAutoinc: Optional[c_int] = None,
-    ) -> SQLite3Result:
+        var zDbName: Optional[String],
+        var zColumnName: Optional[String],
+        mut pzDataType: Optional[String],
+        mut pzCollSeq: Optional[String],
+        mut pNotNull: Optional[c_int],
+        mut pPrimaryKey: Optional[c_int],
+        mut pAutoinc: Optional[c_int],
+    ) -> SqliteResult:
         """Extract Metadata About A Column Of A Table.
 
         This routine retrieves metadata about a specific column of a specific table
-        in a database.
+        in a database. Results are written back into the output arguments.
 
         Args:
             db: Database connection.
             zTableName: Table name.
             zDbName: Database name (e.g., "main", "temp").
             zColumnName: Column name.
-            pzDataType: Output parameter for the declared data type.
-            pzCollSeq: Output parameter for the collating sequence.
-            pNotNull: Output parameter for NOT NULL constraint.
-            pPrimaryKey: Output parameter for PRIMARY KEY constraint.
-            pAutoinc: Output parameter for AUTOINCREMENT property.
+            pzDataType: Output: set to the declared data type, or None if SQLite reports none.
+            pzCollSeq: Output: set to the collating sequence, or None if SQLite reports none.
+            pNotNull: Output for the NOT NULL constraint. Pass None to skip it.
+            pPrimaryKey: Output for the PRIMARY KEY constraint. Pass None to skip it.
+            pAutoinc: Output for the AUTOINCREMENT property. Pass None to skip it.
 
         Returns:
             Result code (SQLITE_OK on success).
         """
-        var db_ptr = _opt_ptr(zDbName)
-        var col_name_ptr = _opt_ptr(zColumnName)
-        var dt_ptr = _opt_ptr(pzDataType)
-        var coll_seq_ptr = _opt_ptr(pzCollSeq)
+        # SQLite writes pointers to strings it owns here. They are only valid until the next SQLite call,
+        # so they are copied into `pzDataType` / `pzCollSeq` right after this call.
+        var dt_ptr: Optional[ImmExternalPointer[c_char]] = None
+        var coll_seq_ptr: Optional[ImmExternalPointer[c_char]] = None
 
-        var pNotNull_ptr = _opt_int_to_ptr(pNotNull)
-        var pPrimaryKey_ptr = _opt_int_to_ptr(pPrimaryKey)
-        var pAutoinc_ptr = _opt_int_to_ptr(pAutoinc)
-
-        return self.lib.sqlite3_table_column_metadata(
+        var result = self.lib.sqlite3_table_column_metadata(
             db,
-            db_ptr,
+            _opt_ptr(zDbName),
             zTableName.as_c_string_span().ptr(),
-            col_name_ptr,
+            _opt_ptr(zColumnName),
             Pointer(to=dt_ptr),
             Pointer(to=coll_seq_ptr),
-            pNotNull_ptr,
-            pPrimaryKey_ptr,
-            pAutoinc_ptr,
+            _opt_int_to_ptr(pNotNull),
+            _opt_int_to_ptr(pPrimaryKey),
+            _opt_int_to_ptr(pAutoinc),
         )
+
+        pzDataType = String(unsafe_from_utf8_ptr=dt_ptr.value()) if dt_ptr else Optional[String](None)
+        pzCollSeq = String(unsafe_from_utf8_ptr=coll_seq_ptr.value()) if coll_seq_ptr else Optional[String](None)
+        return result
 
     def load_extension[
         conn_origin: MutOrigin, //
@@ -2469,7 +2453,7 @@ struct sqlite3(Movable):
         mut zFile: String,
         mut zProc: Optional[String],
         mut pzErrMsg: Optional[MutExternalPointer[c_char]],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Load An Extension.
 
         This routine loads an SQLite extension library from a file.
@@ -2492,7 +2476,7 @@ struct sqlite3(Movable):
 
     def enable_load_extension[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], onoff: c_int) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], onoff: Bool) -> SqliteResult:
         """Enable Or Disable Extension Loading.
 
         This routine enables or disables the loading of SQLite extensions.
@@ -2504,7 +2488,7 @@ struct sqlite3(Movable):
         Returns:
             Result code (SQLITE_OK on success).
         """
-        return self.lib.sqlite3_enable_load_extension(db, onoff)
+        return self.lib.sqlite3_enable_load_extension(db, c_int(1 if onoff else 0))
 
     def get_autocommit[conn_origin: ImmOrigin, //](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> Bool:
         """Test For Auto-Commit Mode.
@@ -2547,11 +2531,7 @@ struct sqlite3(Movable):
         Returns:
             Database name.
         """
-        var ptr = self.lib.sqlite3_db_name(db, N)
-        if not ptr:
-            return None
-
-        return CStringSpan(unsafe_from_ptr=ptr.take())
+        return self.lib.sqlite3_db_name(db, N).map(_c_char_ptr_to_string_span)
 
     def db_filename[
         conn_origin: ImmOrigin, //
@@ -2569,15 +2549,11 @@ struct sqlite3(Movable):
         Returns:
             Filename or None if not available.
         """
-        var ptr = self.lib.sqlite3_db_filename(db, zDbName.as_c_string_span().ptr())
-        if not ptr:
-            return None
-
-        return CStringSpan(unsafe_from_ptr=ptr.take())
+        return self.lib.sqlite3_db_filename(db, zDbName.as_c_string_span().ptr()).map(_c_char_ptr_to_string_span)
 
     def db_readonly[
         conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin], mut zDbName: String) -> SQLite3Result:
+    ](self, db: ImmPointer[sqlite3_connection, conn_origin], mut zDbName: String) -> StatementReadOnly:
         """Determine If A Database Is Read-Only.
 
         This routine returns 1 if the database is read-only, 0 if it is read-write,
@@ -2588,13 +2564,21 @@ struct sqlite3(Movable):
             zDbName: Database name (e.g., "main", "temp").
 
         Returns:
-            1 if read-only, 0 if read-write, -1 if unknown.
+            StatementReadOnly.read_only if read-only, StatementReadOnly.read_write if read-write, StatementReadOnly.does_not_exist if unknown.
         """
-        return self.lib.sqlite3_db_readonly(db, zDbName.as_c_string_span().ptr())
+        var state = self.lib.sqlite3_db_readonly(db, zDbName.as_c_string_span().ptr())
+        if state == 0:
+            return StatementReadOnly.read_write
+        elif state == 1:
+            return StatementReadOnly.read_only
+        else:
+            # TODO: Sqlite should only return -1 here, but I'm not going to handle the scenario where it doesn't
+            # The chances that sqlite sends an invalid value is low.
+            return StatementReadOnly.does_not_exist
 
     def txn_state[
         conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin], mut zSchema: String) -> SQLite3Result:
+    ](self, db: ImmPointer[sqlite3_connection, conn_origin], mut zSchema: String) -> TransactionState:
         """Determine The Transaction State Of A Database.
 
         This routine returns the transaction state for a database connection.
@@ -2606,7 +2590,16 @@ struct sqlite3(Movable):
         Returns:
             Transaction state (SQLITE_TXN_NONE, SQLITE_TXN_READ, SQLITE_TXN_WRITE).
         """
-        return self.lib.sqlite3_txn_state(db, zSchema.as_c_string_span().ptr())
+        var state = self.lib.sqlite3_txn_state(db, zSchema.as_c_string_span().ptr())
+        if state == SQLITE_TXN_NONE:
+            return TransactionState.none
+        elif state == SQLITE_TXN_READ:
+            return TransactionState.read
+        else:
+            # TODO: Sqlite should only return 2 here, but I'm not going to handle the scenario where it doesn't
+            # The chances that sqlite sends an invalid value is low.
+            return TransactionState.write
+
 
     def next_stmt[
         conn_origin: ImmOrigin, //
@@ -2634,7 +2627,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xCallback: Optional[MutExternalPointer[UpdateHookCallbackFn]],
         pArg: Optional[MutExternalPointer[NoneType]],
-    ) -> None:
+    ):
         """Register A Callback For Database Updates.
 
         This routine registers a callback function with the database connection that
@@ -2695,7 +2688,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_rollback_hook(db, xCallback, pArg)
 
-    def auto_extension(self, xEntryPoint: ExtensionEntrypointCallbackFn) -> SQLite3Result:
+    def auto_extension(self, xEntryPoint: ExtensionEntrypointCallbackFn) -> SqliteResult:
         """Register An Auto-Extension.
 
         This routine registers a statically linked extension that is automatically
@@ -2711,7 +2704,7 @@ struct sqlite3(Movable):
 
     def db_release_memory[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Free Memory Used By A Database Connection.
 
         This routine attempts to free as much heap memory as possible from the
@@ -2727,7 +2720,7 @@ struct sqlite3(Movable):
 
     def cancel_auto_extension[
         origin: MutOrigin, //
-    ](self, xEntryPoint: MutPointer[CancelExtensionCallbackFn, origin]) -> SQLite3Result:
+    ](self, xEntryPoint: MutPointer[CancelExtensionCallbackFn, origin]) -> SqliteResult:
         """Cancel An Auto-Extension.
 
         This routine cancels a prior registration of an auto-extension.
@@ -2740,7 +2733,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_cancel_auto_extension(xEntryPoint)
 
-    def reset_auto_extension(self) -> SQLite3Result:
+    def reset_auto_extension(self) -> SqliteResult:
         """Reset The Auto-Extension List.
 
         This routine unregisters all auto-extensions that have been registered.
@@ -2761,7 +2754,7 @@ struct sqlite3(Movable):
         iRow: Int64,
         flags: c_int,
         ppBlob: MutPointer[MutExternalPointer[sqlite3_blob], blob_origin],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Open A BLOB For Incremental I/O.
 
         This routine opens a handle to the BLOB located in row iRow, column zColumn,
@@ -2793,7 +2786,7 @@ struct sqlite3(Movable):
             ppBlob,
         )
 
-    def blob_reopen[origin: MutOrigin, //](self, pBlob: MutPointer[sqlite3_blob, origin], iRow: Int64) -> SQLite3Result:
+    def blob_reopen[origin: MutOrigin, //](self, pBlob: MutPointer[sqlite3_blob, origin], iRow: Int64) -> SqliteResult:
         """Move A BLOB Handle To A New Row.
 
         This routine moves an existing BLOB handle to point to a different row
@@ -2808,7 +2801,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_blob_reopen(pBlob, iRow)
 
-    def blob_close[origin: MutOrigin, //](self, pBlob: MutPointer[sqlite3_blob, origin]) -> SQLite3Result:
+    def blob_close[origin: MutOrigin, //](self, pBlob: MutPointer[sqlite3_blob, origin]) -> SqliteResult:
         """Close A BLOB Handle.
 
         This routine closes a BLOB handle that was previously opened.
@@ -2839,7 +2832,7 @@ struct sqlite3(Movable):
         blob_origin: ImmOrigin, buffer_origin: MutOrigin, //
     ](
         self, pBlob: ImmPointer[sqlite3_blob, blob_origin], Z: MutOpaquePointer[buffer_origin], N: c_int, iOffset: c_int
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Read Data From A BLOB Incrementally.
 
         This routine reads N bytes of data from the BLOB into buffer Z, starting
@@ -2863,7 +2856,7 @@ struct sqlite3(Movable):
         blob_origin: MutOrigin, buffer_origin: ImmOrigin, //
     ](
         self, pBlob: MutPointer[sqlite3_blob, blob_origin], z: ImmOpaquePointer[buffer_origin], n: c_int, iOffset: c_int
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Write Data Into A BLOB Incrementally.
 
         This routine writes N bytes of data from buffer z into the BLOB, starting
@@ -2891,7 +2884,7 @@ struct sqlite3(Movable):
         mut zDbName: String,
         op: c_int,
         pArg: MutOpaquePointer[arg_origin],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Low-Level Control Of Database Files.
 
         This routine provides a direct interface to the VFS layer for low-level
@@ -2939,7 +2932,7 @@ struct sqlite3(Movable):
             pDest, zDestName.as_c_string_span().ptr(), pSource, zSourceName.as_c_string_span().ptr()
         )
 
-    def backup_step(self, p: MutExternalPointer[sqlite3_backup], nPage: c_int) -> SQLite3Result:
+    def backup_step(self, p: MutExternalPointer[sqlite3_backup], nPage: c_int) -> SqliteResult:
         """Copy Up To nPage Pages Between Databases.
 
         This routine copies up to nPage pages from the source database to the
@@ -2954,7 +2947,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_backup_step(p, nPage)
 
-    def backup_finish(self, p: MutExternalPointer[sqlite3_backup]) -> SQLite3Result:
+    def backup_finish(self, p: MutExternalPointer[sqlite3_backup]) -> SqliteResult:
         """Finish A Backup Operation.
 
         This routine finishes a backup operation and releases the backup handle.
@@ -2967,7 +2960,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_backup_finish(p)
 
-    def backup_remaining(self, p: MutExternalPointer[sqlite3_backup]) -> SQLite3Result:
+    def backup_remaining(self, p: MutExternalPointer[sqlite3_backup]) -> SqliteResult:
         """Get Number Of Pages Still To Be Backed Up.
 
         This routine returns the number of pages still to be backed up.
@@ -2980,7 +2973,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_backup_remaining(p)
 
-    def backup_page_count(self, p: MutExternalPointer[sqlite3_backup]) -> SQLite3Result:
+    def backup_page_count(self, p: MutExternalPointer[sqlite3_backup]) -> SqliteResult:
         """Get Total Number Of Pages In Source Database.
 
         This routine returns the total number of pages in the source database.
@@ -3000,7 +2993,7 @@ struct sqlite3(Movable):
         pBlocked: MutPointer[sqlite3_connection, conn_origin],
         xNotify: UnlockNotifyCallbackFn,
         pNotifyArg: MutOpaquePointer[arg_origin],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Register An Unlock Notification Callback.
 
         This routine registers a callback that is invoked when a database connection
@@ -3058,7 +3051,7 @@ struct sqlite3(Movable):
 
     def wal_autocheckpoint[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], N: c_int) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], N: c_int) -> SqliteResult:
         """Configure WAL Auto-Checkpoint.
 
         This routine configures the database connection to automatically checkpoint
@@ -3075,7 +3068,7 @@ struct sqlite3(Movable):
 
     def wal_checkpoint[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], var zDb: Optional[String]) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], var zDb: Optional[String]) -> SqliteResult:
         """Checkpoint A Database.
 
         This routine checkpoints database zDb attached to connection db.
@@ -3098,7 +3091,7 @@ struct sqlite3(Movable):
         eMode: c_int,
         pnLog: MutPointer[c_int, log_origin],
         pnCkpt: MutPointer[c_int, checkpoint_origin],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Checkpoint A Database (Version 2).
 
         This routine checkpoints database zDb with additional control over the
@@ -3128,7 +3121,7 @@ struct sqlite3(Movable):
 
     def vtab_config[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) -> SqliteResult:
         """Configure Virtual Table Behavior.
 
         This routine configures various aspects of virtual table behavior.
@@ -3144,7 +3137,7 @@ struct sqlite3(Movable):
 
     def vtab_on_conflict[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Determine The ON CONFLICT Mode For A Virtual Table.
 
         This routine returns the ON CONFLICT mode for the virtual table update
@@ -3158,7 +3151,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_vtab_on_conflict(db)
 
-    def vtab_nochange(self, ctx: MutExternalPointer[sqlite3_context]) -> SQLite3Result:
+    def vtab_nochange(self, ctx: MutExternalPointer[sqlite3_context]) -> SqliteResult:
         """Determine If A Column Is Unchanged In An UPDATE.
 
         This routine returns true if a column in a virtual table UPDATE operation
@@ -3187,13 +3180,9 @@ struct sqlite3(Movable):
         Returns:
             Collation name.
         """
-        var ptr = self.lib.sqlite3_vtab_collation(pIdxInfo, iCons)
-        if not ptr:
-            return None
+        return self.lib.sqlite3_vtab_collation(pIdxInfo, iCons).map(_c_char_ptr_to_string_span)
 
-        return CStringSpan(unsafe_from_ptr=ptr.take())
-
-    def vtab_distinct(self, pIdxInfo: MutExternalPointer[sqlite3_index_info]) -> SQLite3Result:
+    def vtab_distinct(self, pIdxInfo: MutExternalPointer[sqlite3_index_info]) -> SqliteResult:
         """Determine If A Virtual Table Query Is DISTINCT.
 
         This routine returns information about whether a query is DISTINCT.
@@ -3213,7 +3202,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         module_name: StringSpan,
         module_ptr: MutPointer[sqlite3_module, origin],
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Register A Virtual Table Module.
 
         Registers a virtual table module with a database connection. The module
@@ -3244,7 +3233,7 @@ struct sqlite3(Movable):
 
     def declare_vtab[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], mut schema_sql: String,) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], mut schema_sql: String,) -> SqliteResult:
         """Declare The Schema Of A Virtual Table.
 
         Must be called from within an xCreate or xConnect method to declare
@@ -3261,7 +3250,7 @@ struct sqlite3(Movable):
 
     def db_cacheflush[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SQLite3Result:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
         """Flush Dirty Pages To Disk.
 
         This routine attempts to flush any dirty pages in the pager cache to disk.
@@ -3302,11 +3291,10 @@ struct sqlite3(Movable):
             The serialized database buffer, or None on error. The buffer
             remains mutable so the caller can free it after copying out of it.
         """
-        var ptr = self.lib.sqlite3_serialize(db, zSchema.as_c_string_span().ptr(), piSize, mFlags)
-        if not ptr:
+        guard case .Some(ptr) = self.lib.sqlite3_serialize(db, zSchema.as_c_string_span().ptr(), piSize, mFlags) else:
             return None
 
-        return Span(unsafe_ptr=ptr.take(), length=Int(piSize[]))
+        return Span(unsafe_ptr=ptr, length=Int(piSize[]))
 
     def deserialize[
         origin: MutOrigin, conn_origin: MutOrigin, //
@@ -3318,7 +3306,7 @@ struct sqlite3(Movable):
         szDb: Int64,
         szBuf: Int64,
         mFlags: UInt32,
-    ) -> SQLite3Result:
+    ) -> SqliteResult:
         """Deserialize A Database.
 
         This routine deserializes a database from a memory buffer, replacing the

@@ -502,7 +502,7 @@ Monitor SQL execution and connection events with the tracing API. Register a cal
 from slight.connection import Connection
 from slight.trace import TraceEventCodes, TraceEvent
 
-def my_tracer(event: TraceEvent) -> NoneType:
+def my_tracer(event: TraceEvent)Type:
     if event.is_stmt():
         print("SQL:", event.sql())
     elif event.is_profile():
@@ -553,11 +553,11 @@ def my_commit_hook() -> Bool:
     # Return True to veto the commit and convert it into a rollback.
     return False
 
-def my_rollback_hook() -> NoneType:
+def my_rollback_hook()Type:
     print("transaction rolled back")
     return NoneType()
 
-def my_update_hook(op: UpdateOperation, db_name: String, table_name: String, rowid: Int64) -> NoneType:
+def my_update_hook(op: UpdateOperation, db_name: String, table_name: String, rowid: Int64)Type:
     print("row", rowid, "in", table_name, "changed:", op)
     return NoneType()
 
@@ -715,7 +715,7 @@ Use `is_locked` to determine whether a result code indicates shared-cache lock c
 ```mojo
 from slight.connection import Connection
 from slight.flags import OpenFlag
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.unlock_notify import is_locked
 
 def main() raises:
@@ -724,11 +724,11 @@ def main() raises:
     var db = Connection.open(url, flags)
 
     # is_locked returns True for SQLITE_LOCKED_SHAREDCACHE (262)
-    print(is_locked(db.db.db, SQLite3Result.LOCKED_SHAREDCACHE))  # True
+    print(is_locked(db.db.db, SqliteResult.LOCKED_SHAREDCACHE))  # True
 
     # Returns False for other result codes
-    print(is_locked(db.db.db, SQLite3Result.OK))    # False
-    print(is_locked(db.db.db, SQLite3Result.BUSY))   # False
+    print(is_locked(db.db.db, SqliteResult.OK))    # False
+    print(is_locked(db.db.db, SqliteResult.BUSY))   # False
 ```
 
 #### Waiting for an Unlock Notification
@@ -738,7 +738,7 @@ Call `wait_for_unlock_notify` on a connection after it receives `SQLITE_LOCKED` 
 ```mojo
 from slight.connection import Connection
 from slight.flags import OpenFlag
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.transaction import TransactionBehavior
 
 def main() raises:
@@ -756,9 +756,9 @@ def main() raises:
 
     # db2 can check if it's locked and wait for the notification
     var rc = db2.wait_for_unlock_notify()
-    if rc == SQLite3Result.OK:
+    if rc == SqliteResult.OK:
         print("Lock released, safe to retry")
-    elif rc == SQLite3Result.LOCKED:
+    elif rc == SqliteResult.LOCKED:
         print("Deadlock detected, should roll back")
 
     tx^.finish()

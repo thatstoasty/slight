@@ -22,17 +22,6 @@ __enum TransactionBehavior(Equatable, ImplicitlyCopyable):
     """EXCLUSIVE prevents other database connections from reading the database
     while the transaction is underway."""
 
-    def __eq__(self, other: Self) -> Bool:
-        """Check if two values are equal.
-
-        Args:
-            other: The other value to compare against.
-
-        Returns:
-            True if the values are equal, False otherwise.
-        """
-        return self.to_sql() == other.to_sql()
-
     def to_sql(self) -> StaticString:
         """Convert the transaction behavior to its SQL representation.
 
@@ -76,29 +65,15 @@ struct DeleteBehavior(Equatable, ImplicitlyCopyable, TrivialRegisterPassable):
         return self.value == other.value
 
 
-@fieldwise_init
-struct TransactionState(Equatable, ImplicitlyCopyable, TrivialRegisterPassable):
+__enum TransactionState(ImplicitlyCopyable, Writable):
     """Transaction state of a database."""
 
-    var value: Int
-    """Internal enum value."""
-    comptime NONE = Self(0)
+    case none
     """No transaction is active. Equivalent to `SQLITE_TXN_NONE`."""
-    comptime READ = Self(1)
+    case read
     """A read transaction is active. Equivalent to `SQLITE_TXN_READ`."""
-    comptime WRITE = Self(2)
+    case write
     """A write transaction is active. Equivalent to `SQLITE_TXN_WRITE`."""
-
-    def __eq__(self, other: Self) -> Bool:
-        """Check if two values are equal.
-
-        Args:
-            other: The other value to compare against.
-
-        Returns:
-            True if the values are equal, False otherwise.
-        """
-        return self.value == other.value
 
 
 struct Transaction[conn_origin: MutOrigin](Movable):
