@@ -314,7 +314,7 @@ struct TraceEvent:
             The statement's SQL text, or an empty string if unavailable.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        guard case .Some(sql) = sqlite_ffi()[].sql(stmt) else:
+        guard case .some(sql) = sqlite_ffi()[].sql(stmt) else:
             return ""
         return String(sql)
 
@@ -330,9 +330,9 @@ struct TraceEvent:
             Error: If the expanded SQL string cannot be allocated due to an OOM error.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        guard case .Some(str) = sqlite_ffi()[].expanded_sql(stmt) else:
+        guard case .some(str) = sqlite_ffi()[].expanded_sql(stmt) else:
             raise SqliteError(SqliteResult.NO_MEM, "")
-        return String(str.as_string_slice())
+        return String(str.as_string_span())
 
     def duration_ns(self) -> Int64:
         """Return elapsed wall-clock time in nanoseconds.
@@ -381,7 +381,7 @@ struct TraceEvent:
         """
         var db = self._p.unsafe_bitcast[sqlite3_connection]()
         var db_name = "main"
-        guard case .Some(file) = sqlite_ffi()[].db_filename(db, db_name) else:
+        guard case .some(file) = sqlite_ffi()[].db_filename(db, db_name) else:
             return None
 
         var s = String(file)

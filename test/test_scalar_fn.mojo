@@ -4,7 +4,7 @@ from slight.context import Context
 from slight.functions import FunctionFlags
 from slight.row import Row
 from slight.types.value_ref import ValueRef
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
 from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
 
@@ -282,7 +282,7 @@ struct Computed(Copyable, Movable):
 
 
 __extension Computed(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
         if self.kind == 0:
             return Value()
         elif self.kind == 1:

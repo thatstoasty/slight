@@ -4,6 +4,7 @@ from slight.connection import Connection
 from slight.params import Params
 from slight.row import RowTransformFn
 from slight.types.from_sql import FromSQL
+from slight.error import SqliteError, SlightError
 
 
 __enum TransactionBehavior(Equatable, ImplicitlyCopyable):
@@ -76,6 +77,13 @@ __enum TransactionState(ImplicitlyCopyable, Writable):
     """A write transaction is active. Equivalent to `SQLITE_TXN_WRITE`."""
 
 
+@fieldwise_init
+struct TransactionClosedUnexpectedlyError(Copyable, Writable):
+    """Error when a `Transaction` with the `PANIC` drop behavior is finished without being committed or rolled back."""
+
+    pass
+
+
 struct Transaction[conn_origin: MutOrigin](Movable):
     """Represents a transaction on a database connection.
 
@@ -113,7 +121,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         conn: Pointer[Connection, Self.conn_origin],
         behavior: TransactionBehavior = TransactionBehavior.deferred,
         delete_behavior: DeleteBehavior = DeleteBehavior.ROLLBACK,
-    ) raises:
+    ) raises SlightError:
         """Begin a new transaction.
 
         Args:
@@ -154,7 +162,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         """
         return self^
 
-    def savepoint(self, name: Optional[String] = None) raises -> Savepoint[Self.conn_origin]:
+    def savepoint(self, name: Optional[String] = None) raises SlightError -> Savepoint[Self.conn_origin]:
         """Create a new savepoint within this transaction.
 
         Args:
@@ -171,7 +179,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         else:
             return Savepoint[Self.conn_origin](self.conn)
 
-    def execute[P: AnyType](self, var sql: String, params: P = ()) raises -> Int64:
+    def execute[P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> Int64:
         """Executes a SQL statement with the given parameters on the underlying connection.
 
         Thin forwarding method to `Connection.execute`.
@@ -191,7 +199,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].execute(sql^, params)
 
-    def execute_batch(self, sql: Some[Writable]) raises:
+    def execute_batch(self, sql: Some[Writable]) raises SqliteError:
         """Executes a batch of SQL statements on the underlying connection.
 
         Thin forwarding method to `Connection.execute_batch`.
@@ -245,7 +253,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         P: AnyType,
         //,
         transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> Optional[T]:
+    ](self, var sql: String, params: P = ()) raises SlightError -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Thin forwarding method to `Connection.maybe_one_row`.
@@ -267,7 +275,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].maybe_one_row[transform](sql^, params)
 
-    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises -> T:
+    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> T:
         """Fetches a single column from the first row of the result set, using the underlying connection.
 
         Thin forwarding method to `Connection.one_column`.
@@ -309,25 +317,25 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].changes()
 
-    def commit(mut self) raises:
+    def commit(mut self) raises SqliteError:
         """A convenience method which consumes and commits a transaction.
 
         Raises:
-            Error: If the commit fails.
+            SqliteError: If the commit fails.
         """
         self.conn[].execute_batch("COMMIT")
         self.finished = True
 
-    def rollback(mut self) raises:
+    def rollback(mut self) raises SqliteError:
         """A convenience method which consumes and rolls back a transaction.
 
         Raises:
-            Error: If the rollback fails.
+            SqliteError: If the rollback fails.
         """
         self.conn[].execute_batch("ROLLBACK")
         self.finished = True
 
-    def finish(deinit self) raises:
+    def finish(deinit self) raises SlightError:
         """Consumes the transaction, committing or rolling back according to the
         current setting (see `delete_behavior`).
 
@@ -335,7 +343,8 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         callers to see any errors that occur.
 
         Raises:
-            Error: If the finish operation fails.
+            SqliteError: If the finish operation fails.
+            TransactionClosedUnexpectedlyError: If the delete behavior is set to PANIC, the Transaction is deinitialized, and it's not already finished.
         """
         if self.finished:
             return
@@ -354,7 +363,14 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         elif self.delete_behavior == DeleteBehavior.IGNORE:
             return
         elif self.delete_behavior == DeleteBehavior.PANIC:
-            raise Error("Transaction deleted unexpectedly")
+            raise TransactionClosedUnexpectedlyError()
+
+
+@fieldwise_init
+struct SavepointClosedUnexpectedlyError(Copyable, Writable):
+    """Error when a `Savepoint` with the `PANIC` drop behavior is finished without being committed or rolled back."""
+
+    pass
 
 
 struct Savepoint[conn_origin: MutOrigin](Movable):
@@ -397,7 +413,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         conn: Pointer[Connection, Self.conn_origin],
         name: String = "_slight_sp",
         delete_behavior: DeleteBehavior = DeleteBehavior.ROLLBACK,
-    ) raises:
+    ) raises SlightError:
         """Begin a new savepoint.
 
         Args:
@@ -406,7 +422,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             delete_behavior: The cleanup behavior, defaults to ROLLBACK.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SlightError: If the underlying SQLite call fails.
         """
         self.conn = conn
         self.name = name
@@ -438,7 +454,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         """
         return self^
 
-    def savepoint(self, name: Optional[String] = None) raises -> Self:
+    def savepoint(self, name: Optional[String] = None) raises SlightError -> Self:
         """Create a new nested savepoint within this savepoint.
 
         Args:
@@ -455,7 +471,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         else:
             return Self(self.conn)
 
-    def execute[P: AnyType](self, var sql: String, params: P = ()) raises -> Int64:
+    def execute[P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> Int64:
         """Executes a SQL statement with the given parameters on the underlying connection.
 
         Thin forwarding method to `Connection.execute`.
@@ -471,11 +487,11 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             The number of rows affected by the statement.
 
         Raises:
-            Error: If parameter binding fails or the underlying SQLite call fails.
+            SlightError: If parameter binding fails or the underlying SQLite call fails.
         """
         return self.conn[].execute(sql^, params)
 
-    def execute_batch(self, sql: Some[Writable]) raises:
+    def execute_batch(self, sql: Some[Writable]) raises SqliteError:
         """Executes a batch of SQL statements on the underlying connection.
 
         Thin forwarding method to `Connection.execute_batch`.
@@ -484,7 +500,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             sql: The batch of SQL statements to execute.
 
         Raises:
-            Error: If the underlying SQLite call fails while preparing the statement.
+            SqliteError: If the underlying SQLite call fails while preparing the statement.
         """
         self.conn[].execute_batch(sql)
 
@@ -551,7 +567,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].maybe_one_row[transform](sql^, params)
 
-    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises -> T:
+    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> T:
         """Fetches a single column from the first row of the result set, using the underlying connection.
 
         Thin forwarding method to `Connection.one_column`.
@@ -593,16 +609,16 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].changes()
 
-    def commit(mut self) raises:
+    def commit(mut self) raises SqliteError:
         """A convenience method which consumes and commits a savepoint.
 
         Raises:
-            Error: If the commit fails.
+            SqliteError: If the commit fails.
         """
         self.conn[].execute_batch(t"RELEASE {self.name}")
         self.committed = True
 
-    def rollback(mut self) raises:
+    def rollback(mut self) raises SqliteError:
         """Roll back a savepoint.
 
         ## Note
@@ -611,11 +627,11 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         rolled back, and can be rolled back again or committed.
 
         Raises:
-            Error: If the rollback fails.
+            SqliteError: If the rollback fails.
         """
         self.conn[].execute_batch(t"ROLLBACK TO {self.name}")
 
-    def finish(deinit self) raises:
+    def finish(deinit self) raises SlightError:
         """Consumes the savepoint, committing or rolling back according to the
         current setting (see `delete_behavior`).
 
@@ -623,7 +639,8 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         callers to see any errors that occur.
 
         Raises:
-            Error: If the finish operation fails.
+            SqliteError: If the finish operation fails.
+            SavepointClosedUnexpectedlyError: ...
         """
         if self.committed:
             return
@@ -641,4 +658,4 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         elif self.delete_behavior == DeleteBehavior.IGNORE:
             pass
         elif self.delete_behavior == DeleteBehavior.PANIC:
-            raise Error("Savepoint deleted unexpectedly")
+            raise SavepointClosedUnexpectedlyError()

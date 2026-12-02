@@ -1,16 +1,25 @@
 """Tests for Connection.serialize / Connection.deserialize."""
 
-from std.testing import assert_equal, assert_true, assert_raises, TestSuite
+from std import os
+from std.os.path import join
+from std.tempfile import mkdtemp
+from std.testing import assert_equal, assert_false, assert_true, assert_raises, TestSuite
 
 from slight import Connection, Row
 
 
 def test_serialize_returns_nonempty_buffer() raises:
-    """A database with a table should serialize to a non-empty buffer."""
-    var db = Connection.open_in_memory()
+    """A file-backed database with a table should serialize to a non-empty buffer."""
+    # A fresh file per run: a fixed path would keep table `x` between runs and fail the CREATE.
+    var dir = mkdtemp()
+    var path = join(dir, "serialize.db")
+    var db = Connection.open(path)
     db.execute_batch("CREATE TABLE x AS SELECT 'data'")
     var data = db.serialize()
     assert_true(len(data) > 0)
+    db^.close()
+    os.remove(path)
+    os.rmdir(dir)
 
 
 def test_deserialize_round_trip() raises:
@@ -20,7 +29,7 @@ def test_deserialize_round_trip() raises:
     var data = src.serialize()
 
     var dst = Connection.open_in_memory()
-    dst.deserialize(data^)
+    dst.deserialize(data.as_bytes())
 
     def get_value(r: Row) raises -> String:
         return r.get[String](0)
@@ -35,7 +44,7 @@ def test_deserialize_allows_writes_by_default() raises:
     var data = src.serialize()
 
     var dst = Connection.open_in_memory()
-    dst.deserialize(data^)
+    dst.deserialize(data.as_bytes())
     _ = dst.execute("INSERT INTO t (value) VALUES (?1)", (1,))
 
     def get_count(r: Row) raises -> Int:
@@ -51,7 +60,7 @@ def test_deserialize_read_only_rejects_writes() raises:
     var data = src.serialize()
 
     var dst = Connection.open_in_memory()
-    dst.deserialize(data^, read_only=True)
+    dst.deserialize(data.as_bytes(), read_only=True)
 
     with assert_raises():
         _ = dst.execute("INSERT INTO t (value) VALUES (?1)", (1,))
@@ -63,7 +72,7 @@ def test_deserialize_empty_database() raises:
     var data = src.serialize()
 
     var dst = Connection.open_in_memory()
-    dst.deserialize(data^)
+    dst.deserialize(data.as_bytes())
 
 
 def test_serialize_is_independent_copy() raises:
@@ -76,12 +85,51 @@ def test_serialize_is_independent_copy() raises:
     _ = src.execute("INSERT INTO t (value) VALUES (?1)", (2,))
 
     var dst = Connection.open_in_memory()
-    dst.deserialize(data^)
+    dst.deserialize(data.as_bytes())
 
     def get_count(r: Row) raises -> Int:
         return r.get[Int](0)
 
     assert_equal(dst.one_row[get_count]("SELECT COUNT(*) FROM t"), 1)
+
+
+def test_no_copy_returns_none_for_plain_in_memory_database() raises:
+    """A plain in-memory database isn't one contiguous buffer, so SQLite can't avoid a copy."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (value INTEGER)")
+    assert_false(db.unsafe_serialize_no_copy())
+
+
+def test_no_copy_matches_serialize_after_deserialize() raises:
+    """A deserialized database is one buffer: the no-copy view equals a copied serialization."""
+    var src = Connection.open_in_memory()
+    src.execute_batch("CREATE TABLE t (value INTEGER); INSERT INTO t VALUES (1), (2);")
+    var data = src.serialize()
+
+    var db = Connection.open_in_memory()
+    db.deserialize(data.as_bytes())
+    var copy = db.serialize()
+    var view = db.unsafe_serialize_no_copy()
+    assert_true(view)
+    assert_equal(len(view.value()), len(copy))
+    assert_true(view.value() == copy.as_bytes())
+
+
+def test_no_copy_view_round_trips() raises:
+    """The no-copy view can be deserialized into another connection, which copies it."""
+    var src = Connection.open_in_memory()
+    src.execute_batch("CREATE TABLE t (value INTEGER); INSERT INTO t VALUES (7);")
+    var data = src.serialize()
+
+    var db = Connection.open_in_memory()
+    db.deserialize(data.as_bytes())
+    var dst = Connection.open_in_memory()
+    dst.deserialize(db.unsafe_serialize_no_copy().value())
+
+    def get_value(r: Row) raises -> Int:
+        return r.get[Int](0)
+
+    assert_equal(dst.one_row[get_value]("SELECT value FROM t"), 7)
 
 
 def main() raises:

@@ -9,9 +9,9 @@ from slight.load_extension import ExtensionLoadGuard
 def test_enable_extension_loading_returns_guard() raises:
     """Enabling extension loading should return an ExtensionLoadGuard."""
     var conn = Connection.open_in_memory()
-    var guard = conn.enable_extension_loading()
+    var load_guard = conn.enable_extension_loading()
     # Guard exists; disable to satisfy @explicit_destroy contract.
-    guard^.disable_extension_loading()
+    load_guard^.disable_extension_loading()
 
 
 def test_load_extension_fails_without_guard() raises:
@@ -25,25 +25,25 @@ def test_load_extension_fails_without_guard() raises:
 def test_load_extension_with_invalid_path_raises() raises:
     """Loading an extension from a path that does not exist should raise."""
     var conn = Connection.open_in_memory()
-    var guard = conn.enable_extension_loading()
+    var load_guard = conn.enable_extension_loading()
 
     try:
         with assert_raises():
             conn.load_extension("/no/such/extension.dylib")
     finally:
-        guard^.disable_extension_loading()
+        load_guard^.disable_extension_loading()
 
 
 def test_load_extension_with_entry_point_raises_on_invalid() raises:
     """Loading a nonexistent extension with an explicit entry point should raise."""
     var conn = Connection.open_in_memory()
-    var guard = conn.enable_extension_loading()
+    var load_guard = conn.enable_extension_loading()
 
     try:
         with assert_raises():
             conn.load_extension("/no/such/extension.dylib", "sqlite3_ext_init")
     finally:
-        guard^.disable_extension_loading()
+        load_guard^.disable_extension_loading()
 
 
 def test_guard_round_trip_enable_disable_enable() raises:

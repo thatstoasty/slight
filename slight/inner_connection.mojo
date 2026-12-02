@@ -1,6 +1,7 @@
 """SQLite Inner DB Connection."""
-from std.ffi import c_char, c_int, CStringSpan
+from std.ffi import c_char, c_int, c_uint, CStringSpan
 from std.memory.alloc import Allocation, dealloc
+from std.memory import unsafe_memcpy
 from std.pathlib import Path
 from slight.c.types import (
     MutExternalPointer,
@@ -57,7 +58,8 @@ from slight.functions import (
     WindowAggregateInverseUDF,
 )
 from slight.types.to_sql import ToSQL
-from slight.error import raise_if_error, SqliteError, _get_error_msg, decode_error
+from slight.c.raw_bindings import FunctionUnavailableError
+from slight.error import raise_if_error, SqliteError, SlightError, _get_error_msg, decode_error
 from slight.functions import (
     _call_scalar_callback,
     _call_step_callback,
@@ -70,7 +72,7 @@ from slight.flags import OpenFlag, PrepFlag
 from slight.functions import FunctionFlags
 from slight.context import Context
 from slight.result import SqliteResult
-from slight.util import CopyDestructible, MoveDestructible, ptr_copy, str_slice_to_path
+from slight.util import CopyDestructible, MoveDestructible, _ptr_copy, _str_span_to_path
 from slight.vtab import (
     VTabConnectFn,
     VTabBestIndexFn,
@@ -96,8 +98,7 @@ def _free_module(var module: Allocation[sqlite3_module]):
 
 @fieldwise_init
 struct InnerConnection(
-    not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy.",
-    Movable
+    not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy.", Movable
 ):
     """A connection to a SQLite3 database."""
 
@@ -190,12 +191,15 @@ struct InnerConnection(
         """
         sqlite_ffi()[].interrupt(self.unsafe_ptr())
 
-    def is_interrupted(self) -> Bool:
+    def is_interrupted(self) raises FunctionUnavailableError -> Bool:
         """Returns whether an interrupt is currently pending on this connection.
 
         Returns:
             True if `interrupt()` has been called and the interrupt is still
             pending, False otherwise.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         return sqlite_ffi()[].is_interrupted(self.unsafe_ptr())
 
@@ -273,7 +277,7 @@ struct InnerConnection(
             The file path of the database, or None if the database is in-memory.
         """
         var db_name = "main"
-        return sqlite_ffi()[].db_filename(self.unsafe_ptr(), db_name).and_then[To=Path](str_slice_to_path)
+        return sqlite_ffi()[].db_filename(self.unsafe_ptr(), db_name).and_then[To=Path](_str_span_to_path)
 
     def is_database_read_only(self, var database: String) raises Error -> Bool:
         """Checks if the specified database is opened in read-only mode.
@@ -323,7 +327,7 @@ struct InnerConnection(
         """
         return sqlite_ffi()[].extended_errcode(self.unsafe_ptr())
 
-    def error_msg(self, code: SqliteResult) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    def error_msg(self, code: SqliteResult) -> Optional[CStringSpan[origin_of(self)]]:
         """Checks for the error message set in sqlite3, or what the description of the provided code is.
 
         Args:
@@ -332,7 +336,11 @@ struct InnerConnection(
         Returns:
             An optional string span containing the error message, or None if not found.
         """
-        return _get_error_msg(self.unsafe_ptr(), code)
+        guard case .some(msg) = _get_error_msg(self.unsafe_ptr(), code) else:
+            return None
+
+        # We cast origin to make sure it doesn't outlive the life of the connection.
+        return CStringSpan(unsafe_from_ptr=msg.ptr().unsafe_origin_cast[origin_of(self)]())
 
     def decode_error(self, code: SqliteResult) -> SqliteError:
         """Raises if the SQLite error code is not `SQLITE_OK`.
@@ -385,7 +393,7 @@ struct InnerConnection(
         # Copy data to the heap and pass a pointer to it as pApp.
         # The copy is destroyed and freed by `_typed_destructor[...]` when the
         # function is removed or when the connection is closed.
-        var pAppPtr = ptr_copy(pApp)
+        var pAppPtr = _ptr_copy(pApp)
         return sqlite_ffi()[].create_scalar_function(
             self.unsafe_ptr(),
             fn_name,
@@ -472,7 +480,7 @@ struct InnerConnection(
         # Copy data to the heap and pass a pointer to it as pApp.
         # The copy is destroyed and freed by `_typed_destructor[...]` when the
         # function is removed or when the connection is closed.
-        var pAppPtr = ptr_copy(pApp)
+        var pAppPtr = _ptr_copy(pApp)
         return sqlite_ffi()[].create_aggregate_function(
             self.unsafe_ptr(),
             fn_name,
@@ -538,7 +546,9 @@ struct InnerConnection(
         final_fn: AggregateFinalUDF[A, T],
         value_fn: WindowAggregateValueUDF[A, T],
         inverse_fn: WindowAggregateInverseUDF[A],
-    ](mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, pApp: P) -> SqliteResult:
+    ](
+        mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, pApp: P
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Attach a user-defined aggregate function to a database connection.
 
         Aggregate functions process multiple rows and produce a single result.
@@ -566,6 +576,9 @@ struct InnerConnection(
 
         Returns:
             The SqliteResult code from the create function operation.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         comptime assert conforms_to(T, ToSQL), String(
             t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
@@ -574,7 +587,7 @@ struct InnerConnection(
         # Copy data to the heap and pass a pointer to it as pApp.
         # The copy is destroyed and freed by `_typed_destructor[...]` when the
         # function is removed or when the connection is closed.
-        var pAppPtr = ptr_copy(pApp)
+        var pAppPtr = _ptr_copy(pApp)
         return sqlite_ffi()[].create_window_function(
             self.unsafe_ptr(),
             fn_name,
@@ -597,7 +610,7 @@ struct InnerConnection(
         final_fn: AggregateFinalUDF[A, T],
         value_fn: WindowAggregateValueUDF[A, T],
         inverse_fn: WindowAggregateInverseUDF[A],
-    ](mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags,) -> SqliteResult:
+    ](mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags,) raises FunctionUnavailableError -> SqliteResult:
         """Attach a user-defined aggregate function to a database connection.
 
         Aggregate functions process multiple rows and produce a single result.
@@ -623,6 +636,9 @@ struct InnerConnection(
 
         Returns:
             The SqliteResult code from the create function operation.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         comptime assert conforms_to(T, ToSQL), String(
             t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
@@ -649,7 +665,7 @@ struct InnerConnection(
         eof_fn: VTabEofFn[C],
         column_fn: VTabColumnFn[C],
         rowid_fn: VTabRowidFn[C],
-    ](mut self, module_name: StringSpan) -> SqliteResult:
+    ](mut self, module_name: StringSpan) raises FunctionUnavailableError -> SqliteResult:
         """Register a read-only virtual table module with this connection.
 
         Allocates a `sqlite3_module` on the heap, fills in all required and
@@ -675,6 +691,9 @@ struct InnerConnection(
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         var module = make_read_only_module[
             connect_fn,
@@ -689,7 +708,13 @@ struct InnerConnection(
         # Register first, then take ownership. The allocation is retained even
         # when registration fails, since SQLite is given a NULL destructor and
         # so never frees it on the error path either.
-        var result = sqlite_ffi()[].create_module(self.unsafe_ptr(), module_name, module.unsafe_ptr())
+        var result: SqliteResult
+        try:
+            result = sqlite_ffi()[].create_module(self.unsafe_ptr(), module_name, module.unsafe_ptr())
+        except e:
+            # SQLite never saw the module, so free it here.
+            dealloc(module^)
+            raise e^
         self.modules.append(module^)
         return result
 
@@ -942,7 +967,7 @@ struct InnerConnection(
             _no_op_collation_destructor,
         )
 
-    def register_progress_handler(mut self, n_ops: Int, callback: ProgressHandlerFn):
+    def register_progress_handler(mut self, n_ops: Int, callback: ProgressHandlerFn) raises FunctionUnavailableError:
         """Register a callback invoked approximately every `n_ops` virtual
         machine instructions during query execution.
 
@@ -950,6 +975,9 @@ struct InnerConnection(
             n_ops: Approximate number of VM instructions between invocations.
             callback: A `ProgressHandlerFn` callback. Returning `True`
                 interrupts the running query.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         var fn_val = callback
         var fn_as_int = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
@@ -957,13 +985,20 @@ struct InnerConnection(
         sqlite_ffi()[].progress_handler(self.unsafe_ptr(), c_int(n_ops), _progress_handler_callback, ctx)
 
     def clear_progress_handler(mut self):
-        """Unregister the progress handler, if any."""
-        # Passing 0 for nOps disables the progress handler.
-        sqlite_ffi()[].progress_handler(
-            self.unsafe_ptr(), 0, _progress_handler_callback, MutExternalPointer[NoneType](unsafe_from_address=1)
-        )
+        """Unregister the progress handler, if any.
 
-    def register_authorizer(mut self, callback: AuthorizerFn) -> SqliteResult:
+        Does nothing if the loaded libsqlite3 lacks `sqlite3_progress_handler`, since no
+        handler can have been registered.
+        """
+        # Passing 0 for nOps disables the progress handler.
+        try:
+            sqlite_ffi()[].progress_handler(
+                self.unsafe_ptr(), 0, _progress_handler_callback, MutExternalPointer[NoneType](unsafe_from_address=1)
+            )
+        except:
+            pass
+
+    def register_authorizer(mut self, callback: AuthorizerFn) raises FunctionUnavailableError -> SqliteResult:
         """Register an authorizer callback invoked during statement
         preparation for actions requiring authorization.
 
@@ -972,6 +1007,9 @@ struct InnerConnection(
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         var fn_val = callback
         var fn_as_int = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
@@ -982,9 +1020,13 @@ struct InnerConnection(
         """Unregister the authorizer callback, if any.
 
         Returns:
-            SQLITE_OK on success, or an error code on failure.
+            SQLITE_OK on success, or an error code on failure. SQLITE_OK if the loaded
+            libsqlite3 lacks `sqlite3_set_authorizer`, since no authorizer can have been registered.
         """
-        return sqlite_ffi()[].remove_authorizer(self.unsafe_ptr())
+        try:
+            return sqlite_ffi()[].remove_authorizer(self.unsafe_ptr())
+        except:
+            return SqliteResult.OK
 
     def log(mut self, err_code: Int32, mut msg: String):
         """Write a message to the SQLite error log.
@@ -995,7 +1037,7 @@ struct InnerConnection(
         """
         sqlite_ffi()[].log(err_code, msg)
 
-    def set_extension_loading(mut self, *, enable: Bool) -> SqliteResult:
+    def set_extension_loading(mut self, *, enable: Bool) raises FunctionUnavailableError -> SqliteResult:
         """Enable or disable the ability to load SQLite extensions.
 
         When extension loading is enabled, you can use `load_extension` to load
@@ -1007,10 +1049,13 @@ struct InnerConnection(
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         return sqlite_ffi()[].enable_load_extension(self.unsafe_ptr(), enable)
 
-    def load_extension(mut self, dylib_path: Path, entry_point: Optional[String] = None) raises SqliteError:
+    def load_extension(mut self, dylib_path: Path, entry_point: Optional[String] = None) raises SlightError:
         """Load an SQLite extension library.
 
         Extension loading must be enabled via `set_extension_loading(enable=True)`
@@ -1023,6 +1068,7 @@ struct InnerConnection(
 
         Raises:
             SqliteError: If the extension cannot be loaded.
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         var path = String(dylib_path)
         var errmsg: Optional[MutExternalPointer[c_char]] = None
@@ -1045,28 +1091,30 @@ struct InnerConnection(
 
         raise SqliteError(result, message)
 
-    def serialize(mut self, var schema: String = "main") raises SqliteError -> Span[Byte, ImmUntrackedOrigin]:
-        """Serializes a database into the standard SQLite file format. Sqlite will return a pointer
-        to a contiguous in-memory database that it is currently using,
-        without making a copy of the database.
+    def unsafe_serialize_no_copy(mut self, var schema: String = "main") -> Optional[Span[Byte, MutUntrackedOrigin]]:
+        """Returns SQLite's own buffer for a database stored contiguously in memory, without copying it.
+
+        This calls `sqlite3_serialize` with `SQLITE_SERIALIZE_NOCOPY`. It only succeeds for a
+        database whose content is a single in-memory buffer, in practice one loaded with
+        `deserialize()`. The buffer belongs to SQLite and must not be freed.
 
         Args:
             schema: Name of the database schema to serialize (e.g. "main").
 
         Returns:
-            A span of bytes owned by sqlite of the serialized database.
-            Do not free the buffer, sqlite is responsible for freeing it.
-
-        Raises:
-            Error: If serialization fails (e.g. out of memory).
+            The database's bytes, or None if SQLite would have to make a copy (or `schema`
+            does not exist). The span is invalidated by any write, `deserialize()`, or closing
+            the connection.
         """
         var size: Int64 = 0
-        guard case .Some(buf) = sqlite_ffi()[].serialize(self.unsafe_ptr(), schema, Pointer(to=size), SerializationFlag.NO_COPY) else:
-            raise self.decode_error(SqliteResult.NO_MEM)
+        try:
+            return sqlite_ffi()[].serialize(self.unsafe_ptr(), schema, Pointer(to=size), SerializationFlag.NO_COPY)
+        except:
+            # Without `sqlite3_serialize` there is no `sqlite3_deserialize` either (SQLite compiles
+            # them together), so no database can be a single contiguous buffer.
+            return None
 
-        return buf
-    
-    def serialize_copy(mut self, var schema: String = "main") raises SqliteError -> SqliteMallocBuffer:
+    def serialize_copy(mut self, var schema: String = "main") raises SlightError -> SqliteMallocBuffer:
         """Serializes a database into an in-memory copy in the standard SQLite
         file format.
 
@@ -1078,21 +1126,24 @@ struct InnerConnection(
             will call `sqlite3_free` upon deinitialization.
 
         Raises:
-            Error: If serialization fails (e.g. out of memory).
+            SqliteError: If serialization fails (e.g. out of memory).
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         var size: Int64 = 0
-        guard case .Some(buf) = sqlite_ffi()[].serialize(self.unsafe_ptr(), schema, Pointer(to=size), 0) else:
+        guard case .some(buf) = sqlite_ffi()[].serialize(self.unsafe_ptr(), schema, Pointer(to=size), 0) else:
             raise self.decode_error(SqliteResult.NO_MEM)
 
         return SqliteMallocBuffer(buf)
 
-    def deserialize(mut self, var data: List[Byte], var schema: String = "main", read_only: Bool = False) raises SqliteError:
+    def deserialize(
+        mut self, data: Span[Byte, _], var schema: String = "main", read_only: Bool = False
+    ) raises SlightError:
         """Deserializes a database from an in-memory byte buffer, replacing the
         current contents of the given schema.
 
-        The buffer is copied into memory allocated by SQLite, which takes
-        ownership of it and frees it when the connection closes (or is
-        deserialized into again).
+        The bytes are copied into memory allocated with `sqlite3_malloc64`, which
+        SQLite takes ownership of and frees when the connection closes (or the
+        schema is deserialized into again). `data` itself is not retained.
 
         Args:
             data: The serialized database, in the standard SQLite file format.
@@ -1102,10 +1153,18 @@ struct InnerConnection(
                 buffer as the database expands.
 
         Raises:
-            Error: If the buffer cannot be allocated
-            SqliteError: If the deserialization fails.
+            SqliteError: If the buffer cannot be allocated, or if the deserialization fails.
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
-        var size = UInt64(len(data))
+        var size = len(data)
+        # `sqlite3_malloc64(0)` returns NULL, so always allocate at least one byte.
+        guard case .some(raw) = sqlite_ffi()[].malloc64(UInt64(max(size, 1))) else:
+            raise self.decode_error(SqliteResult.NO_MEM)
+        var buf = raw.unsafe_bitcast[Byte]()
+        if size > 0:
+            unsafe_memcpy(dest=buf, src=data.unsafe_ptr(), count=size)
+
+        # SQLite frees `buf` on close, and also if this call fails.
         var flags = DeserializationFlag.FREE_ON_CLOSE
         if read_only:
             flags |= DeserializationFlag.READ_ONLY
@@ -1113,10 +1172,10 @@ struct InnerConnection(
             flags |= DeserializationFlag.RESIZEABLE
 
         self.raise_if_error(
-            sqlite_ffi()[].deserialize(self.unsafe_ptr(), schema, data.unsafe_ptr(), Int64(size), Int64(size), flags),
+            sqlite_ffi()[].deserialize(self.unsafe_ptr(), schema, buf, Int64(size), Int64(max(size, 1)), flags),
         )
 
-    def wal_checkpoint(mut self, var schema: Optional[String] = None) raises SqliteError:
+    def wal_checkpoint(mut self, var schema: Optional[String] = None) raises SlightError:
         """Checkpoints the write-ahead log using the default (passive) mode.
 
         Args:
@@ -1125,12 +1184,13 @@ struct InnerConnection(
 
         Raises:
             SqliteError: If the underlying SQLite call fails.
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         self.raise_if_error(sqlite_ffi()[].wal_checkpoint(self.unsafe_ptr(), schema^))
 
     def wal_checkpoint_v2(
         mut self, mode: CheckpointMode, var schema: Optional[String] = None
-    ) raises SqliteError -> Tuple[Int, Int]:
+    ) raises SlightError -> Tuple[Int, Int]:
         """Checkpoints the write-ahead log with additional control over the
         checkpoint operation.
 
@@ -1146,6 +1206,7 @@ struct InnerConnection(
 
         Raises:
             Error: If the underlying SQLite call fails.
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         var log_frames: c_int = 0
         var checkpointed_frames: c_int = 0
@@ -1180,7 +1241,9 @@ struct InnerConnection(
         Raises:
             SqliteError: If the backup could not be initialized.
         """
-        guard case .Some(backup) = sqlite_ffi()[].backup_init(dest.db, dest_schema, self.unsafe_ptr(), source_schema) else:
+        guard case .some(backup) = sqlite_ffi()[].backup_init(
+            dest.db, dest_schema, self.unsafe_ptr(), source_schema
+        ) else:
             raise self.decode_error(self.errcode_result())
         return backup
 

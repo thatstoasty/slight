@@ -3,9 +3,9 @@ from std.os import abort
 from std.sys import stderr
 from std.utils import Variant
 from std.ffi import c_char, CStringSpan
-from slight.c.raw_bindings import sqlite3_stmt
+from slight.c.raw_bindings import sqlite3_stmt, FunctionUnavailableError
 from slight.c.types import MutExternalPointer, ResultDestructorFn
-from slight.sqlite_string import SqliteMallocString
+from slight.sqlite_string import SqliteMallocString, _sqlite_str_to_string
 from slight.connection import Connection
 from slight.params import List, Params
 from slight.raw_statement import RawStatement
@@ -13,15 +13,22 @@ from slight.trace import StatementStatus
 from slight.result import SqliteResult
 from slight.row import MappedRows, Row, Rows, TypedRows, RowTransformFn
 from slight.types.from_sql import FromSQL
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types.to_sql import ToSQL, ToSQLOutput, ToSQLError
 from slight.types import value, value_ref
 from slight.types.value_ref import ValueRef
 from slight.util import as_byte, MoveDestructible
-from slight.enums import DataType, DestructorHint
+from slight.enums import DataType, DestructorHint, StatementIsExplain
+from slight.error import (
+    SqliteError,
+    SlightError,
+    StatementChangedRowsError,
+    ExecuteReturnedResultsError,
+    QueryReturnedNoRowsError,
+)
 
 
 @fieldwise_init
-struct InvalidColumnIndexError(Movable, TrivialRegisterPassable, Writable):
+struct InvalidColumnIndexError(Copyable, Writable):
     """An error type for a column index that is out of range for the result set."""
 
     var index: Int
@@ -36,20 +43,15 @@ struct InvalidColumnIndexError(Movable, TrivialRegisterPassable, Writable):
             writer: A mutable reference to a Writer where the error message will be written.
         """
         writer.write(
-            "InvalidColumnIndexError: column index ",
-            self.index,
-            " is out of range for a result with ",
-            self.column_count,
-            " column(s).",
+            t"InvalidColumnIndexError: column index {self.index} is out of range for a result with"
+            t" {self.column_count} column(s)."
         )
 
 
 @fieldwise_init
-struct InvalidColumnNameError(Movable, Writable):
+struct InvalidColumnNameError(Copyable, Writable):
     """An error type for invalid column name indexing."""
 
-    comptime msg = "InvalidColumnNameError: Name provided does not match any column. Column name: "
-    """Error message."""
     var column: String
     """The name of the column that was attempted to be accessed."""
 
@@ -59,45 +61,7 @@ struct InvalidColumnNameError(Movable, Writable):
         Args:
             writer: A mutable reference to a Writer where the error message will be written.
         """
-        writer.write_string(Self.msg)
-        writer.write_string(self.column)
-
-
-@fieldwise_init
-struct InvalidColumnError(Movable, Writable):
-    """An error type for invalid column indexing, encompassing both index and name errors."""
-
-    var err: Variant[InvalidColumnNameError, InvalidColumnIndexError]
-    """The specific error that occurred."""
-
-    @implicit
-    def __init__(out self, var e: InvalidColumnNameError):
-        """Initializes the InvalidColumnError.
-
-        Args:
-            e: The original error.
-        """
-        self.err = e^
-
-    @implicit
-    def __init__(out self, e: InvalidColumnIndexError):
-        """Initializes the InvalidColumnError.
-
-        Args:
-            e: The original error.
-        """
-        self.err = e
-
-    def write_to(self, mut writer: Some[Writer]):
-        """Writes the message of the wrapped error to the provided writer.
-
-        Args:
-            writer: A mutable reference to a Writer where the error message will be written.
-        """
-        if self.err.isa[InvalidColumnNameError]():
-            self.err[InvalidColumnNameError].write_to(writer)
-        else:
-            self.err[InvalidColumnIndexError].write_to(writer)
+        writer.write(t"InvalidColumnNameError: Name provided does not match any column. Column name: {self.column}")
 
 
 def eq_ignore_ascii_case(a: ImmSpan[Byte, ...], b: ImmSpan[Byte, ...]) -> Bool:
@@ -172,10 +136,9 @@ struct Statement[conn: MutOrigin](Movable):
         Returns:
             A string representation of the statement.
         """
-        var sql = self.sql()
-        if not sql:
+        guard case .some(sql) = self.sql() else:
             return "Statement(<no SQL>)"
-        return String(t"Statement({sql.value()})")
+        return String(t"Statement({sql})")
 
     def column_count(self) -> UInt:
         """Returns the number of columns in the result set.
@@ -218,11 +181,9 @@ struct Statement[conn: MutOrigin](Movable):
             Error: If the column contains NULL data.
         """
         var text = self.stmt.unsafe_column_text(idx)
-
-        var c_str_slice = CStringSpan(
-            unsafe_from_ptr=text.unsafe_ptr().unsafe_bitcast[c_char]().unsafe_origin_cast[origin_of(self)]()
+        return StringSpan(
+            unsafe_from_utf8=CStringSpan(unsafe_from_ptr=text.ptr().unsafe_origin_cast[origin_of(self)]())
         )
-        return StringSpan(unsafe_from_utf8=c_str_slice)
 
     def unsafe_column_blob(self, idx: UInt) raises -> Span[Byte, origin_of(self)]:
         """Returns the value of the specified column as borrowed binary data.
@@ -241,7 +202,6 @@ struct Statement[conn: MutOrigin](Movable):
             Error: If the column contains NULL data or has negative length.
         """
         var blob = self.stmt.unsafe_column_blob(idx)
-
         return Span(unsafe_ptr=blob.unsafe_ptr().unsafe_origin_cast[origin_of(self)](), length=len(blob))
 
     def value_ref(self, col: UInt) -> ValueRef[origin_of(self)]:
@@ -260,7 +220,7 @@ struct Statement[conn: MutOrigin](Movable):
         comptime ValueRefT = ValueRef[origin_of(self)]
         match self.column_type(col):
             case .null:
-                return ValueRefT.null
+                return ValueRefT.null()
             case .integer:
                 return ValueRefT.integer(self.stmt.column_int64(col))
             case .float:
@@ -278,24 +238,24 @@ struct Statement[conn: MutOrigin](Movable):
                 except e:
                     abort(String(e))
 
-    def finalize(deinit self) raises:
+    def finalize(deinit self) raises SqliteError:
         """Finalizes the statement and releases its resources.
 
         After calling this method, the statement should not be used again.
 
         Raises:
-            Error: If the finalization fails.
+            SqliteError: If the finalization fails.
         """
         self.connection[].raise_if_error(self.stmt^.finalize())
 
-    def step(mut self) raises -> Bool:
+    def step(mut self) raises SqliteError -> Bool:
         """Executes the statement and advances to the next row.
 
         Returns:
             True if a row is available, False if execution is complete.
 
         Raises:
-            Error: If an error occurs during statement execution.
+            SqliteError: If an error occurs during statement execution.
         """
         var r = self.stmt.step()
         if r == SqliteResult.ROW:
@@ -316,7 +276,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         self.connection[].raise_if_error(self.stmt.reset())
 
-    def _execute(mut self) raises -> Int64:
+    def _execute(mut self) raises SlightError -> Int64:
         """Executes the statement.
 
         This is a private function meant to be called by the public execute methods, which handle parameter binding.
@@ -327,8 +287,8 @@ struct Statement[conn: MutOrigin](Movable):
             The number of database rows that were changed, inserted, or deleted.
 
         Raises:
-            Error: If the statement returns rows (use `query()` for SELECT statements),
-                   or if any other error occurs during execution.
+            QueryReturnedRowsError: If the statement returns rows (use `query()` for SELECT statements).
+            SqliteError: If any other error occurs during sqlite execution.
         """
         # TODO: check update
         var r = self.stmt.step()
@@ -338,11 +298,11 @@ struct Statement[conn: MutOrigin](Movable):
             self.connection[].raise_if_error(rr)
             return self.connection[].changes()
         elif r == SqliteResult.ROW:
-            raise Error("Query returned rows.")
+            raise ExecuteReturnedResultsError()
         else:
             raise self.connection[].decode_error(r)
 
-    def execute[P: AnyType](mut self, params: P = ()) raises -> Int64:
+    def execute[P: AnyType](mut self, params: P = ()) raises SlightError -> Int64:
         """Executes the statement with the given parameters and returns the number of affected rows.
 
         This method is intended for statements that don't return rows (INSERT, UPDATE, DELETE).
@@ -358,30 +318,31 @@ struct Statement[conn: MutOrigin](Movable):
             The number of database rows that were changed, inserted, or deleted.
 
         Raises:
-            Error: If the statement returns rows (use query() for SELECT statements),
-                   or if any other error occurs during execution.
+            QueryReturnedRowsError: If the statement returns rows (use `query()` for SELECT statements).
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         # Binding to a statement that has been stepped but not reset fails with SQLITE_MISUSE.
         # The result is ignored: it repeats the error of the previous step, which was already reported.
         _ = self.stmt.reset()
         params.bind(self)
         return self._execute()
 
-    def bind_null(mut self, index: UInt) raises:
+    def bind_null(mut self, index: UInt) raises SqliteError:
         """Binds a NULL value to the specified parameter.
 
         Args:
             index: The 1-based index of the parameter to bind.
 
         Raises:
-            Error: If the bind operation fails.
+            SqliteError: If the sqlite function execution fails.
         """
         self.connection[].raise_if_error(self.stmt.bind_null(index))
 
-    def bind_int64(mut self, index: UInt, value: Int64) raises:
+    def bind_int64(mut self, index: UInt, value: Int64) raises SqliteError:
         """Binds a 64-bit integer value to the specified parameter.
 
         Args:
@@ -389,11 +350,11 @@ struct Statement[conn: MutOrigin](Movable):
             value: The integer value to bind.
 
         Raises:
-            Error: If the bind operation fails.
+            SqliteError: If the sqlite function execution fails.
         """
         self.connection[].raise_if_error(self.stmt.bind_int64(index, value))
 
-    def bind_double(mut self, index: UInt, value: Float64) raises:
+    def bind_double(mut self, index: UInt, value: Float64) raises SqliteError:
         """Binds a double-precision float value to the specified parameter.
 
         Args:
@@ -401,11 +362,11 @@ struct Statement[conn: MutOrigin](Movable):
             value: The float value to bind.
 
         Raises:
-            Error: If the bind operation fails.
+            SqliteError: If the sqlite function execution fails.
         """
         self.connection[].raise_if_error(self.stmt.bind_double(index, value))
 
-    def bind_text[origin: ImmOrigin, //](mut self, index: UInt, value: StringSpan[origin]) raises:
+    def bind_text[origin: ImmOrigin, //](mut self, index: UInt, value: StringSpan[origin]) raises SqliteError:
         """Binds a text string value to the specified parameter.
 
         The text is borrowed rather than copied on the Mojo side; SQLite is
@@ -421,12 +382,12 @@ struct Statement[conn: MutOrigin](Movable):
             value: The string value to bind. Need not be NUL-terminated.
 
         Raises:
-            Error: If the bind operation fails.
+            SqliteError: If the sqlite function execution fails.
         """
         # Enforce transient destructor so sqlite copies the data.
         self.connection[].raise_if_error(self.stmt.bind_text(index, value, DestructorHint.transient.destructor()))
 
-    def bind_blob[origin: ImmOrigin, //](mut self, index: UInt, value: ImmSpan[Byte, origin]) raises:
+    def bind_blob[origin: ImmOrigin, //](mut self, index: UInt, value: ImmSpan[Byte, origin]) raises SqliteError:
         """Binds a blob value to the specified parameter.
 
         Args:
@@ -434,7 +395,7 @@ struct Statement[conn: MutOrigin](Movable):
             value: The blob value to bind.
 
         Raises:
-            Error: If the bind operation fails.
+            SqliteError: If the sqlite function execution fails.
         """
         # Enforce transient destructor so sqlite copies the data.
         self.connection[].raise_if_error(self.stmt.bind_blob(index, value, DestructorHint.transient.destructor()))
@@ -450,7 +411,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.bind_parameter_index(name^)
 
-    def bind_parameter[T: AnyType](mut self, parameter: T, index: UInt) raises:
+    def bind_parameter[T: AnyType](mut self, parameter: T, index: UInt) raises SlightError:
         """Binds a parameter to a specific position in the statement.
 
         Parameters:
@@ -461,18 +422,20 @@ struct Statement[conn: MutOrigin](Movable):
             index: The position where to bind the parameter.
 
         Raises:
-            Error: If the parameter type is unsupported or binding fails.
+            SqliteError: If the sqlite function execution fails.
+            ToSQLError: If converting the parameter to a sqlite value fails.
+            BindParameterError: If binding the parameter to the statement fails.
         """
-        comptime assert conforms_to(T, ToSQL), String(
-            "`parameter` must conform to `ToSQL` trait. ", reflect[T].name(), " does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(
+            T, ToSQL
+        ), t"`parameter` must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
         var output = parameter.to_sql()
 
         if output.isa[value.Value]():
             # The value was computed by `to_sql` and owns its buffers. Binding
             # is transient, so SQLite copies before `owned` is dropped here.
             match output[value.Value]:
-                case .null:
+                case .null():
                     self.bind_null(index)
                 case .text(value):
                     self.bind_text(index, value)
@@ -486,7 +449,7 @@ struct Statement[conn: MutOrigin](Movable):
 
         comptime param_origin = origin_of(parameter)
         match output[ValueRef[param_origin]]:
-            case .null:
+            case .null():
                 self.bind_null(index)
             case .text(value):
                 self.bind_text(index, value)
@@ -505,7 +468,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.bind_parameter_count()
 
-    def query[P: AnyType, //](mut self, params: P = ()) raises -> Rows[Self.conn, origin_of(self)]:
+    def query[P: AnyType, //](mut self, params: P = ()) raises SlightError -> Rows[Self.conn, origin_of(self)]:
         """Executes the statement as a query and returns an iterator over the result rows.
 
         This method is intended for SELECT statements that return data.
@@ -521,11 +484,12 @@ struct Statement[conn: MutOrigin](Movable):
             A Rows iterator for iterating over the query results.
 
         Raises:
-            Error: If parameter binding fails or the query execution fails.
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         # `Rows` resets the statement when it is destroyed, but reset here too in case the
         # statement was stepped manually. The result repeats the previous step's error, if any.
         _ = self.stmt.reset()
@@ -537,7 +501,7 @@ struct Statement[conn: MutOrigin](Movable):
         P: AnyType,
         //,
         transform: RowTransformFn[T],
-    ](mut self, params: P = ()) raises -> MappedRows[transform[Self.conn, origin_of(self)]]:
+    ](mut self, params: P = ()) raises SlightError -> MappedRows[transform[Self.conn, origin_of(self)]]:
         """Executes the query and returns a mapped iterator that transforms each row.
 
         This method applies a transformation function to each row returned by the query,
@@ -555,18 +519,19 @@ struct Statement[conn: MutOrigin](Movable):
             A MappedRows iterator that yields transformed values of type T.
 
         Raises:
-            Error: If parameter binding fails or the query execution fails.
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         return MappedRows[transform[Self.conn, origin_of(self)]](self.query(params))
 
     def query[
         P: AnyType,
         //,
         T: MoveDestructible,
-    ](mut self, params: P = ()) raises -> TypedRows[Self.conn, origin_of(self), T]:
+    ](mut self, params: P = ()) raises SlightError -> TypedRows[Self.conn, origin_of(self), T]:
         """Executes the query and returns a mapped iterator that transforms each row.
 
         This method applies a transformation function to each row returned by the query,
@@ -583,14 +548,15 @@ struct Statement[conn: MutOrigin](Movable):
             A MappedRows iterator that yields transformed values of type T.
 
         Raises:
-            Error: If parameter binding fails or the query execution fails.
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         return TypedRows[Self.conn, origin_of(self), T](self.query(params))
 
-    def exists[P: AnyType](mut self, params: P = ()) raises -> Bool:
+    def exists[P: AnyType](mut self, params: P = ()) raises SlightError -> Bool:
         """Checks if the query returns at least one row.
 
         This is a convenience method that executes the query and returns True
@@ -607,17 +573,20 @@ struct Statement[conn: MutOrigin](Movable):
             True if the query returns at least one row, False otherwise.
 
         Raises:
-            Error: If parameter binding fails or the query execution fails.
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         var rows = self.query(params)
         if rows.next():
             return True
         return False
 
-    def one_row[T: Movable, P: AnyType, //, transform: RowTransformFn[T]](mut self, params: P = ()) raises -> T:
+    def one_row[
+        T: Movable, P: AnyType, //, transform: RowTransformFn[T]
+    ](mut self, params: P = ()) raises SlightError -> T:
         """Executes a SQL query and returns a single row.
 
         Parameters:
@@ -632,19 +601,22 @@ struct Statement[conn: MutOrigin](Movable):
             The single row returned by the query.
 
         Raises:
-            Error: If the query fails or does not return exactly one row.
+            QueryReturnedNoRowsError: Query returned no rows.
+            QueryReturnedMoreThanOneRowError: Query did not return exactly one row.
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         var rows = self.query[transform](params)
         if not rows._advance():
-            raise Error("No rows returned by query.")
+            raise QueryReturnedNoRowsError()
         return rows._current()
 
     def maybe_one_row[
         T: Movable, P: AnyType, //, transform: RowTransformFn[T]
-    ](mut self, params: P = ()) raises -> Optional[T]:
+    ](mut self, params: P = ()) raises SlightError -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Parameters:
@@ -659,11 +631,14 @@ struct Statement[conn: MutOrigin](Movable):
             The single row returned by the query, or None if the query returned no rows.
 
         Raises:
-            Error: If the query fails.
+            QueryReturnedNoRowsError: Query returned no rows.
+            QueryReturnedMoreThanOneRowError: Query did not return exactly one row.
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         var rows = self.query[transform](params)
         return rows.next()
 
@@ -685,28 +660,30 @@ struct Statement[conn: MutOrigin](Movable):
             The value of the first column in the first row of the result set.
 
         Raises:
-            Error: If the query fails or no rows are returned.
+            QueryReturnedNoRowsError: Query returned no rows.
+            QueryReturnedMoreThanOneRowError: Query did not return exactly one row.
+            SqliteError: If any other error occurs during sqlite execution.
+            BindParameterError: If the parameters failed to bind to the sql statement.
         """
-        comptime assert conforms_to(T, FromSQL), String(
-            "`T` must conform to the `FromSQL` trait. ", reflect[T].name(), " does not implement `FromSQL`."
-        )
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            T, FromSQL
+        ), t"`T` must conform to the `FromSQL` trait. {reflect[T].name()} does not implement `FromSQL`."
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         var rows = self.query(params)
-        var row = rows.next()
-        if not row:
-            raise Error("No rows returned by query.")
-        return row.value().get[T](0)
+        guard case .some(row) = rows.next() else:
+            raise QueryReturnedNoRowsError()
+        return row.get[T](0)
 
-    def clear_bindings(mut self) raises:
+    def clear_bindings(mut self) raises SqliteError:
         """Clears all bound parameters from the statement.
 
         This resets the statement's parameter bindings, allowing you to
         bind new values before re-executing the statement.
 
         Raises:
-            Error: If clearing bindings fails.
+            SqliteError: If sqlite function execution fails.
         """
         self.connection[].raise_if_error(self.stmt.clear_bindings())
 
@@ -718,22 +695,16 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.sql()
 
-    def expanded_sql(self) raises -> Optional[String]:
+    def expanded_sql(self) -> Optional[String]:
         """Returns the SQL text of the prepared statement with bound parameters expanded.
 
         Returns:
-            The SQL statement with parameter values substituted.
-
-        Raises:
-            Error: If the expanded SQL is NULL.
+            The SQL statement with parameter values substituted, or None if SQLite could not
+            allocate it or it would exceed `SQLITE_LIMIT_LENGTH`.
         """
-        var sql = self.stmt.expanded_sql()
-        if not sql:
-            return None
+        return self.stmt.expanded_sql().map(_sqlite_str_to_string)
 
-        return String(sql.value().as_string_slice())
-
-    def column_name(self, idx: UInt) raises -> StringSpan[origin_of(self)]:
+    def column_name(self, idx: UInt) raises InvalidColumnIndexError -> StringSpan[origin_of(self)]:
         """Returns the name of the column at the specified index.
 
         Args:
@@ -745,16 +716,14 @@ struct Statement[conn: MutOrigin](Movable):
         Raises:
             InvalidColumnIndexError: If the column index is out of bounds.
         """
-        var name = self.stmt.column_name(idx)
-        if not name:
-            raise Error(InvalidColumnIndexError(Int(idx), Int(self.column_count())))
+        guard case .some(name) = self.stmt.column_name(idx) else:
+            raise InvalidColumnIndexError(Int(idx), Int(self.column_count()))
 
-        var c_str_slice = CStringSpan(
-            unsafe_from_ptr=name.value().unsafe_bitcast[c_char]().unsafe_origin_cast[origin_of(self)]()
+        return StringSpan(
+            unsafe_from_utf8=CStringSpan(unsafe_from_ptr=name.ptr().unsafe_origin_cast[origin_of(self)]())
         )
-        return StringSpan(unsafe_from_utf8=c_str_slice)
 
-    def column_index(self, name: StringSpan) raises -> UInt:
+    def column_index(self, name: StringSpan) raises SlightError -> UInt:
         """Returns the index of the column with the specified name.
 
         Args:
@@ -765,6 +734,7 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             InvalidColumnNameError: If no column with the specified name exists.
+            InvalidColumnIndexError: If the column index is out of bounds.
         """
         for i in range(self.column_count()):
             # Note: `column_name` is only fallible if `i` is out of bounds,
@@ -772,9 +742,9 @@ struct Statement[conn: MutOrigin](Movable):
             if eq_ignore_ascii_case(name.as_bytes(), self.column_name(UInt(i)).as_bytes()):
                 return UInt(i)
 
-        raise Error(InvalidColumnNameError(String(name)))
+        raise InvalidColumnNameError(String(name))
 
-    def insert[P: AnyType](mut self, params: P = ()) raises -> Int64:
+    def insert[P: AnyType](mut self, params: P = ()) raises SlightError -> Int64:
         """Executes an INSERT statement and returns the last inserted row ID.
 
         This is a convenience method for executing INSERT statements that
@@ -791,25 +761,28 @@ struct Statement[conn: MutOrigin](Movable):
             The last inserted row ID.
 
         Raises:
-            Error: If the number of affected rows is not exactly one,
-            or if any error occurs during execution.
+            SqliteError: Uf any error occurs during sqlite execution.
+            StatementChangedRowsError: If the number of affected rows is not exactly one.
         """
-        comptime assert conforms_to(P, Params), String(
-            "`params` must conform to the `Params` trait. ", reflect[P].name(), " does not implement `Params`."
-        )
+        comptime assert conforms_to(
+            P, Params
+        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         var changes = self.execute(params)
         if changes == 1:
             return self.connection[].last_insert_row_id()
         else:
-            raise Error("StatementChangedRows: Expected 1 row to be inserted, but ", changes, " rows were affected.")
+            raise StatementChangedRowsError(UInt(changes))
 
-    def is_explain(self) -> Int32:
+    def is_explain(self) raises FunctionUnavailableError -> StatementIsExplain:
         """Returns whether the prepared statement is an EXPLAIN statement.
 
         Returns:
             * 0 if it is an ordinary statement or a NULL pointer.
             * 1 if the prepared statement is an EXPLAIN statement.
             * 2 if the statement is an EXPLAIN QUERY PLAN.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         return self.stmt.is_explain()
 
@@ -859,7 +832,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.reset_status(status)
 
-    def column_names(self) raises -> List[StringSpan[origin_of(self)]]:
+    def column_names(self) raises InvalidColumnIndexError -> List[StringSpan[origin_of(self)]]:
         """Get all the column names in the result set of the prepared statement.
 
         If associated DB schema can be altered concurrently, you should make

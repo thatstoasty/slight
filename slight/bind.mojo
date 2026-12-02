@@ -10,7 +10,7 @@ from slight.statement import Statement
 
 
 @fieldwise_init
-struct BindIndexError(Movable, Writable):
+struct BindIndexError(Copyable, Writable):
     """An error type for invalid bind parameter indexing."""
 
     var msg: String

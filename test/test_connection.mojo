@@ -30,7 +30,7 @@ def test_path() raises:
 
 
 def test_open_failure() raises:
-    with assert_raises(contains="Unable to open the database file"):
+    with assert_raises(contains="[SQLITE_CANTOPEN (14)] unable to open database file"):
         _ = Connection.open("no_such_file.db", OpenFlag.READ_ONLY)
 
 
@@ -101,7 +101,7 @@ def test_open_failure() raises:
 #             ),
 #             "2 row(s) affected.")
 #     except e:
-#         if e.as_string_slice() == "not an error":
+#         if e.as_string_span() == "not an error":
 #             raise
 
 #     alias select_user_query = "SELECT * FROM COMPANY WHERE NAME = ?;"
@@ -130,7 +130,7 @@ def test_bad_open_flags() raises:
     ]
 
     for flags in bad_flags:
-        with assert_raises(contains="Library used incorrectly"):
+        with assert_raises(contains="[SQLITE_MISUSE (21)] bad parameter or other API misuse"):
             var db = Connection.open_in_memory(flags)
             db^.close()
 
@@ -152,13 +152,13 @@ def test_execute_batch() raises:
 
 def test_execute_select_with_row() raises:
     var db = Connection.open_in_memory()
-    with assert_raises(contains="Query returned rows"):
+    with assert_raises(contains="ExecuteReturnedResultsError"):
         _ = db.execute("SELECT 1")
 
 
 def test_execute_multiple() raises:
     var db = Connection.open_in_memory()
-    with assert_raises(contains="MultipleStatementsError"):
+    with assert_raises(contains="MultipleStatementError"):
         _ = db.execute("CREATE TABLE foo(x INTEGER); CREATE TABLE foo(x INTEGER)")
     
     # Tail comment should be ignored
@@ -358,7 +358,7 @@ def test_query_row() raises:
     assert_equal(db.one_row[get_int64]("SELECT SUM(x) FROM foo"), 10)
     
     # This should return no rows error
-    with assert_raises(contains="No rows returned by query"):
+    with assert_raises(contains="QueryReturnedNoRowsError"):
         _ = db.one_row[get_int64]("SELECT x FROM foo WHERE x > 5")
     
     with assert_raises():
@@ -379,7 +379,7 @@ def test_one_column() raises:
     assert_equal(db.one_column[Int]("SELECT SUM(x) FROM foo"), 6)
     assert_equal(db.one_column[Int]("SELECT x FROM foo WHERE x = ?1", [2]), 2)
 
-    with assert_raises(contains="No rows returned by query"):
+    with assert_raises(contains="QueryReturnedNoRowsError"):
         _ = db.one_column[Int]("SELECT x FROM foo WHERE x > 100")
 
     # Statement.one_column should work the same way.
@@ -588,7 +588,7 @@ def test_dynamic() raises:
     var sql = """CREATE TABLE foo(x INTEGER, y TEXT);
     INSERT INTO foo VALUES(4, 'hello');"""
     
-    def check_columns(r: Row) raisesType:
+    def check_columns(r: Row) raises -> NoneType:
         # TODO: column_count() method not yet implemented
         assert_equal(r.stmt[].column_count(), 2)
         return None

@@ -502,7 +502,7 @@ Monitor SQL execution and connection events with the tracing API. Register a cal
 from slight.connection import Connection
 from slight.trace import TraceEventCodes, TraceEvent
 
-def my_tracer(event: TraceEvent)Type:
+def my_tracer(event: TraceEvent) -> NoneType:
     if event.is_stmt():
         print("SQL:", event.sql())
     elif event.is_profile():
@@ -553,11 +553,11 @@ def my_commit_hook() -> Bool:
     # Return True to veto the commit and convert it into a rollback.
     return False
 
-def my_rollback_hook()Type:
+def my_rollback_hook() -> NoneType:
     print("transaction rolled back")
     return NoneType()
 
-def my_update_hook(op: UpdateOperation, db_name: String, table_name: String, rowid: Int64)Type:
+def my_update_hook(op: UpdateOperation, db_name: String, table_name: String, rowid: Int64) -> NoneType:
     print("row", rowid, "in", table_name, "changed:", op)
     return NoneType()
 
@@ -1038,7 +1038,7 @@ for what each one measures.
 
 #### Implementing `ToSQL` for your own types
 
-`to_sql` returns a `ToSqlOutput`, which is either a **borrowed** `ValueRef` or an
+`to_sql` returns a `ToSQLOutput`, which is either a **borrowed** `ValueRef` or an
 **owned** `Value`. Return a `ValueRef` when the SQL representation already exists
 in memory (the bytes of a `String`, the elements of a `List[Byte]`, a scalar), so
 nothing is allocated. Return a `Value` when the representation has to be
@@ -1048,7 +1048,7 @@ ISO text, a UUID, an enum rendered as a string:
 ```mojo
 from slight.connection import Connection
 from slight.types import value
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types.to_sql import ToSQL, ToSQLOutput
 
 @fieldwise_init
 struct Date(Movable):
@@ -1057,9 +1057,9 @@ struct Date(Movable):
     var day: Int
 
 __extension Date(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) raises -> ToSQLOutput[origin_of(self)]:
         # The ISO string exists nowhere in `self`, so it must be owned.
-        return ToSqlOutput[origin_of(self)](
+        return ToSQLOutput[origin_of(self)](
             value.Value.text(String(self.year, "-", self.month, "-", self.day))
         )
 

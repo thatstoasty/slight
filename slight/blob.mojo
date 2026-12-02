@@ -7,18 +7,18 @@ into memory.
 See the official documentation for more information:
 - https://www.sqlite.org/c3ref/blob_open.html
 """
+from std import os
 
 from std.ffi import c_int
 from slight.api import sqlite_ffi
+from slight.error import SqliteError, SlightError
 from slight.c.types import MutExternalPointer, sqlite3_blob
 from slight.connection import Connection
 
 
 @fieldwise_init
 struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
-    not Deinitable else "You must call `.close()` to close the BLOB before the `Blob` is destroyed.",
-    Movable,
-    Sized
+    not Deinitable else "You must call `.close()` to close the BLOB before the `Blob` is destroyed.", Movable, Sized
 ):
     """A handle for incremental BLOB I/O, allowing a BLOB value to be read
     or written in chunks without loading the entire value into memory.
@@ -77,9 +77,14 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
         Returns:
             The size of the BLOB in bytes.
         """
-        return Int(sqlite_ffi()[].blob_bytes(self.unsafe_ptr()))
+        # A `Blob` is only created after `sqlite3_blob_open` succeeds, and SQLite compiles the
+        # incremental BLOB functions in or out together, so `sqlite3_blob_bytes` is always present.
+        try:
+            return Int(sqlite_ffi()[].blob_bytes(self.unsafe_ptr()))
+        except e:
+            os.abort(String(e))
 
-    def read(self, mut buffer: List[Byte], offset: Int = 0) raises SqliteError:
+    def read(self, mut buffer: List[Byte], offset: Int = 0) raises SlightError:
         """Reads data from the BLOB incrementally into `buffer`.
 
         The number of bytes read is determined by `len(buffer)`.
@@ -89,7 +94,8 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             offset: The offset within the BLOB to start reading from.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_read`.
         """
         self._conn[].raise_if_error(
             sqlite_ffi()[].blob_read(
@@ -97,7 +103,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             )
         )
 
-    def read(self, n: Int, offset: Int = 0) raises -> List[Byte]:
+    def read(self, n: Int, offset: Int = 0) raises SlightError -> List[Byte]:
         """Reads `n` bytes of data from the BLOB, starting at `offset`.
 
         Args:
@@ -108,7 +114,8 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             The bytes read from the BLOB.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_read`.
         """
         var buffer = List[Byte](length=n, fill=0)
         self.read(buffer, offset)
@@ -118,7 +125,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
     # But we're altering the blob, so self being borrow immutably is wrong.
     def write[
         origin: ImmOrigin, //
-    ](mut self, data: Span[Byte, origin], offset: Int = 0) raises SqliteError where not Self.read_only:
+    ](mut self, data: Span[Byte, origin], offset: Int = 0) raises SlightError where not Self.read_only:
         """Writes data into the BLOB incrementally.
 
         The BLOB must have been opened with `read_only=False`.
@@ -128,7 +135,8 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             offset: The offset within the BLOB to start writing at.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_write`.
         """
         self._conn[].raise_if_error(
             sqlite_ffi()[].blob_write(
@@ -139,7 +147,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             )
         )
 
-    def reopen(mut self, row_id: Int64) raises SqliteError:
+    def reopen(mut self, row_id: Int64) raises SlightError:
         """Moves this BLOB handle to point to a different row of the same
         database table.
 
@@ -150,14 +158,16 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             row_id: The row ID of the new row.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_reopen`.
         """
         self._conn[].raise_if_error(sqlite_ffi()[].blob_reopen(self.unsafe_ptr(), row_id))
 
-    def close(deinit self) raises SqliteError:
+    def close(deinit self) raises SlightError:
         """Closes the BLOB handle, committing any changes made via `write()`.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_close`.
         """
         self._conn[].raise_if_error(sqlite_ffi()[].blob_close(self.unsafe_ptr()))

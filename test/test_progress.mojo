@@ -82,8 +82,11 @@ def test_progress_handler_interrupts_query() raises:
 
     with assert_raises():
         var stmt = db.prepare("SELECT COUNT(*) FROM t WHERE x > 0")
-        for row in stmt.query():
+        # A `for` loop can't raise, so the interrupt ends the loop and is stored on `rows`.
+        var rows = stmt.query()
+        for row in rows:
             _ = row.get[Int64](0)
+        rows.raise_if_error()
 
     assert_true(_progress_state()[].calls > 0)
 

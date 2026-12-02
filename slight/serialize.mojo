@@ -1,10 +1,24 @@
+"""Serializing a database to bytes and loading one back.
+
+Defines the flags passed to `sqlite3_serialize` and `sqlite3_deserialize`, and
+`SqliteMallocBuffer`, which owns a buffer SQLite allocated. See
+`Connection.serialize`, `Connection.unsafe_serialize_no_copy` and
+`Connection.deserialize`.
+"""
 from std.ffi import c_uint, c_uchar, CStringSpan
 
 from slight.api import sqlite_ffi
-from slight.c.types import MutExternalPointer, SQLITE_SERIALIZE_NOCOPY, SQLITE_DESERIALIZE_FREEONCLOSE, SQLITE_DESERIALIZE_RESIZEABLE, SQLITE_DESERIALIZE_READONLY
+from slight.c.types import (
+    MutExternalPointer,
+    SQLITE_SERIALIZE_NOCOPY,
+    SQLITE_DESERIALIZE_FREEONCLOSE,
+    SQLITE_DESERIALIZE_RESIZEABLE,
+    SQLITE_DESERIALIZE_READONLY,
+)
 
 
 struct SerializationFlag:
+    """Flags for `sqlite3_serialize`."""
 
     comptime NO_COPY: c_uint = SQLITE_SERIALIZE_NOCOPY
     """SQLITE Serialize Flag: Return a pointer to the database's own in-memory buffer
@@ -13,6 +27,7 @@ struct SerializationFlag:
 
 
 struct DeserializationFlag:
+    """Flags for `sqlite3_deserialize`. Combine them with `|`."""
 
     comptime FREE_ON_CLOSE: c_uint = SQLITE_DESERIALIZE_FREEONCLOSE
     """SQLITE Deserialize Flag: SQLite will call `sqlite3_free()` on the supplied
@@ -25,7 +40,7 @@ struct DeserializationFlag:
 
 
 @fieldwise_init
-struct SqliteMallocBuffer(Movable):
+struct SqliteMallocBuffer(Movable, Sized):
     """A buffer we are in charge of freeing that's allocated on the SQLite heap.
 
     Automatically calls `sqlite3_free` when deleted."""
@@ -34,8 +49,27 @@ struct SqliteMallocBuffer(Movable):
     """A pointer to the C buffer allocated by SQLite."""
 
     def __deinit__(deinit self):
-        """Frees the C string using `sqlite3_free` when the `SqliteMallocBuffer` is deleted."""
+        """Frees the buffer using `sqlite3_free` when the `SqliteMallocBuffer` is deleted."""
         sqlite_ffi()[].free(self.buf.unsafe_ptr().unsafe_bitcast[NoneType]())
+
+    def __len__(self) -> Int:
+        """Returns the size of the buffer in bytes.
+
+        Returns:
+            The number of bytes in the buffer.
+        """
+        return len(self.buf)
+
+    def as_bytes(ref self) -> Span[Byte, ImmOrigin(origin_of(self))]:
+        """Returns a read-only view of the buffer that cannot outlive it.
+
+        Returns:
+            A span over the buffer's bytes, borrowing from this `SqliteMallocBuffer`.
+        """
+        return Span(
+            unsafe_ptr=self.buf.unsafe_ptr().unsafe_mut_cast[False]().unsafe_origin_cast[ImmOrigin(origin_of(self))](),
+            length=len(self.buf),
+        )
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -50,8 +84,8 @@ struct SqliteMallocBuffer(Movable):
             The pointer to the underlying memory.
         """
         return (
-            self.buf.unsafe_ptr().unsafe_mut_cast[origin.mut]()
+            self.buf.unsafe_ptr()
+            .unsafe_mut_cast[origin.mut]()
             .unsafe_origin_cast[origin]()
             .unsafe_address_space_cast[address_space]()
         )
-

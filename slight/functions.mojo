@@ -3,7 +3,7 @@ from std.ffi import c_int
 from std.memory.alloc import unsafe_alloc
 from std.sys import size_of
 from slight.c.types import MutExternalPointer, sqlite3_context, sqlite3_value
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value_ref import ValueRef
 from slight.context import Context
 from slight.util import CopyDestructible, MoveDestructible
@@ -59,7 +59,7 @@ def _typed_destructor[T: CopyDestructible](pApp: Optional[MutExternalPointer[Non
     """Destructor for user-defined function application data of type `T`.
 
     Used as the destructor callback when creating user-defined functions with
-    application data. `ptr_copy` heap-copies a full `T` into the block that
+    application data. `_ptr_copy` heap-copies a full `T` into the block that
     SQLite hands back here, so the pointee's destructor must run before the
     block is freed — otherwise any heap data owned by `T` (a `String`, `List`,
     `Dict`, ...) is leaked.
@@ -127,7 +127,7 @@ def _call_scalar_callback[
         context.result_error(t"Error in scalar function: {e}")
         return
 
-    var result: ToSqlOutput[origin_of(fn_result)]
+    var result: ToSQLOutput[origin_of(fn_result)]
     try:
         result = fn_result.to_sql()
     except e:
@@ -309,7 +309,7 @@ def _call_final_callback[
     acc.unsafe_deinit_pointee()
     acc.unsafe_free()
 
-    var result: ToSqlOutput[origin_of(finalize_result)]
+    var result: ToSQLOutput[origin_of(finalize_result)]
     try:
         result = finalize_result.to_sql()
     except e:
@@ -368,7 +368,7 @@ def _call_value_callback[
         context.result_error(t"Error in window function value callback: {e}")
         return
 
-    var result: ToSqlOutput[origin_of(value_result)]
+    var result: ToSQLOutput[origin_of(value_result)]
     try:
         result = value_result.to_sql()
     except e:

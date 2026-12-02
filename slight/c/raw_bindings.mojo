@@ -117,6 +117,55 @@ def _resolve[
     return rebind[_DLCallable[T, ImmUntrackedOrigin]](lib.get_function[T](String(name)))
 
 
+def _try_resolve[
+    T: RegisterPassable
+](ref lib: OwnedDLHandle, name: StaticString) -> Optional[_DLCallable[T, ImmUntrackedOrigin]]:
+    """Looks up an optional C function in the SQLite library.
+
+    Like `_resolve`, but returns `None` instead of raising when the library does not
+    export the symbol. The lookup is a single `dlsym` call.
+
+    Parameters:
+        T: The function's C return type.
+
+    Args:
+        lib: The loaded SQLite library.
+        name: The C symbol name.
+
+    Returns:
+        A callable for the function, or `None` if the library does not export it.
+    """
+    try:
+        return _resolve[T](lib, name)
+    except:
+        return None
+
+
+@fieldwise_init
+struct FunctionUnavailableError(Copyable, Writable):
+    """An optional SQLite C API function is missing from the loaded libsqlite3.
+
+    Functions that are deprecated, depend on compile-time options, or are newer than the loaded
+    SQLite version may be left out of the library. Use `sqlite_ffi()[].has_function(name)` to
+    check before using a feature that needs one.
+    """
+
+    var name: StaticString
+    """The C function name, e.g. `"sqlite3_load_extension"`."""
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Writes a description of the error.
+
+        Args:
+            writer: The writer to write to.
+        """
+        writer.write(
+            self.name,
+            " is not available in the loaded libsqlite3: it was left out by the library's compile-time options",
+            " or is newer than its SQLite version.",
+        )
+
+
 struct _sqlite3(Movable):
     """SQLite3 C API binding struct.
 
@@ -450,217 +499,13 @@ struct _sqlite3(Movable):
             else:
                 self.lib = OwnedDLHandle(_find_sqlite3_library(), RTLD.LAZY)
 
-            # Validate that every core C symbol exists in the loaded library, so call sites below
-            # can assume the lookup always succeeds. Symbols that are deprecated, depend on
-            # compile-time options, or are newer than widely deployed SQLite versions are not
-            # checked here: a library without them (such as the macOS system libsqlite3, which
-            # omits `sqlite3_load_extension` and `sqlite3_unlock_notify`) can still be used for
-            # everything else. Their wrappers abort with an explanation if they are called
-            # anyway; see `has_symbol()`.
-            if not self.lib.check_symbol("sqlite3_libversion"):
-                raise Error("Missing required SQLite symbol: sqlite3_libversion")
-            if not self.lib.check_symbol("sqlite3_sourceid"):
-                raise Error("Missing required SQLite symbol: sqlite3_sourceid")
-            if not self.lib.check_symbol("sqlite3_libversion_number"):
-                raise Error("Missing required SQLite symbol: sqlite3_libversion_number")
-            if not self.lib.check_symbol("sqlite3_threadsafe"):
-                raise Error("Missing required SQLite symbol: sqlite3_threadsafe")
-            if not self.lib.check_symbol("sqlite3_close"):
-                raise Error("Missing required SQLite symbol: sqlite3_close")
-            if not self.lib.check_symbol("sqlite3_config"):
-                raise Error("Missing required SQLite symbol: sqlite3_config")
-            if not self.lib.check_symbol("sqlite3_db_config"):
-                raise Error("Missing required SQLite symbol: sqlite3_db_config")
-            if not self.lib.check_symbol("sqlite3_extended_result_codes"):
-                raise Error("Missing required SQLite symbol: sqlite3_extended_result_codes")
-            if not self.lib.check_symbol("sqlite3_last_insert_rowid"):
-                raise Error("Missing required SQLite symbol: sqlite3_last_insert_rowid")
-            if not self.lib.check_symbol("sqlite3_changes"):
-                raise Error("Missing required SQLite symbol: sqlite3_changes")
-            if not self.lib.check_symbol("sqlite3_changes64"):
-                raise Error("Missing required SQLite symbol: sqlite3_changes64")
-            if not self.lib.check_symbol("sqlite3_total_changes"):
-                raise Error("Missing required SQLite symbol: sqlite3_total_changes")
-            if not self.lib.check_symbol("sqlite3_total_changes64"):
-                raise Error("Missing required SQLite symbol: sqlite3_total_changes64")
-            if not self.lib.check_symbol("sqlite3_interrupt"):
-                raise Error("Missing required SQLite symbol: sqlite3_interrupt")
-            if not self.lib.check_symbol("sqlite3_busy_handler"):
-                raise Error("Missing required SQLite symbol: sqlite3_busy_handler")
-            if not self.lib.check_symbol("sqlite3_busy_timeout"):
-                raise Error("Missing required SQLite symbol: sqlite3_busy_timeout")
-            if not self.lib.check_symbol("sqlite3_malloc64"):
-                raise Error("Missing required SQLite symbol: sqlite3_malloc64")
-            if not self.lib.check_symbol("sqlite3_free"):
-                raise Error("Missing required SQLite symbol: sqlite3_free")
-            if not self.lib.check_symbol("sqlite3_msize"):
-                raise Error("Missing required SQLite symbol: sqlite3_msize")
-            if not self.lib.check_symbol("sqlite3_trace_v2"):
-                raise Error("Missing required SQLite symbol: sqlite3_trace_v2")
-            if not self.lib.check_symbol("sqlite3_open_v2"):
-                raise Error("Missing required SQLite symbol: sqlite3_open_v2")
-            if not self.lib.check_symbol("sqlite3_errcode"):
-                raise Error("Missing required SQLite symbol: sqlite3_errcode")
-            if not self.lib.check_symbol("sqlite3_extended_errcode"):
-                raise Error("Missing required SQLite symbol: sqlite3_extended_errcode")
-            if not self.lib.check_symbol("sqlite3_errmsg"):
-                raise Error("Missing required SQLite symbol: sqlite3_errmsg")
-            if not self.lib.check_symbol("sqlite3_errstr"):
-                raise Error("Missing required SQLite symbol: sqlite3_errstr")
-            if not self.lib.check_symbol("sqlite3_limit"):
-                raise Error("Missing required SQLite symbol: sqlite3_limit")
-            if not self.lib.check_symbol("sqlite3_prepare_v2"):
-                raise Error("Missing required SQLite symbol: sqlite3_prepare_v2")
-            if not self.lib.check_symbol("sqlite3_prepare_v3"):
-                raise Error("Missing required SQLite symbol: sqlite3_prepare_v3")
-            if not self.lib.check_symbol("sqlite3_sql"):
-                raise Error("Missing required SQLite symbol: sqlite3_sql")
-            if not self.lib.check_symbol("sqlite3_expanded_sql"):
-                raise Error("Missing required SQLite symbol: sqlite3_expanded_sql")
-            if not self.lib.check_symbol("sqlite3_stmt_readonly"):
-                raise Error("Missing required SQLite symbol: sqlite3_stmt_readonly")
-            if not self.lib.check_symbol("sqlite3_stmt_busy"):
-                raise Error("Missing required SQLite symbol: sqlite3_stmt_busy")
-            if not self.lib.check_symbol("sqlite3_bind_blob64"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_blob64")
-            if not self.lib.check_symbol("sqlite3_bind_double"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_double")
-            if not self.lib.check_symbol("sqlite3_bind_int64"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_int64")
-            if not self.lib.check_symbol("sqlite3_bind_null"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_null")
-            if not self.lib.check_symbol("sqlite3_bind_text64"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_text64")
-            if not self.lib.check_symbol("sqlite3_bind_zeroblob"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_zeroblob")
-            if not self.lib.check_symbol("sqlite3_bind_parameter_count"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_parameter_count")
-            if not self.lib.check_symbol("sqlite3_bind_parameter_name"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_parameter_name")
-            if not self.lib.check_symbol("sqlite3_bind_parameter_index"):
-                raise Error("Missing required SQLite symbol: sqlite3_bind_parameter_index")
-            if not self.lib.check_symbol("sqlite3_clear_bindings"):
-                raise Error("Missing required SQLite symbol: sqlite3_clear_bindings")
-            if not self.lib.check_symbol("sqlite3_column_count"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_count")
-            if not self.lib.check_symbol("sqlite3_column_name"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_name")
-            if not self.lib.check_symbol("sqlite3_step"):
-                raise Error("Missing required SQLite symbol: sqlite3_step")
-            if not self.lib.check_symbol("sqlite3_column_blob"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_blob")
-            if not self.lib.check_symbol("sqlite3_column_double"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_double")
-            if not self.lib.check_symbol("sqlite3_column_int64"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_int64")
-            if not self.lib.check_symbol("sqlite3_column_text"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_text")
-            if not self.lib.check_symbol("sqlite3_column_value"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_value")
-            if not self.lib.check_symbol("sqlite3_column_bytes"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_bytes")
-            if not self.lib.check_symbol("sqlite3_column_type"):
-                raise Error("Missing required SQLite symbol: sqlite3_column_type")
-            if not self.lib.check_symbol("sqlite3_finalize"):
-                raise Error("Missing required SQLite symbol: sqlite3_finalize")
-            if not self.lib.check_symbol("sqlite3_reset"):
-                raise Error("Missing required SQLite symbol: sqlite3_reset")
-            if not self.lib.check_symbol("sqlite3_create_function_v2"):
-                raise Error("Missing required SQLite symbol: sqlite3_create_function_v2")
-            if not self.lib.check_symbol("sqlite3_value_blob"):
-                raise Error("Missing required SQLite symbol: sqlite3_value_blob")
-            if not self.lib.check_symbol("sqlite3_value_double"):
-                raise Error("Missing required SQLite symbol: sqlite3_value_double")
-            if not self.lib.check_symbol("sqlite3_value_int64"):
-                raise Error("Missing required SQLite symbol: sqlite3_value_int64")
-            if not self.lib.check_symbol("sqlite3_value_text"):
-                raise Error("Missing required SQLite symbol: sqlite3_value_text")
-            if not self.lib.check_symbol("sqlite3_value_bytes"):
-                raise Error("Missing required SQLite symbol: sqlite3_value_bytes")
-            if not self.lib.check_symbol("sqlite3_value_type"):
-                raise Error("Missing required SQLite symbol: sqlite3_value_type")
-            if not self.lib.check_symbol("sqlite3_aggregate_context"):
-                raise Error("Missing required SQLite symbol: sqlite3_aggregate_context")
-            if not self.lib.check_symbol("sqlite3_user_data"):
-                raise Error("Missing required SQLite symbol: sqlite3_user_data")
-            if not self.lib.check_symbol("sqlite3_context_db_handle"):
-                raise Error("Missing required SQLite symbol: sqlite3_context_db_handle")
-            if not self.lib.check_symbol("sqlite3_get_auxdata"):
-                raise Error("Missing required SQLite symbol: sqlite3_get_auxdata")
-            if not self.lib.check_symbol("sqlite3_set_auxdata"):
-                raise Error("Missing required SQLite symbol: sqlite3_set_auxdata")
-            if not self.lib.check_symbol("sqlite3_result_blob64"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_blob64")
-            if not self.lib.check_symbol("sqlite3_result_double"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_double")
-            if not self.lib.check_symbol("sqlite3_result_error"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_error")
-            if not self.lib.check_symbol("sqlite3_result_error_toobig"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_error_toobig")
-            if not self.lib.check_symbol("sqlite3_result_error_nomem"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_error_nomem")
-            if not self.lib.check_symbol("sqlite3_result_error_code"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_error_code")
-            if not self.lib.check_symbol("sqlite3_result_int64"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_int64")
-            if not self.lib.check_symbol("sqlite3_result_null"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_null")
-            if not self.lib.check_symbol("sqlite3_result_text64"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_text64")
-            if not self.lib.check_symbol("sqlite3_result_value"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_value")
-            if not self.lib.check_symbol("sqlite3_result_zeroblob"):
-                raise Error("Missing required SQLite symbol: sqlite3_result_zeroblob")
-            if not self.lib.check_symbol("sqlite3_create_collation_v2"):
-                raise Error("Missing required SQLite symbol: sqlite3_create_collation_v2")
-            if not self.lib.check_symbol("sqlite3_collation_needed"):
-                raise Error("Missing required SQLite symbol: sqlite3_collation_needed")
-            if not self.lib.check_symbol("sqlite3_soft_heap_limit64"):
-                raise Error("Missing required SQLite symbol: sqlite3_soft_heap_limit64")
-            if not self.lib.check_symbol("sqlite3_stmt_status"):
-                raise Error("Missing required SQLite symbol: sqlite3_stmt_status")
-            if not self.lib.check_symbol("sqlite3_get_autocommit"):
-                raise Error("Missing required SQLite symbol: sqlite3_get_autocommit")
-            if not self.lib.check_symbol("sqlite3_db_handle"):
-                raise Error("Missing required SQLite symbol: sqlite3_db_handle")
-            if not self.lib.check_symbol("sqlite3_db_name"):
-                raise Error("Missing required SQLite symbol: sqlite3_db_name")
-            if not self.lib.check_symbol("sqlite3_db_filename"):
-                raise Error("Missing required SQLite symbol: sqlite3_db_filename")
-            if not self.lib.check_symbol("sqlite3_db_readonly"):
-                raise Error("Missing required SQLite symbol: sqlite3_db_readonly")
-            if not self.lib.check_symbol("sqlite3_next_stmt"):
-                raise Error("Missing required SQLite symbol: sqlite3_next_stmt")
-            if not self.lib.check_symbol("sqlite3_update_hook"):
-                raise Error("Missing required SQLite symbol: sqlite3_update_hook")
-            if not self.lib.check_symbol("sqlite3_commit_hook"):
-                raise Error("Missing required SQLite symbol: sqlite3_commit_hook")
-            if not self.lib.check_symbol("sqlite3_rollback_hook"):
-                raise Error("Missing required SQLite symbol: sqlite3_rollback_hook")
-            if not self.lib.check_symbol("sqlite3_auto_extension"):
-                raise Error("Missing required SQLite symbol: sqlite3_auto_extension")
-            if not self.lib.check_symbol("sqlite3_db_release_memory"):
-                raise Error("Missing required SQLite symbol: sqlite3_db_release_memory")
-            if not self.lib.check_symbol("sqlite3_cancel_auto_extension"):
-                raise Error("Missing required SQLite symbol: sqlite3_cancel_auto_extension")
-            if not self.lib.check_symbol("sqlite3_reset_auto_extension"):
-                raise Error("Missing required SQLite symbol: sqlite3_reset_auto_extension")
-            if not self.lib.check_symbol("sqlite3_file_control"):
-                raise Error("Missing required SQLite symbol: sqlite3_file_control")
-            if not self.lib.check_symbol("sqlite3_backup_init"):
-                raise Error("Missing required SQLite symbol: sqlite3_backup_init")
-            if not self.lib.check_symbol("sqlite3_backup_step"):
-                raise Error("Missing required SQLite symbol: sqlite3_backup_step")
-            if not self.lib.check_symbol("sqlite3_backup_finish"):
-                raise Error("Missing required SQLite symbol: sqlite3_backup_finish")
-            if not self.lib.check_symbol("sqlite3_backup_remaining"):
-                raise Error("Missing required SQLite symbol: sqlite3_backup_remaining")
-            if not self.lib.check_symbol("sqlite3_backup_pagecount"):
-                raise Error("Missing required SQLite symbol: sqlite3_backup_pagecount")
-            if not self.lib.check_symbol("sqlite3_log"):
-                raise Error("Missing required SQLite symbol: sqlite3_log")
-
-            # Resolve every function once. Required ones were validated above.
+            # Every core C symbol is resolved with `_resolve`, which raises if the library does not
+            # export it, so a library missing one fails to load here. Symbols that are deprecated,
+            # depend on compile-time options, or are newer than widely deployed SQLite versions are
+            # resolved with `_try_resolve` instead and stored as `None` when missing: a library
+            # without them (such as the macOS system libsqlite3, which omits
+            # `sqlite3_load_extension` and `sqlite3_unlock_notify`) can still be used for everything
+            # else. Their wrappers raise `FunctionUnavailableError` if they are called anyway.
             self._sqlite3_libversion = _resolve[Pointer[c_char, ImmUntrackedOrigin]](self.lib, "sqlite3_libversion")
             self._sqlite3_sourceid = _resolve[ImmExternalPointer[c_char]](self.lib, "sqlite3_sourceid")
             self._sqlite3_libversion_number = _resolve[c_int](self.lib, "sqlite3_libversion_number")
@@ -786,156 +631,68 @@ struct _sqlite3(Movable):
             self._sqlite3_backup_remaining = _resolve[c_int](self.lib, "sqlite3_backup_remaining")
             self._sqlite3_backup_pagecount = _resolve[c_int](self.lib, "sqlite3_backup_pagecount")
             self._sqlite3_log = _resolve[NoneType](self.lib, "sqlite3_log")
-            self._sqlite3_is_interrupted = _resolve[c_int](self.lib, "sqlite3_is_interrupted") if self.lib.check_symbol(
-                "sqlite3_is_interrupted"
-            ) else None
-            self._sqlite3_set_authorizer = _resolve[c_int](self.lib, "sqlite3_set_authorizer") if self.lib.check_symbol(
-                "sqlite3_set_authorizer"
-            ) else None
-            self._sqlite3_trace = _resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_trace"
-            ) if self.lib.check_symbol("sqlite3_trace") else None
-            self._sqlite3_profile = _resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_profile"
-            ) if self.lib.check_symbol("sqlite3_profile") else None
-            self._sqlite3_progress_handler = _resolve[NoneType](
-                self.lib, "sqlite3_progress_handler"
-            ) if self.lib.check_symbol("sqlite3_progress_handler") else None
-            self._sqlite3_error_offset = _resolve[c_int](self.lib, "sqlite3_error_offset") if self.lib.check_symbol(
-                "sqlite3_error_offset"
-            ) else None
-            self._sqlite3_stmt_isexplain = _resolve[c_int](self.lib, "sqlite3_stmt_isexplain") if self.lib.check_symbol(
-                "sqlite3_stmt_isexplain"
-            ) else None
-            self._sqlite3_bind_pointer = _resolve[c_int](self.lib, "sqlite3_bind_pointer") if self.lib.check_symbol(
-                "sqlite3_bind_pointer"
-            ) else None
-            self._sqlite3_column_database_name = _resolve[Optional[ImmExternalPointer[c_char]]](
+            self._sqlite3_is_interrupted = _try_resolve[c_int](self.lib, "sqlite3_is_interrupted")
+            self._sqlite3_set_authorizer = _try_resolve[c_int](self.lib, "sqlite3_set_authorizer")
+            self._sqlite3_trace = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_trace")
+            self._sqlite3_profile = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_profile")
+            self._sqlite3_progress_handler = _try_resolve[NoneType](self.lib, "sqlite3_progress_handler")
+            self._sqlite3_error_offset = _try_resolve[c_int](self.lib, "sqlite3_error_offset")
+            self._sqlite3_stmt_isexplain = _try_resolve[c_int](self.lib, "sqlite3_stmt_isexplain")
+            self._sqlite3_bind_pointer = _try_resolve[c_int](self.lib, "sqlite3_bind_pointer")
+            self._sqlite3_column_database_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
                 self.lib, "sqlite3_column_database_name"
-            ) if self.lib.check_symbol("sqlite3_column_database_name") else None
-            self._sqlite3_column_table_name = _resolve[Optional[ImmExternalPointer[c_char]]](
+            )
+            self._sqlite3_column_table_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
                 self.lib, "sqlite3_column_table_name"
-            ) if self.lib.check_symbol("sqlite3_column_table_name") else None
-            self._sqlite3_column_origin_name = _resolve[Optional[ImmExternalPointer[c_char]]](
+            )
+            self._sqlite3_column_origin_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
                 self.lib, "sqlite3_column_origin_name"
-            ) if self.lib.check_symbol("sqlite3_column_origin_name") else None
-            self._sqlite3_column_decltype = _resolve[Optional[ImmExternalPointer[c_char]]](
+            )
+            self._sqlite3_column_decltype = _try_resolve[Optional[ImmExternalPointer[c_char]]](
                 self.lib, "sqlite3_column_decltype"
-            ) if self.lib.check_symbol("sqlite3_column_decltype") else None
-            self._sqlite3_create_window_function = _resolve[c_int](
-                self.lib, "sqlite3_create_window_function"
-            ) if self.lib.check_symbol("sqlite3_create_window_function") else None
-            self._sqlite3_aggregate_count = _resolve[c_int](
-                self.lib, "sqlite3_aggregate_count"
-            ) if self.lib.check_symbol("sqlite3_aggregate_count") else None
-            self._sqlite3_expired = _resolve[c_int](self.lib, "sqlite3_expired") if self.lib.check_symbol(
-                "sqlite3_expired"
-            ) else None
-            self._sqlite3_transfer_bindings = _resolve[c_int](
-                self.lib, "sqlite3_transfer_bindings"
-            ) if self.lib.check_symbol("sqlite3_transfer_bindings") else None
-            self._sqlite3_global_recover = _resolve[c_int](self.lib, "sqlite3_global_recover") if self.lib.check_symbol(
-                "sqlite3_global_recover"
-            ) else None
-            self._sqlite3_thread_cleanup = _resolve[NoneType](
-                self.lib, "sqlite3_thread_cleanup"
-            ) if self.lib.check_symbol("sqlite3_thread_cleanup") else None
-            self._sqlite3_memory_alarm = _resolve[c_int](self.lib, "sqlite3_memory_alarm") if self.lib.check_symbol(
-                "sqlite3_memory_alarm"
-            ) else None
-            self._sqlite3_value_pointer = _resolve[Optional[MutExternalPointer[NoneType]]](
+            )
+            self._sqlite3_create_window_function = _try_resolve[c_int](self.lib, "sqlite3_create_window_function")
+            self._sqlite3_aggregate_count = _try_resolve[c_int](self.lib, "sqlite3_aggregate_count")
+            self._sqlite3_expired = _try_resolve[c_int](self.lib, "sqlite3_expired")
+            self._sqlite3_transfer_bindings = _try_resolve[c_int](self.lib, "sqlite3_transfer_bindings")
+            self._sqlite3_global_recover = _try_resolve[c_int](self.lib, "sqlite3_global_recover")
+            self._sqlite3_thread_cleanup = _try_resolve[NoneType](self.lib, "sqlite3_thread_cleanup")
+            self._sqlite3_memory_alarm = _try_resolve[c_int](self.lib, "sqlite3_memory_alarm")
+            self._sqlite3_value_pointer = _try_resolve[Optional[MutExternalPointer[NoneType]]](
                 self.lib, "sqlite3_value_pointer"
-            ) if self.lib.check_symbol("sqlite3_value_pointer") else None
-            self._sqlite3_value_nochange = _resolve[c_int](self.lib, "sqlite3_value_nochange") if self.lib.check_symbol(
-                "sqlite3_value_nochange"
-            ) else None
-            self._sqlite3_value_subtype = _resolve[c_uint](self.lib, "sqlite3_value_subtype") if self.lib.check_symbol(
-                "sqlite3_value_subtype"
-            ) else None
-            self._sqlite3_result_pointer = _resolve[NoneType](
-                self.lib, "sqlite3_result_pointer"
-            ) if self.lib.check_symbol("sqlite3_result_pointer") else None
-            self._sqlite3_result_subtype = _resolve[NoneType](
-                self.lib, "sqlite3_result_subtype"
-            ) if self.lib.check_symbol("sqlite3_result_subtype") else None
-            self._sqlite3_soft_heap_limit = _resolve[c_int](
-                self.lib, "sqlite3_soft_heap_limit"
-            ) if self.lib.check_symbol("sqlite3_soft_heap_limit") else None
-            self._sqlite3_table_column_metadata = _resolve[c_int](
-                self.lib, "sqlite3_table_column_metadata"
-            ) if self.lib.check_symbol("sqlite3_table_column_metadata") else None
-            self._sqlite3_load_extension = _resolve[c_int](self.lib, "sqlite3_load_extension") if self.lib.check_symbol(
-                "sqlite3_load_extension"
-            ) else None
-            self._sqlite3_enable_load_extension = _resolve[c_int](
-                self.lib, "sqlite3_enable_load_extension"
-            ) if self.lib.check_symbol("sqlite3_enable_load_extension") else None
-            self._sqlite3_txn_state = _resolve[c_int](self.lib, "sqlite3_txn_state") if self.lib.check_symbol(
-                "sqlite3_txn_state"
-            ) else None
-            self._sqlite3_create_module_v2 = _resolve[c_int](
-                self.lib, "sqlite3_create_module_v2"
-            ) if self.lib.check_symbol("sqlite3_create_module_v2") else None
-            self._sqlite3_blob_open = _resolve[c_int](self.lib, "sqlite3_blob_open") if self.lib.check_symbol(
-                "sqlite3_blob_open"
-            ) else None
-            self._sqlite3_blob_reopen = _resolve[c_int](self.lib, "sqlite3_blob_reopen") if self.lib.check_symbol(
-                "sqlite3_blob_reopen"
-            ) else None
-            self._sqlite3_blob_close = _resolve[c_int](self.lib, "sqlite3_blob_close") if self.lib.check_symbol(
-                "sqlite3_blob_close"
-            ) else None
-            self._sqlite3_blob_bytes = _resolve[c_int](self.lib, "sqlite3_blob_bytes") if self.lib.check_symbol(
-                "sqlite3_blob_bytes"
-            ) else None
-            self._sqlite3_blob_read = _resolve[c_int](self.lib, "sqlite3_blob_read") if self.lib.check_symbol(
-                "sqlite3_blob_read"
-            ) else None
-            self._sqlite3_blob_write = _resolve[c_int](self.lib, "sqlite3_blob_write") if self.lib.check_symbol(
-                "sqlite3_blob_write"
-            ) else None
-            self._sqlite3_unlock_notify = _resolve[c_int](self.lib, "sqlite3_unlock_notify") if self.lib.check_symbol(
-                "sqlite3_unlock_notify"
-            ) else None
-            self._sqlite3_wal_hook = _resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_wal_hook"
-            ) if self.lib.check_symbol("sqlite3_wal_hook") else None
-            self._sqlite3_wal_autocheckpoint = _resolve[c_int](
-                self.lib, "sqlite3_wal_autocheckpoint"
-            ) if self.lib.check_symbol("sqlite3_wal_autocheckpoint") else None
-            self._sqlite3_wal_checkpoint = _resolve[c_int](self.lib, "sqlite3_wal_checkpoint") if self.lib.check_symbol(
-                "sqlite3_wal_checkpoint"
-            ) else None
-            self._sqlite3_wal_checkpoint_v2 = _resolve[c_int](
-                self.lib, "sqlite3_wal_checkpoint_v2"
-            ) if self.lib.check_symbol("sqlite3_wal_checkpoint_v2") else None
-            self._sqlite3_vtab_config = _resolve[c_int](self.lib, "sqlite3_vtab_config") if self.lib.check_symbol(
-                "sqlite3_vtab_config"
-            ) else None
-            self._sqlite3_vtab_on_conflict = _resolve[c_int](
-                self.lib, "sqlite3_vtab_on_conflict"
-            ) if self.lib.check_symbol("sqlite3_vtab_on_conflict") else None
-            self._sqlite3_vtab_nochange = _resolve[c_int](self.lib, "sqlite3_vtab_nochange") if self.lib.check_symbol(
-                "sqlite3_vtab_nochange"
-            ) else None
-            self._sqlite3_vtab_collation = _resolve[Optional[ImmExternalPointer[c_char]]](
+            )
+            self._sqlite3_value_nochange = _try_resolve[c_int](self.lib, "sqlite3_value_nochange")
+            self._sqlite3_value_subtype = _try_resolve[c_uint](self.lib, "sqlite3_value_subtype")
+            self._sqlite3_result_pointer = _try_resolve[NoneType](self.lib, "sqlite3_result_pointer")
+            self._sqlite3_result_subtype = _try_resolve[NoneType](self.lib, "sqlite3_result_subtype")
+            self._sqlite3_soft_heap_limit = _try_resolve[c_int](self.lib, "sqlite3_soft_heap_limit")
+            self._sqlite3_table_column_metadata = _try_resolve[c_int](self.lib, "sqlite3_table_column_metadata")
+            self._sqlite3_load_extension = _try_resolve[c_int](self.lib, "sqlite3_load_extension")
+            self._sqlite3_enable_load_extension = _try_resolve[c_int](self.lib, "sqlite3_enable_load_extension")
+            self._sqlite3_txn_state = _try_resolve[c_int](self.lib, "sqlite3_txn_state")
+            self._sqlite3_create_module_v2 = _try_resolve[c_int](self.lib, "sqlite3_create_module_v2")
+            self._sqlite3_blob_open = _try_resolve[c_int](self.lib, "sqlite3_blob_open")
+            self._sqlite3_blob_reopen = _try_resolve[c_int](self.lib, "sqlite3_blob_reopen")
+            self._sqlite3_blob_close = _try_resolve[c_int](self.lib, "sqlite3_blob_close")
+            self._sqlite3_blob_bytes = _try_resolve[c_int](self.lib, "sqlite3_blob_bytes")
+            self._sqlite3_blob_read = _try_resolve[c_int](self.lib, "sqlite3_blob_read")
+            self._sqlite3_blob_write = _try_resolve[c_int](self.lib, "sqlite3_blob_write")
+            self._sqlite3_unlock_notify = _try_resolve[c_int](self.lib, "sqlite3_unlock_notify")
+            self._sqlite3_wal_hook = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_wal_hook")
+            self._sqlite3_wal_autocheckpoint = _try_resolve[c_int](self.lib, "sqlite3_wal_autocheckpoint")
+            self._sqlite3_wal_checkpoint = _try_resolve[c_int](self.lib, "sqlite3_wal_checkpoint")
+            self._sqlite3_wal_checkpoint_v2 = _try_resolve[c_int](self.lib, "sqlite3_wal_checkpoint_v2")
+            self._sqlite3_vtab_config = _try_resolve[c_int](self.lib, "sqlite3_vtab_config")
+            self._sqlite3_vtab_on_conflict = _try_resolve[c_int](self.lib, "sqlite3_vtab_on_conflict")
+            self._sqlite3_vtab_nochange = _try_resolve[c_int](self.lib, "sqlite3_vtab_nochange")
+            self._sqlite3_vtab_collation = _try_resolve[Optional[ImmExternalPointer[c_char]]](
                 self.lib, "sqlite3_vtab_collation"
-            ) if self.lib.check_symbol("sqlite3_vtab_collation") else None
-            self._sqlite3_vtab_distinct = _resolve[c_int](self.lib, "sqlite3_vtab_distinct") if self.lib.check_symbol(
-                "sqlite3_vtab_distinct"
-            ) else None
-            self._sqlite3_declare_vtab = _resolve[c_int](self.lib, "sqlite3_declare_vtab") if self.lib.check_symbol(
-                "sqlite3_declare_vtab"
-            ) else None
-            self._sqlite3_db_cacheflush = _resolve[c_int](self.lib, "sqlite3_db_cacheflush") if self.lib.check_symbol(
-                "sqlite3_db_cacheflush"
-            ) else None
-            self._sqlite3_serialize = _resolve[Optional[MutExternalPointer[c_uchar]]](
-                self.lib, "sqlite3_serialize"
-            ) if self.lib.check_symbol("sqlite3_serialize") else None
-            self._sqlite3_deserialize = _resolve[c_int](self.lib, "sqlite3_deserialize") if self.lib.check_symbol(
-                "sqlite3_deserialize"
-            ) else None
+            )
+            self._sqlite3_vtab_distinct = _try_resolve[c_int](self.lib, "sqlite3_vtab_distinct")
+            self._sqlite3_declare_vtab = _try_resolve[c_int](self.lib, "sqlite3_declare_vtab")
+            self._sqlite3_db_cacheflush = _try_resolve[c_int](self.lib, "sqlite3_db_cacheflush")
+            self._sqlite3_serialize = _try_resolve[Optional[MutExternalPointer[c_uchar]]](self.lib, "sqlite3_serialize")
+            self._sqlite3_deserialize = _try_resolve[c_int](self.lib, "sqlite3_deserialize")
         except e:
             os.abort(String(t"Failed to load the SQLite library: {e}"))
 
@@ -948,6 +705,107 @@ struct _sqlite3(Movable):
         Returns:
             True if the symbol is present in the loaded library.
         """
+        if name == "sqlite3_is_interrupted":
+            return Bool(self._sqlite3_is_interrupted)
+        if name == "sqlite3_set_authorizer":
+            return Bool(self._sqlite3_set_authorizer)
+        if name == "sqlite3_trace":
+            return Bool(self._sqlite3_trace)
+        if name == "sqlite3_profile":
+            return Bool(self._sqlite3_profile)
+        if name == "sqlite3_progress_handler":
+            return Bool(self._sqlite3_progress_handler)
+        if name == "sqlite3_error_offset":
+            return Bool(self._sqlite3_error_offset)
+        if name == "sqlite3_stmt_isexplain":
+            return Bool(self._sqlite3_stmt_isexplain)
+        if name == "sqlite3_bind_pointer":
+            return Bool(self._sqlite3_bind_pointer)
+        if name == "sqlite3_column_database_name":
+            return Bool(self._sqlite3_column_database_name)
+        if name == "sqlite3_column_table_name":
+            return Bool(self._sqlite3_column_table_name)
+        if name == "sqlite3_column_origin_name":
+            return Bool(self._sqlite3_column_origin_name)
+        if name == "sqlite3_column_decltype":
+            return Bool(self._sqlite3_column_decltype)
+        if name == "sqlite3_create_window_function":
+            return Bool(self._sqlite3_create_window_function)
+        if name == "sqlite3_aggregate_count":
+            return Bool(self._sqlite3_aggregate_count)
+        if name == "sqlite3_expired":
+            return Bool(self._sqlite3_expired)
+        if name == "sqlite3_transfer_bindings":
+            return Bool(self._sqlite3_transfer_bindings)
+        if name == "sqlite3_global_recover":
+            return Bool(self._sqlite3_global_recover)
+        if name == "sqlite3_thread_cleanup":
+            return Bool(self._sqlite3_thread_cleanup)
+        if name == "sqlite3_memory_alarm":
+            return Bool(self._sqlite3_memory_alarm)
+        if name == "sqlite3_value_pointer":
+            return Bool(self._sqlite3_value_pointer)
+        if name == "sqlite3_value_nochange":
+            return Bool(self._sqlite3_value_nochange)
+        if name == "sqlite3_value_subtype":
+            return Bool(self._sqlite3_value_subtype)
+        if name == "sqlite3_result_pointer":
+            return Bool(self._sqlite3_result_pointer)
+        if name == "sqlite3_result_subtype":
+            return Bool(self._sqlite3_result_subtype)
+        if name == "sqlite3_soft_heap_limit":
+            return Bool(self._sqlite3_soft_heap_limit)
+        if name == "sqlite3_table_column_metadata":
+            return Bool(self._sqlite3_table_column_metadata)
+        if name == "sqlite3_load_extension":
+            return Bool(self._sqlite3_load_extension)
+        if name == "sqlite3_enable_load_extension":
+            return Bool(self._sqlite3_enable_load_extension)
+        if name == "sqlite3_txn_state":
+            return Bool(self._sqlite3_txn_state)
+        if name == "sqlite3_create_module_v2":
+            return Bool(self._sqlite3_create_module_v2)
+        if name == "sqlite3_blob_open":
+            return Bool(self._sqlite3_blob_open)
+        if name == "sqlite3_blob_reopen":
+            return Bool(self._sqlite3_blob_reopen)
+        if name == "sqlite3_blob_close":
+            return Bool(self._sqlite3_blob_close)
+        if name == "sqlite3_blob_bytes":
+            return Bool(self._sqlite3_blob_bytes)
+        if name == "sqlite3_blob_read":
+            return Bool(self._sqlite3_blob_read)
+        if name == "sqlite3_blob_write":
+            return Bool(self._sqlite3_blob_write)
+        if name == "sqlite3_unlock_notify":
+            return Bool(self._sqlite3_unlock_notify)
+        if name == "sqlite3_wal_hook":
+            return Bool(self._sqlite3_wal_hook)
+        if name == "sqlite3_wal_autocheckpoint":
+            return Bool(self._sqlite3_wal_autocheckpoint)
+        if name == "sqlite3_wal_checkpoint":
+            return Bool(self._sqlite3_wal_checkpoint)
+        if name == "sqlite3_wal_checkpoint_v2":
+            return Bool(self._sqlite3_wal_checkpoint_v2)
+        if name == "sqlite3_vtab_config":
+            return Bool(self._sqlite3_vtab_config)
+        if name == "sqlite3_vtab_on_conflict":
+            return Bool(self._sqlite3_vtab_on_conflict)
+        if name == "sqlite3_vtab_nochange":
+            return Bool(self._sqlite3_vtab_nochange)
+        if name == "sqlite3_vtab_collation":
+            return Bool(self._sqlite3_vtab_collation)
+        if name == "sqlite3_vtab_distinct":
+            return Bool(self._sqlite3_vtab_distinct)
+        if name == "sqlite3_declare_vtab":
+            return Bool(self._sqlite3_declare_vtab)
+        if name == "sqlite3_db_cacheflush":
+            return Bool(self._sqlite3_db_cacheflush)
+        if name == "sqlite3_serialize":
+            return Bool(self._sqlite3_serialize)
+        if name == "sqlite3_deserialize":
+            return Bool(self._sqlite3_deserialize)
+        # Core functions were all resolved at load, but `name` may be one this binding doesn't wrap.
         return self.lib.check_symbol(name)
 
     def sqlite3_libversion(self) -> ImmExternalPointer[c_char]:
@@ -1227,7 +1085,7 @@ struct _sqlite3(Movable):
 
     def sqlite3_is_interrupted[
         conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> c_int:
+    ](self, db: ImmPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
         """Test To See If An Interrupt Is Pending.
 
         This routine returns 1 if sqlite3_interrupt() has been called
@@ -1243,13 +1101,12 @@ struct _sqlite3(Movable):
 
         Returns:
             1 if an interrupt is pending, 0 otherwise.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_is_interrupted`.
         """
         if not self._sqlite3_is_interrupted:
-            os.abort(
-                "sqlite3_is_interrupted is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_is_interrupted")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_is_interrupted")
         return self._sqlite3_is_interrupted.value()(db)
 
     def sqlite3_busy_handler[
@@ -1354,7 +1211,7 @@ struct _sqlite3(Movable):
         auth_callback: AuthCallbackFn,
     ](
         self, db: MutPointer[sqlite3_connection, conn_origin], pUserData: Optional[MutOpaquePointer[userdata_origin]]
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Compile-Time Authorization Callbacks.
 
         This routine registers an authorizer callback with a particular database
@@ -1375,19 +1232,18 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_authorizer`.
         """
         var user_data = Optional[Pointer[NoneType, userdata_origin]](pUserData.value()) if pUserData else None
         if not self._sqlite3_set_authorizer:
-            os.abort(
-                "sqlite3_set_authorizer is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_set_authorizer")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_set_authorizer")
         return self._sqlite3_set_authorizer.value()(db, auth_callback, user_data)
 
     def sqlite3_remove_authorizer[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> c_int:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
         """Compile-Time Authorization Callbacks.
 
         This routine registers an authorizer callback with a particular database
@@ -1401,13 +1257,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_authorizer`.
         """
         if not self._sqlite3_set_authorizer:
-            os.abort(
-                "sqlite3_set_authorizer is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_set_authorizer")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_set_authorizer")
         return self._sqlite3_set_authorizer.value()(db, _NULL_PTR, _NULL_PTR)
 
     def sqlite3_trace[
@@ -1417,7 +1272,7 @@ struct _sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xTrace: TraceCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ) -> Optional[MutExternalPointer[NoneType]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Deprecated SQL Trace Hook.
 
         This routine registers a callback function that is invoked at various
@@ -1433,13 +1288,12 @@ struct _sqlite3(Movable):
 
         Returns:
             Previously registered user data pointer.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_trace`.
         """
         if not self._sqlite3_trace:
-            os.abort(
-                "sqlite3_trace is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_trace")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_trace")
         return self._sqlite3_trace.value()(db, xTrace, pArg)
 
     def sqlite3_profile[
@@ -1449,7 +1303,7 @@ struct _sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xProfile: ProfileCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ) -> Optional[MutExternalPointer[NoneType]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Deprecated SQL Profile Hook.
 
         This routine registers a callback function that is invoked as each SQL
@@ -1464,13 +1318,12 @@ struct _sqlite3(Movable):
 
         Returns:
             Previously registered user data pointer.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_profile`.
         """
         if not self._sqlite3_profile:
-            os.abort(
-                "sqlite3_profile is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_profile")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_profile")
         return self._sqlite3_profile.value()(db, xProfile, pArg)
 
     def sqlite3_trace_v2[
@@ -1509,7 +1362,7 @@ struct _sqlite3(Movable):
         nOps: c_int,
         xProgress: QueryProgressCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ):
+    ) raises FunctionUnavailableError:
         """Query Progress Callbacks.
 
         This routine registers a callback function that is invoked periodically
@@ -1524,13 +1377,12 @@ struct _sqlite3(Movable):
             nOps: Invoke callback after this many virtual machine operations.
             xProgress: Progress callback function.
             pArg: User data pointer passed to callback.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_progress_handler`.
         """
         if not self._sqlite3_progress_handler:
-            os.abort(
-                "sqlite3_progress_handler is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_progress_handler")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_progress_handler")
         self._sqlite3_progress_handler.value()(db, nOps, xProgress, pArg)
 
     def sqlite3_open_v2[
@@ -1688,7 +1540,7 @@ struct _sqlite3(Movable):
 
     def sqlite3_error_offset[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> c_int:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
         """Get byte offset of SQL error.
 
         This function returns the byte offset into the SQL text of the most
@@ -1702,13 +1554,12 @@ struct _sqlite3(Movable):
 
         Returns:
             Byte offset of error in SQL text, or -1 if not applicable.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_error_offset`.
         """
         if not self._sqlite3_error_offset:
-            os.abort(
-                "sqlite3_error_offset is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_error_offset")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_error_offset")
         return self._sqlite3_error_offset.value()(db)
 
     def sqlite3_limit[
@@ -1865,7 +1716,9 @@ struct _sqlite3(Movable):
         """
         return self._sqlite3_stmt_readonly(pStmt)
 
-    def sqlite3_stmt_isexplain[stmt_origin: ImmOrigin, //](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> c_int:
+    def sqlite3_stmt_isexplain[
+        stmt_origin: ImmOrigin, //
+    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) raises FunctionUnavailableError -> c_int:
         """Query The EXPLAIN Setting For A Prepared Statement.
 
         This routine returns 0 if the prepared statement is a normal statement,
@@ -1877,13 +1730,12 @@ struct _sqlite3(Movable):
 
         Returns:
             0 for normal statement, 1 for EXPLAIN, 2 for EXPLAIN QUERY PLAN.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_stmt_isexplain`.
         """
         if not self._sqlite3_stmt_isexplain:
-            os.abort(
-                "sqlite3_stmt_isexplain is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_stmt_isexplain")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_stmt_isexplain")
         return self._sqlite3_stmt_isexplain.value()(pStmt)
 
     def sqlite3_stmt_busy(self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]]) -> c_int:
@@ -2026,7 +1878,7 @@ struct _sqlite3(Movable):
         value: MutOpaquePointer[value_origin],
         typeStr: ImmPointer[c_char, type_origin],
         destructor_callback: ResultDestructorFn,
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Binding Values To Prepared Statements - Pointer.
 
         This routine binds a pointer value to a parameter in a prepared statement.
@@ -2044,13 +1896,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_bind_pointer`.
         """
         if not self._sqlite3_bind_pointer:
-            os.abort(
-                "sqlite3_bind_pointer is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_bind_pointer")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_bind_pointer")
         return self._sqlite3_bind_pointer.value()(
             pStmt,
             idx,
@@ -2185,7 +2036,7 @@ struct _sqlite3(Movable):
 
     def sqlite3_column_database_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) -> Optional[ImmExternalPointer[c_char]]:
+    ) raises FunctionUnavailableError -> Optional[ImmExternalPointer[c_char]]:
         """Source Of Data In A Query Result.
 
         This routine returns the name of the database that is the origin of a
@@ -2199,18 +2050,17 @@ struct _sqlite3(Movable):
 
         Returns:
             Pointer to the database name.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_database_name`.
         """
         if not self._sqlite3_column_database_name:
-            os.abort(
-                "sqlite3_column_database_name is not available in the loaded libsqlite3: it was left out by the"
-                " library's compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_column_database_name")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_column_database_name")
         return self._sqlite3_column_database_name.value()(pStmt, idx)
 
     def sqlite3_column_table_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) -> Optional[ImmExternalPointer[c_char]]:
+    ) raises FunctionUnavailableError -> Optional[ImmExternalPointer[c_char]]:
         """Source Of Data In A Query Result.
 
         This routine returns the name of the table that is the origin of a
@@ -2227,18 +2077,17 @@ struct _sqlite3(Movable):
 
         Returns:
             Pointer to the table name or None if the column is an expression or subquery.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_table_name`.
         """
         if not self._sqlite3_column_table_name:
-            os.abort(
-                "sqlite3_column_table_name is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_column_table_name")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_column_table_name")
         return self._sqlite3_column_table_name.value()(pStmt, idx)
 
     def sqlite3_column_origin_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) -> Optional[ImmExternalPointer[c_char]]:
+    ) raises FunctionUnavailableError -> Optional[ImmExternalPointer[c_char]]:
         """Source Of Data In A Query Result.
 
         This routine returns the name of the table column that is the origin
@@ -2255,18 +2104,17 @@ struct _sqlite3(Movable):
 
         Returns:
             Pointer to the origin column name or None if the column is an expression or subquery.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_origin_name`.
         """
         if not self._sqlite3_column_origin_name:
-            os.abort(
-                "sqlite3_column_origin_name is not available in the loaded libsqlite3: it was left out by the"
-                " library's compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_column_origin_name")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_column_origin_name")
         return self._sqlite3_column_origin_name.value()(pStmt, idx)
 
     def sqlite3_column_decltype(
         self, pStmt: MutExternalPointer[sqlite3_stmt], idx: c_int
-    ) -> Optional[ImmExternalPointer[c_char]]:
+    ) raises FunctionUnavailableError -> Optional[ImmExternalPointer[c_char]]:
         """Declared Datatype Of A Query Result.
 
         This routine returns the declared datatype of a result column. The
@@ -2282,13 +2130,12 @@ struct _sqlite3(Movable):
 
         Returns:
             Pointer to the declared datatype string, or None if the column is an expression or subquery.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_decltype`.
         """
         if not self._sqlite3_column_decltype:
-            os.abort(
-                "sqlite3_column_decltype is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_column_decltype")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_column_decltype")
         return self._sqlite3_column_decltype.value()(pStmt, idx)
 
     def sqlite3_step[stmt_origin: MutOrigin, //](self, pStmt: MutPointer[sqlite3_stmt, stmt_origin]) -> c_int:
@@ -2662,7 +2509,7 @@ struct _sqlite3(Movable):
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
         destructor_callback: ResultDestructorFn,
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Adds an window aggregate SQL function or redefines the behavior of an existing window aggregate SQL function.
 
         Args:
@@ -2679,13 +2526,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_window_function`.
         """
         if not self._sqlite3_create_window_function:
-            os.abort(
-                "sqlite3_create_window_function is not available in the loaded libsqlite3: it was left out by the"
-                " library's compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_create_window_function")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_create_window_function")
         return self._sqlite3_create_window_function.value()(
             db,
             zFunctionName,
@@ -2711,7 +2557,7 @@ struct _sqlite3(Movable):
         xFinal: AggFinalCallback,
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Adds an window aggregate SQL function or redefines the behavior of an existing window aggregate SQL function.
 
         Args:
@@ -2726,13 +2572,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_window_function`.
         """
         if not self._sqlite3_create_window_function:
-            os.abort(
-                "sqlite3_create_window_function is not available in the loaded libsqlite3: it was left out by the"
-                " library's compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_create_window_function")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_create_window_function")
         return self._sqlite3_create_window_function.value()(
             db,
             zFunctionName,
@@ -2746,7 +2591,9 @@ struct _sqlite3(Movable):
             _NULL_PTR,
         )
 
-    def sqlite3_aggregate_count(self, ctx: MutExternalPointer[sqlite3_context]) -> c_int:
+    def sqlite3_aggregate_count(
+        self, ctx: MutExternalPointer[sqlite3_context]
+    ) raises FunctionUnavailableError -> c_int:
         """Number Of Rows In An Aggregate Context (Deprecated).
 
         This function returns the number of times that the step function of
@@ -2758,16 +2605,15 @@ struct _sqlite3(Movable):
 
         Returns:
             Number of times the aggregate step function has been called.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_aggregate_count`.
         """
         if not self._sqlite3_aggregate_count:
-            os.abort(
-                "sqlite3_aggregate_count is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_aggregate_count")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_aggregate_count")
         return self._sqlite3_aggregate_count.value()(ctx)
 
-    def sqlite3_expired(self, pStmt: MutExternalPointer[sqlite3_stmt]) -> c_int:
+    def sqlite3_expired(self, pStmt: MutExternalPointer[sqlite3_stmt]) raises FunctionUnavailableError -> c_int:
         """Determine If A Prepared Statement Is Expired (Deprecated).
 
         This function was used to determine if a prepared statement had been
@@ -2779,18 +2625,17 @@ struct _sqlite3(Movable):
 
         Returns:
             Always returns 0.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_expired`.
         """
         if not self._sqlite3_expired:
-            os.abort(
-                "sqlite3_expired is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_expired")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_expired")
         return self._sqlite3_expired.value()(pStmt)
 
     def sqlite3_transfer_bindings(
         self, fromStmt: MutExternalPointer[sqlite3_stmt], toStmt: MutExternalPointer[sqlite3_stmt]
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Transfer Bindings From One Statement To Another (Deprecated).
 
         This function was used to transfer bindings from one prepared statement
@@ -2802,16 +2647,15 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_transfer_bindings`.
         """
         if not self._sqlite3_transfer_bindings:
-            os.abort(
-                "sqlite3_transfer_bindings is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_transfer_bindings")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_transfer_bindings")
         return self._sqlite3_transfer_bindings.value()(fromStmt, toStmt)
 
-    def sqlite3_global_recover(self) -> c_int:
+    def sqlite3_global_recover(self) raises FunctionUnavailableError -> c_int:
         """Attempt To Free Heap Memory (Deprecated).
 
         This function was used to attempt to recover from allocation failures.
@@ -2820,13 +2664,12 @@ struct _sqlite3(Movable):
 
         Returns:
             Always returns SQLITE_OK.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_global_recover`.
         """
         if not self._sqlite3_global_recover:
-            os.abort(
-                "sqlite3_global_recover is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_global_recover")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_global_recover")
         return self._sqlite3_global_recover.value()()
 
     def sqlite3_thread_cleanup(self):
@@ -2840,7 +2683,12 @@ struct _sqlite3(Movable):
 
     def sqlite3_memory_alarm[
         origin: MutOrigin, //
-    ](self, callback: MemoryAlarmCallbackFn, arg: MutPointer[NoneType, origin], n: Int64,) -> c_int:
+    ](
+        self,
+        callback: MemoryAlarmCallbackFn,
+        arg: MutPointer[NoneType, origin],
+        n: Int64,
+    ) raises FunctionUnavailableError -> c_int:
         """Register A Callback For Memory Allocation Events (Deprecated).
 
         This function was used to register a callback that would be invoked
@@ -2854,13 +2702,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_memory_alarm`.
         """
         if not self._sqlite3_memory_alarm:
-            os.abort(
-                "sqlite3_memory_alarm is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_memory_alarm")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_memory_alarm")
         return self._sqlite3_memory_alarm.value()(callback, arg, n)
 
     def sqlite3_value_blob(self, value: MutExternalPointer[sqlite3_value]) -> Optional[ImmExternalPointer[NoneType]]:
@@ -2907,9 +2754,9 @@ struct _sqlite3(Movable):
 
     def sqlite3_value_pointer[
         origin: ImmOrigin, //
-    ](self, value: MutExternalPointer[sqlite3_value], typeStr: ImmPointer[c_char, origin]) -> Optional[
-        MutExternalPointer[NoneType]
-    ]:
+    ](
+        self, value: MutExternalPointer[sqlite3_value], typeStr: ImmPointer[c_char, origin]
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Obtaining SQL Values - Pointer.
 
         This routine extracts a pointer value from an sqlite3_value object.
@@ -2922,13 +2769,12 @@ struct _sqlite3(Movable):
 
         Returns:
             The pointer value, or None if not a matching pointer type.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_pointer`.
         """
         if not self._sqlite3_value_pointer:
-            os.abort(
-                "sqlite3_value_pointer is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_value_pointer")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_value_pointer")
         return self._sqlite3_value_pointer.value()(value, typeStr.unsafe_origin_cast[ImmUntrackedOrigin]())
 
     def sqlite3_value_text(self, value: MutExternalPointer[sqlite3_value]) -> Optional[ImmExternalPointer[c_uchar]]:
@@ -2971,7 +2817,7 @@ struct _sqlite3(Movable):
         """
         return self._sqlite3_value_type(value)
 
-    def sqlite3_value_nochange(self, value: MutExternalPointer[sqlite3_value]) -> c_int:
+    def sqlite3_value_nochange(self, value: MutExternalPointer[sqlite3_value]) raises FunctionUnavailableError -> c_int:
         """Detect Unchanged Columns In An UPDATE.
 
         This routine returns true if and only if the column corresponding to
@@ -2983,16 +2829,15 @@ struct _sqlite3(Movable):
 
         Returns:
             Non-zero if the column is unchanged, zero otherwise.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_nochange`.
         """
         if not self._sqlite3_value_nochange:
-            os.abort(
-                "sqlite3_value_nochange is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_value_nochange")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_value_nochange")
         return self._sqlite3_value_nochange.value()(value)
 
-    def sqlite3_value_subtype(self, value: MutExternalPointer[sqlite3_value]) -> c_uint:
+    def sqlite3_value_subtype(self, value: MutExternalPointer[sqlite3_value]) raises FunctionUnavailableError -> c_uint:
         """Finding The Subtype Of SQL Values.
 
         This routine returns the subtype for an application-defined SQL function
@@ -3004,13 +2849,12 @@ struct _sqlite3(Movable):
 
         Returns:
             The subtype value, or 0 if no subtype is set.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_subtype`.
         """
         if not self._sqlite3_value_subtype:
-            os.abort(
-                "sqlite3_value_subtype is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_value_subtype")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_value_subtype")
         return self._sqlite3_value_subtype.value()(value)
 
     def sqlite3_aggregate_context[
@@ -3294,7 +3138,7 @@ struct _sqlite3(Movable):
         ptr: MutOpaquePointer[ptr_origin],
         typeStr: ImmPointer[c_char, type_origin],
         destructor_callback: ResultDestructorFn,
-    ):
+    ) raises FunctionUnavailableError:
         """Setting The Result Of An SQL Function - Pointer.
 
         This routine sets the result of an application-defined SQL function to
@@ -3307,13 +3151,12 @@ struct _sqlite3(Movable):
             ptr: Pointer value to return.
             typeStr: Type identifier string for type safety.
             destructor_callback: Function to call when SQLite is done with the pointer.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_result_pointer`.
         """
         if not self._sqlite3_result_pointer:
-            os.abort(
-                "sqlite3_result_pointer is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_result_pointer")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_result_pointer")
         self._sqlite3_result_pointer.value()(
             ctx,
             ptr,
@@ -3338,7 +3181,7 @@ struct _sqlite3(Movable):
 
     def sqlite3_result_subtype[
         ctx_origin: MutOrigin, //
-    ](self, ctx: MutPointer[sqlite3_context, ctx_origin], subtype: c_uint):
+    ](self, ctx: MutPointer[sqlite3_context, ctx_origin], subtype: c_uint) raises FunctionUnavailableError:
         """Setting The Subtype Of An SQL Function Result.
 
         This routine sets the subtype of the result value of an application-defined
@@ -3348,13 +3191,12 @@ struct _sqlite3(Movable):
         Args:
             ctx: SQL function context pointer.
             subtype: Subtype value to set (application-defined).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_result_subtype`.
         """
         if not self._sqlite3_result_subtype:
-            os.abort(
-                "sqlite3_result_subtype is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_result_subtype")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_result_subtype")
         self._sqlite3_result_subtype.value()(ctx, subtype)
 
     def sqlite3_create_collation_v2[
@@ -3427,7 +3269,7 @@ struct _sqlite3(Movable):
         """
         return self._sqlite3_collation_needed(db, pArg, callback)
 
-    def sqlite3_soft_heap_limit(self, n: c_int) -> c_int:
+    def sqlite3_soft_heap_limit(self, n: c_int) raises FunctionUnavailableError -> c_int:
         """Deprecated Soft Heap Limit.
 
         This routine is deprecated. Use sqlite3_soft_heap_limit64() instead.
@@ -3439,13 +3281,12 @@ struct _sqlite3(Movable):
 
         Returns:
             Previous soft heap limit.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_soft_heap_limit`.
         """
         if not self._sqlite3_soft_heap_limit:
-            os.abort(
-                "sqlite3_soft_heap_limit is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_soft_heap_limit")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_soft_heap_limit")
         return self._sqlite3_soft_heap_limit.value()(n)
 
     def sqlite3_soft_heap_limit64(self, n: Int64) -> Int64:
@@ -3511,7 +3352,7 @@ struct _sqlite3(Movable):
         pNotNull: Optional[Pointer[c_int, null_origin]],
         pPrimaryKey: Optional[Pointer[c_int, pk_origin]],
         pAutoinc: Optional[Pointer[c_int, auto_origin]],
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Extract Metadata About A Column Of A Table.
 
         This routine returns metadata about a specific column of a specific table
@@ -3535,13 +3376,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_table_column_metadata`.
         """
         if not self._sqlite3_table_column_metadata:
-            os.abort(
-                "sqlite3_table_column_metadata is not available in the loaded libsqlite3: it was left out by the"
-                " library's compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_table_column_metadata")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_table_column_metadata")
         return self._sqlite3_table_column_metadata.value()(
             db, zDbName, zTableName, zColumnName, pzDataType, pzCollSeq, pNotNull, pPrimaryKey, pAutoinc
         )
@@ -3554,7 +3394,7 @@ struct _sqlite3(Movable):
         zFile: ImmPointer[c_char, file_origin],
         zProc: Optional[ImmPointer[c_char, proc_origin]],
         pzErrMsg: MutPointer[Optional[MutExternalPointer[c_char]], err_msg_origin],
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Load An Extension.
 
         This routine attempts to load an SQLite extension library from the file
@@ -3574,19 +3414,18 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_load_extension`.
         """
         # return self._fn_sqlite3_load_extension(db, zFile, zProc, pzErrMsg)
         if not self._sqlite3_load_extension:
-            os.abort(
-                "sqlite3_load_extension is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_load_extension")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_load_extension")
         return self._sqlite3_load_extension.value()(db, zFile, zProc, pzErrMsg)
 
     def sqlite3_enable_load_extension[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], onoff: c_int) -> c_int:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], onoff: c_int) raises FunctionUnavailableError -> c_int:
         """Enable Or Disable Extension Loading.
 
         This routine enables or disables the sqlite3_load_extension() interface.
@@ -3599,13 +3438,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_enable_load_extension`.
         """
         if not self._sqlite3_enable_load_extension:
-            os.abort(
-                "sqlite3_enable_load_extension is not available in the loaded libsqlite3: it was left out by the"
-                " library's compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_enable_load_extension")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_enable_load_extension")
         return self._sqlite3_enable_load_extension.value()(db, onoff)
 
     def sqlite3_get_autocommit[
@@ -3701,7 +3539,9 @@ struct _sqlite3(Movable):
 
     def sqlite3_txn_state[
         origin: ImmOrigin, conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin], zSchema: ImmPointer[c_char, origin]) -> c_int:
+    ](
+        self, db: ImmPointer[sqlite3_connection, conn_origin], zSchema: ImmPointer[c_char, origin]
+    ) raises FunctionUnavailableError -> c_int:
         """Determine The Transaction State Of A Database.
 
         This routine returns the current transaction state of schema zSchema
@@ -3716,13 +3556,12 @@ struct _sqlite3(Movable):
 
         Returns:
             The transaction state code.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_txn_state`.
         """
         if not self._sqlite3_txn_state:
-            os.abort(
-                "sqlite3_txn_state is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_txn_state")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_txn_state")
         return self._sqlite3_txn_state.value()(db, zSchema)
 
     def sqlite3_next_stmt[
@@ -3897,7 +3736,7 @@ struct _sqlite3(Movable):
         p: MutPointer[sqlite3_module, module_origin],
         pClientData: Optional[MutExternalPointer[NoneType]],
         destructor_callback: ResultDestructorFn,
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Register A Virtual Table Implementation.
 
         This routine is used to register a new virtual table module with a
@@ -3919,13 +3758,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_module_v2`.
         """
         if not self._sqlite3_create_module_v2:
-            os.abort(
-                "sqlite3_create_module_v2 is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_create_module_v2")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_create_module_v2")
         return self._sqlite3_create_module_v2.value()(db, zName, p, pClientData, destructor_callback)
 
     def sqlite3_blob_open[
@@ -3944,7 +3782,7 @@ struct _sqlite3(Movable):
         iRow: Int64,
         flags: c_int,
         ppBlob: MutPointer[MutExternalPointer[sqlite3_blob], blob_origin],
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Open A BLOB For Incremental I/O.
 
         This routine opens a handle to a BLOB located in row iRow, column
@@ -3966,13 +3804,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_open`.
         """
         if not self._sqlite3_blob_open:
-            os.abort(
-                "sqlite3_blob_open is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_blob_open")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_blob_open")
         return self._sqlite3_blob_open.value()(
             db,
             zDb,
@@ -3985,7 +3822,7 @@ struct _sqlite3(Movable):
 
     def sqlite3_blob_reopen[
         blob_origin: MutOrigin, //
-    ](self, pBlob: MutPointer[sqlite3_blob, blob_origin], iRow: Int64) -> c_int:
+    ](self, pBlob: MutPointer[sqlite3_blob, blob_origin], iRow: Int64) raises FunctionUnavailableError -> c_int:
         """Move A BLOB Handle To A New Row.
 
         This routine moves an existing BLOB handle so that it points to a
@@ -3999,16 +3836,17 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_reopen`.
         """
         if not self._sqlite3_blob_reopen:
-            os.abort(
-                "sqlite3_blob_reopen is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_blob_reopen")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_blob_reopen")
         return self._sqlite3_blob_reopen.value()(pBlob, iRow)
 
-    def sqlite3_blob_close[blob_origin: MutOrigin, //](self, pBlob: MutPointer[sqlite3_blob, blob_origin]) -> c_int:
+    def sqlite3_blob_close[
+        blob_origin: MutOrigin, //
+    ](self, pBlob: MutPointer[sqlite3_blob, blob_origin]) raises FunctionUnavailableError -> c_int:
         """Close A BLOB Handle.
 
         This routine closes a BLOB handle that was previously opened by
@@ -4020,16 +3858,17 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_close`.
         """
         if not self._sqlite3_blob_close:
-            os.abort(
-                "sqlite3_blob_close is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_blob_close")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_blob_close")
         return self._sqlite3_blob_close.value()(pBlob)
 
-    def sqlite3_blob_bytes[blob_origin: ImmOrigin, //](self, pBlob: ImmPointer[sqlite3_blob, blob_origin]) -> c_int:
+    def sqlite3_blob_bytes[
+        blob_origin: ImmOrigin, //
+    ](self, pBlob: ImmPointer[sqlite3_blob, blob_origin]) raises FunctionUnavailableError -> c_int:
         """Return The Size Of An Open BLOB.
 
         This routine returns the size in bytes of the BLOB accessible via
@@ -4041,20 +3880,19 @@ struct _sqlite3(Movable):
 
         Returns:
             Size of the BLOB in bytes.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_bytes`.
         """
         if not self._sqlite3_blob_bytes:
-            os.abort(
-                "sqlite3_blob_bytes is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_blob_bytes")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_blob_bytes")
         return self._sqlite3_blob_bytes.value()(pBlob)
 
     def sqlite3_blob_read[
         blob_origin: ImmOrigin, buffer_origin: MutOrigin, //
     ](
         self, pBlob: ImmPointer[sqlite3_blob, blob_origin], Z: MutOpaquePointer[buffer_origin], N: c_int, iOffset: c_int
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Read Data From A BLOB Incrementally.
 
         This routine reads N bytes of data from the BLOB into buffer Z,
@@ -4070,20 +3908,19 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_read`.
         """
         if not self._sqlite3_blob_read:
-            os.abort(
-                "sqlite3_blob_read is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_blob_read")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_blob_read")
         return self._sqlite3_blob_read.value()(pBlob, Z, N, iOffset)
 
     def sqlite3_blob_write[
         blob_origin: MutOrigin, buffer_origin: ImmOrigin, //
     ](
         self, pBlob: MutPointer[sqlite3_blob, blob_origin], z: ImmOpaquePointer[buffer_origin], n: c_int, iOffset: c_int
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Write Data Into A BLOB Incrementally.
 
         This routine writes n bytes of data from buffer z into the BLOB,
@@ -4099,13 +3936,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_write`.
         """
         if not self._sqlite3_blob_write:
-            os.abort(
-                "sqlite3_blob_write is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_blob_write")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_blob_write")
         return self._sqlite3_blob_write.value()(pBlob, z, n, iOffset)
 
     def sqlite3_file_control[
@@ -4238,7 +4074,7 @@ struct _sqlite3(Movable):
         pBlocked: MutPointer[sqlite3_connection, conn_origin],
         xNotify: UnlockNotifyCallbackFn,
         pNotifyArg: MutOpaquePointer[arg_origin],
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Unlock Notification.
 
         This routine registers a callback function that is invoked when a
@@ -4256,13 +4092,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_unlock_notify`.
         """
         if not self._sqlite3_unlock_notify:
-            os.abort(
-                "sqlite3_unlock_notify is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_unlock_notify")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_unlock_notify")
         return self._sqlite3_unlock_notify.value()(pBlocked, xNotify, pNotifyArg)
 
     def sqlite3_log[origin: ImmOrigin, //](self, iErrCode: c_int, zFormat: ImmPointer[c_char, origin]):
@@ -4286,7 +4121,7 @@ struct _sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xCallback: WALHookCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ) -> Optional[MutExternalPointer[NoneType]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Write-Ahead Log Commit Hook.
 
         This routine registers a callback function that is invoked each time
@@ -4301,18 +4136,17 @@ struct _sqlite3(Movable):
 
         Returns:
             Previously registered user data pointer or None if no previous callback was registered.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_hook`.
         """
         if not self._sqlite3_wal_hook:
-            os.abort(
-                "sqlite3_wal_hook is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_wal_hook")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_wal_hook")
         return self._sqlite3_wal_hook.value()(db, xCallback, pArg)
 
     def sqlite3_wal_autocheckpoint[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], N: c_int) -> c_int:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], N: c_int) raises FunctionUnavailableError -> c_int:
         """Configure Automatic Checkpointing.
 
         This routine configures automatic checkpointing of the write-ahead log.
@@ -4326,18 +4160,19 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_autocheckpoint`.
         """
         if not self._sqlite3_wal_autocheckpoint:
-            os.abort(
-                "sqlite3_wal_autocheckpoint is not available in the loaded libsqlite3: it was left out by the"
-                " library's compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_wal_autocheckpoint")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_wal_autocheckpoint")
         return self._sqlite3_wal_autocheckpoint.value()(db, N)
 
     def sqlite3_wal_checkpoint[
         db_origin: ImmOrigin, conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], zDb: Optional[ImmPointer[c_char, db_origin]]) -> c_int:
+    ](
+        self, db: MutPointer[sqlite3_connection, conn_origin], zDb: Optional[ImmPointer[c_char, db_origin]]
+    ) raises FunctionUnavailableError -> c_int:
         """Checkpoint A Database.
 
         This routine runs a checkpoint operation on database zDb. A checkpoint
@@ -4351,13 +4186,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_checkpoint`.
         """
         if not self._sqlite3_wal_checkpoint:
-            os.abort(
-                "sqlite3_wal_checkpoint is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_wal_checkpoint")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_wal_checkpoint")
         return self._sqlite3_wal_checkpoint.value()(db, zDb)
 
     def sqlite3_wal_checkpoint_v2[
@@ -4369,7 +4203,7 @@ struct _sqlite3(Movable):
         eMode: c_int,
         pnLog: MutPointer[c_int, log_origin],
         pnCkpt: MutPointer[c_int, checkpoint_origin],
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Checkpoint A Database (Version 2).
 
         This routine runs a checkpoint operation on database zDb with more
@@ -4392,13 +4226,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_checkpoint_v2`.
         """
         if not self._sqlite3_wal_checkpoint_v2:
-            os.abort(
-                "sqlite3_wal_checkpoint_v2 is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_wal_checkpoint_v2")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_wal_checkpoint_v2")
         return self._sqlite3_wal_checkpoint_v2.value()(
             db,
             zDb,
@@ -4409,7 +4242,7 @@ struct _sqlite3(Movable):
 
     def sqlite3_vtab_config[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) -> c_int:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) raises FunctionUnavailableError -> c_int:
         """Configure Virtual Table Behavior.
 
         This interface is used to configure virtual table implementations.
@@ -4424,18 +4257,17 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_config`.
         """
         if not self._sqlite3_vtab_config:
-            os.abort(
-                "sqlite3_vtab_config is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_vtab_config")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_vtab_config")
         return self._sqlite3_vtab_config.value()(db, op)
 
     def sqlite3_vtab_on_conflict[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> c_int:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
         """Determine The Virtual Table Conflict Policy.
 
         This function may only be called from within a call to the xUpdate
@@ -4449,16 +4281,15 @@ struct _sqlite3(Movable):
 
         Returns:
             The ON CONFLICT mode (ROLLBACK, IGNORE, FAIL, ABORT, or REPLACE).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_on_conflict`.
         """
         if not self._sqlite3_vtab_on_conflict:
-            os.abort(
-                "sqlite3_vtab_on_conflict is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_vtab_on_conflict")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_vtab_on_conflict")
         return self._sqlite3_vtab_on_conflict.value()(db)
 
-    def sqlite3_vtab_nochange(self, ctx: MutExternalPointer[sqlite3_context]) -> c_int:
+    def sqlite3_vtab_nochange(self, ctx: MutExternalPointer[sqlite3_context]) raises FunctionUnavailableError -> c_int:
         """Detect No-Op Column Updates.
 
         This function is used within virtual table UPDATE methods to determine
@@ -4471,18 +4302,17 @@ struct _sqlite3(Movable):
 
         Returns:
             Non-zero if the column is unchanged, zero if it is being updated.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_nochange`.
         """
         if not self._sqlite3_vtab_nochange:
-            os.abort(
-                "sqlite3_vtab_nochange is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_vtab_nochange")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_vtab_nochange")
         return self._sqlite3_vtab_nochange.value()(ctx)
 
     def sqlite3_vtab_collation(
         self, pIdxInfo: MutExternalPointer[sqlite3_index_info], iCons: c_int
-    ) -> Optional[ImmExternalPointer[c_char]]:
+    ) raises FunctionUnavailableError -> Optional[ImmExternalPointer[c_char]]:
         """Get Collation For A Virtual Table Constraint.
 
         This function is used within the xBestIndex method of a virtual table
@@ -4496,16 +4326,17 @@ struct _sqlite3(Movable):
 
         Returns:
             Name of the collation sequence, or None if an OOM error occurs or if the constraint has no explicit collation.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_collation`.
         """
         if not self._sqlite3_vtab_collation:
-            os.abort(
-                "sqlite3_vtab_collation is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_vtab_collation")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_vtab_collation")
         return self._sqlite3_vtab_collation.value()(pIdxInfo, iCons)
 
-    def sqlite3_vtab_distinct(self, pIdxInfo: MutExternalPointer[sqlite3_index_info]) -> c_int:
+    def sqlite3_vtab_distinct(
+        self, pIdxInfo: MutExternalPointer[sqlite3_index_info]
+    ) raises FunctionUnavailableError -> c_int:
         """Determine If A Virtual Table Query Is DISTINCT.
 
         This function is used within the xBestIndex method of a virtual table
@@ -4518,18 +4349,21 @@ struct _sqlite3(Movable):
 
         Returns:
             1 for DISTINCT, 2 for UNIQUE, 0 for neither.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_distinct`.
         """
         if not self._sqlite3_vtab_distinct:
-            os.abort(
-                "sqlite3_vtab_distinct is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_vtab_distinct")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_vtab_distinct")
         return self._sqlite3_vtab_distinct.value()(pIdxInfo)
 
     def sqlite3_declare_vtab[
         sql_origin: ImmOrigin, conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], zSQL: ImmPointer[c_char, sql_origin],) -> c_int:
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        zSQL: ImmPointer[c_char, sql_origin],
+    ) raises FunctionUnavailableError -> c_int:
         """Declare The Schema Of A Virtual Table.
 
         This interface is used within the xCreate or xConnect methods of
@@ -4546,18 +4380,17 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_declare_vtab`.
         """
         if not self._sqlite3_declare_vtab:
-            os.abort(
-                "sqlite3_declare_vtab is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_declare_vtab")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_declare_vtab")
         return self._sqlite3_declare_vtab.value()(db, zSQL)
 
     def sqlite3_db_cacheflush[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> c_int:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
         """Flush Cached Database Pages.
 
         This routine attempts to flush any dirty pages in the database cache
@@ -4571,13 +4404,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_db_cacheflush`.
         """
         if not self._sqlite3_db_cacheflush:
-            os.abort(
-                "sqlite3_db_cacheflush is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_db_cacheflush")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_db_cacheflush")
         return self._sqlite3_db_cacheflush.value()(db)
 
     def sqlite3_serialize[
@@ -4591,7 +4423,7 @@ struct _sqlite3(Movable):
         zSchema: ImmPointer[c_char, schema_origin],
         piSize: MutPointer[Int64, size_origin],
         mFlags: c_uint,
-    ) -> Optional[MutExternalPointer[c_uchar]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[c_uchar]]:
         """Serialize A Database.
 
         This routine returns a pointer to memory that is a serialization of
@@ -4611,13 +4443,12 @@ struct _sqlite3(Movable):
 
         Returns:
             Pointer to serialized database, or None on error.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_serialize`.
         """
         if not self._sqlite3_serialize:
-            os.abort(
-                "sqlite3_serialize is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_serialize")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_serialize")
         return self._sqlite3_serialize.value()(
             db,
             zSchema,
@@ -4635,7 +4466,7 @@ struct _sqlite3(Movable):
         szDb: Int64,
         szBuf: Int64,
         mFlags: c_uint,
-    ) -> c_int:
+    ) raises FunctionUnavailableError -> c_int:
         """Deserialize A Database.
 
         This routine causes a database connection to disconnect from database
@@ -4656,13 +4487,12 @@ struct _sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_deserialize`.
         """
         if not self._sqlite3_deserialize:
-            os.abort(
-                "sqlite3_deserialize is not available in the loaded libsqlite3: it was left out by the library's"
-                " compile-time options or is newer than its SQLite version. Check"
-                ' `sqlite_ffi()[].has_function("sqlite3_deserialize")` before using this feature.'
-            )
+            raise FunctionUnavailableError("sqlite3_deserialize")
         return self._sqlite3_deserialize.value()(
             db,
             zSchema,

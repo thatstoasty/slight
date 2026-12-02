@@ -2,7 +2,7 @@
 from std.ffi import c_char, c_int, c_uchar, c_uint, CStringSpan
 from std.memory import MutOpaquePointer, MutPointer
 from std.pathlib import Path
-from slight.c.raw_bindings import _sqlite3
+from slight.c.raw_bindings import _sqlite3, FunctionUnavailableError
 from slight.sqlite_string import SqliteMallocString
 from slight.c.types import (
     AggFinalCallback,
@@ -41,7 +41,7 @@ from slight.c.types import (
     sqlite3_value,
     SQLITE_TXN_NONE,
     SQLITE_TXN_READ,
-    SQLITE_TXN_WRITE
+    SQLITE_TXN_WRITE,
 )
 from slight.result import SqliteResult
 from slight.enums import DataType, DestructorHint, TextEncoding, StatementIsExplain, StatementReadOnly
@@ -72,17 +72,22 @@ def _opt_int_to_ptr[o: MutOrigin, //](ref[o] x: Optional[c_int]) -> Optional[Mut
         return Pointer(to=x.unsafe_value()).unsafe_origin_cast[o]()
     return None
 
+
 def _c_char_ptr_to_string_span(var ptr: ImmExternalPointer[c_char]) -> CStringSpan[ImmUntrackedOrigin]:
     return CStringSpan(unsafe_from_ptr=ptr)
+
 
 def _c_uchar_ptr_to_string_span(var ptr: ImmExternalPointer[c_uchar]) -> CStringSpan[ImmUntrackedOrigin]:
     return CStringSpan(unsafe_from_ptr=ptr.unsafe_bitcast[c_char]())
 
+
 def _ptr_to_sqlite_malloc_string(var ptr: MutExternalPointer[c_char]) -> SqliteMallocString:
     return SqliteMallocString(ptr)
 
+
 # def _ptr_to_span(var ptr: ImmExternalPointer[NoneType]) -> Span[Byte, ImmUntrackedOrigin]:
 #     return Span(unsafe_from_ptr=ptr.unsafe_bitcast[Byte]())
+
 
 struct sqlite3(Movable):
     """SQLite3 C API binding struct.
@@ -110,8 +115,10 @@ struct sqlite3(Movable):
         Core functions are always present: the library fails to load without them. Functions that
         are deprecated, depend on compile-time options (such as `sqlite3_load_extension` or
         `sqlite3_unlock_notify`), or were added in recent SQLite versions may be missing. Using a
-        feature whose function is missing raises an `Error` from methods that can raise, and aborts
-        with an explanation from methods that cannot.
+        feature whose function is missing raises `FunctionUnavailableError`.
+
+        Optional functions are looked up once when the library loads, so checking one is a field
+        read rather than a symbol lookup.
 
         Args:
             name: The C function name, e.g. `"sqlite3_load_extension"`.
@@ -120,21 +127,6 @@ struct sqlite3(Movable):
             True if the loaded library exports the function.
         """
         return self.lib.has_symbol(name)
-
-    def require_function(self, name: String) raises:
-        """Raises if the loaded SQLite library does not provide the given C API function.
-
-        Args:
-            name: The C function name, e.g. `"sqlite3_serialize"`.
-
-        Raises:
-            Error: If the function is missing from the loaded library.
-        """
-        if not self.has_function(name):
-            raise Error(
-                t"{name} is not available in the loaded libsqlite3: it was left out by the library's compile-time"
-                t" options or is newer than its SQLite version."
-            )
 
     def version(self) -> CStringSpan[ImmUntrackedOrigin]:
         """Get the SQLite library version string.
@@ -416,7 +408,9 @@ struct sqlite3(Movable):
         """
         self.lib.sqlite3_interrupt(db)
 
-    def is_interrupted[conn_origin: ImmOrigin, //](self, db: ImmPointer[sqlite3_connection, conn_origin]) -> Bool:
+    def is_interrupted[
+        conn_origin: ImmOrigin, //
+    ](self, db: ImmPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> Bool:
         """Test To See If An Interrupt Is Pending.
 
         This routine returns 1 if sqlite3_interrupt() has been called
@@ -432,6 +426,9 @@ struct sqlite3(Movable):
 
         Returns:
             1 if an interrupt is pending, 0 otherwise.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_is_interrupted`.
         """
         return self.lib.sqlite3_is_interrupted(db) == 1
 
@@ -528,7 +525,7 @@ struct sqlite3(Movable):
         auth_callback: AuthCallbackFn,
     ](
         self, db: MutPointer[sqlite3_connection, conn_origin], pUserData: MutOpaquePointer[userdata_origin]
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Register An Authorizer Callback.
 
         This routine registers a callback function to be invoked by SQLite whenever
@@ -545,12 +542,15 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_authorizer`.
         """
         return self.lib.sqlite3_set_authorizer[auth_callback](db, pUserData)
 
     def remove_authorizer[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> SqliteResult:
         """Register An Authorizer Callback.
 
         This routine registers a callback function to be invoked by SQLite whenever
@@ -562,6 +562,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         return self.lib.sqlite3_remove_authorizer(db)
 
@@ -572,7 +575,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xTrace: TraceCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ) -> Optional[MutExternalPointer[NoneType]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Register A Trace Callback (Deprecated).
 
         This routine registers a callback function to be invoked for each SQL
@@ -588,6 +591,9 @@ struct sqlite3(Movable):
 
         Returns:
             Pointer to the previous trace callback data.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_trace`.
         """
         return self.lib.sqlite3_trace(db, xTrace, pArg)
 
@@ -598,7 +604,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xProfile: ProfileCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ) -> Optional[MutExternalPointer[NoneType]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Register A Profile Callback (Deprecated).
 
         This routine registers a callback function to be invoked when each SQL
@@ -615,6 +621,9 @@ struct sqlite3(Movable):
 
         Returns:
             Pointer to the previous profile callback data.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_profile`.
         """
         return self.lib.sqlite3_profile(db, xProfile, pArg)
 
@@ -651,7 +660,7 @@ struct sqlite3(Movable):
         nOps: c_int,
         xProgress: QueryProgressCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ):
+    ) raises FunctionUnavailableError:
         """Register A Progress Callback.
 
         This routine registers a callback function to be invoked periodically
@@ -666,6 +675,9 @@ struct sqlite3(Movable):
             nOps: Number of virtual machine instructions between callbacks.
             xProgress: Callback function invoked periodically.
             pArg: User data pointer passed to callback.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_progress_handler`.
         """
         self.lib.sqlite3_progress_handler(db, nOps, xProgress, pArg)
 
@@ -786,7 +798,7 @@ struct sqlite3(Movable):
 
     def error_offset[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> Optional[c_int]:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> Optional[c_int]:
         """Get byte offset of SQL error.
 
         This function returns the byte offset into the SQL text of the most
@@ -800,6 +812,9 @@ struct sqlite3(Movable):
 
         Returns:
             Byte offset of error in SQL text, or None if not applicable.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_error_offset`.
         """
         return self.lib.sqlite3_error_offset(db)
 
@@ -957,7 +972,9 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_stmt_readonly(pStmt) != 0
 
-    def stmt_isexplain[stmt_origin: ImmOrigin, //](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) -> StatementIsExplain:
+    def stmt_isexplain[
+        stmt_origin: ImmOrigin, //
+    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin]) raises FunctionUnavailableError -> StatementIsExplain:
         """Determine If A Prepared Statement Is An EXPLAIN.
 
         This routine returns 1 if the prepared statement is an EXPLAIN statement,
@@ -969,6 +986,9 @@ struct sqlite3(Movable):
 
         Returns:
             1 for EXPLAIN, 2 for EXPLAIN QUERY PLAN, 0 otherwise.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_stmt_isexplain`.
         """
         var state = self.lib.sqlite3_stmt_isexplain(pStmt)
         if state == 0:
@@ -1128,7 +1148,7 @@ struct sqlite3(Movable):
         value: MutOpaquePointer[value_origin],
         mut typeStr: String,
         destructor_callback: ResultDestructorFn,
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Binding Values To Prepared Statements - Pointer.
 
         This routine binds a pointer value to a parameter in a prepared statement.
@@ -1148,6 +1168,9 @@ struct sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_bind_pointer`.
         """
         return self.lib.sqlite3_bind_pointer[](pStmt, idx, value, typeStr.as_c_string_span().ptr(), destructor_callback)
 
@@ -1274,7 +1297,7 @@ struct sqlite3(Movable):
 
     def column_database_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    ) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the database name of a column.
 
         This function returns the name of the database that is the origin of
@@ -1287,12 +1310,15 @@ struct sqlite3(Movable):
 
         Returns:
             The database name, or None if not available.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_database_name`.
         """
         return self.lib.sqlite3_column_database_name(pStmt, idx).map(_c_char_ptr_to_string_span)
 
     def column_table_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    ) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the table name of a column.
 
         This function returns the name of the table that is the origin of
@@ -1305,12 +1331,15 @@ struct sqlite3(Movable):
 
         Returns:
             The table name, or None if not available.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_table_name`.
         """
         return self.lib.sqlite3_column_table_name(pStmt, idx).map(_c_char_ptr_to_string_span)
 
     def column_origin_name(
         self, pStmt: Optional[MutExternalPointer[sqlite3_stmt]], idx: c_int
-    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    ) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the origin column name.
 
         This function returns the name of the table column that is the origin
@@ -1324,12 +1353,15 @@ struct sqlite3(Movable):
         Returns:
             The origin column name, or None if not available or sqlite was not compiled
             with `SQLITE_ENABLE_COLUMN_METADATA`.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_origin_name`.
         """
         return self.lib.sqlite3_column_origin_name(pStmt, idx).map(_c_char_ptr_to_string_span)
 
     def column_decltype(
         self, pStmt: MutExternalPointer[sqlite3_stmt], idx: c_int
-    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    ) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get the declared datatype of a column.
 
         This function returns the declared datatype of a result column. The
@@ -1343,6 +1375,9 @@ struct sqlite3(Movable):
 
         Returns:
             The declared datatype, or None if not available.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_decltype`.
         """
         return self.lib.sqlite3_column_decltype(pStmt, idx).map(_c_char_ptr_to_string_span)
 
@@ -1456,7 +1491,6 @@ struct sqlite3(Movable):
             Pointer to the sqlite3_value object for the column, None if the `sqlite3_value` cannot be retrieved for the given column index.
         """
         return self.lib.sqlite3_column_value(pStmt, iCol)
-
 
     def column_bytes[
         stmt_origin: ImmOrigin, //
@@ -1708,7 +1742,7 @@ struct sqlite3(Movable):
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
         destructor_callback: ResultDestructorFn,
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1733,6 +1767,9 @@ struct sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_window_function`.
         """
         var func_name = String(zFunctionName)
         return self.lib.sqlite3_create_window_function(
@@ -1760,7 +1797,7 @@ struct sqlite3(Movable):
         xFinal: AggFinalCallback,
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
         This function is used to add SQL functions or aggregates or to redefine
@@ -1780,13 +1817,16 @@ struct sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_window_function`.
         """
         var func_name = String(zFunctionName)
         return self.lib.sqlite3_create_window_function(
             db, func_name.as_c_string_span().ptr(), nArg, eTextRep, xStep, xFinal, xValue, xInverse
         )
 
-    def aggregate_count(self, ctx: MutExternalPointer[sqlite3_context]) -> SqliteResult:
+    def aggregate_count(self, ctx: MutExternalPointer[sqlite3_context]) raises FunctionUnavailableError -> SqliteResult:
         """Number Of Rows In An Aggregate Context (Deprecated).
 
         This function returns the number of times that the step function of
@@ -1797,10 +1837,13 @@ struct sqlite3(Movable):
 
         Returns:
             Number of times the aggregate step function has been called.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_aggregate_count`.
         """
         return self.lib.sqlite3_aggregate_count(ctx)
 
-    def expired(self, pStmt: MutExternalPointer[sqlite3_stmt]) -> Bool:
+    def expired(self, pStmt: MutExternalPointer[sqlite3_stmt]) raises FunctionUnavailableError -> Bool:
         """Determine If A Prepared Statement Is Expired (Deprecated).
 
         This function was used to determine if a prepared statement had been
@@ -1812,12 +1855,15 @@ struct sqlite3(Movable):
 
         Returns:
             Always returns 0.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_expired`.
         """
         return self.lib.sqlite3_expired(pStmt) == 0
 
     def transfer_bindings(
         self, fromStmt: MutExternalPointer[sqlite3_stmt], toStmt: MutExternalPointer[sqlite3_stmt]
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Transfer Bindings From One Statement To Another (Deprecated).
 
         This function was used to transfer bindings from one prepared statement
@@ -1829,10 +1875,13 @@ struct sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_transfer_bindings`.
         """
         return self.lib.sqlite3_transfer_bindings(fromStmt, toStmt)
 
-    def global_recover(self) -> SqliteResult:
+    def global_recover(self) raises FunctionUnavailableError -> SqliteResult:
         """Attempt To Free Heap Memory (Deprecated).
 
         This function was used to attempt to recover from allocation failures.
@@ -1840,20 +1889,31 @@ struct sqlite3(Movable):
 
         Returns:
             Always returns SQLITE_OK.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_global_recover`.
         """
         return self.lib.sqlite3_global_recover()
 
-    def thread_cleanup(self):
+    def thread_cleanup(self) raises FunctionUnavailableError:
         """Clean Up Thread-Local Storage (Deprecated).
 
         This function was used to clean up thread-local storage for SQLite.
         It is deprecated and does nothing in modern versions of SQLite.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_thread_cleanup`.
         """
         self.lib.sqlite3_thread_cleanup()
 
     def memory_alarm[
         origin: MutOrigin, //
-    ](self, callback: MemoryAlarmCallbackFn, arg: MutOpaquePointer[origin], n: Int64,) -> SqliteResult:
+    ](
+        self,
+        callback: MemoryAlarmCallbackFn,
+        arg: MutOpaquePointer[origin],
+        n: Int64,
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Register A Callback For Memory Allocation Events (Deprecated).
 
         This function was used to register a callback that would be invoked
@@ -1869,6 +1929,9 @@ struct sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_memory_alarm`.
         """
         return self.lib.sqlite3_memory_alarm(callback, arg, n)
 
@@ -1883,7 +1946,7 @@ struct sqlite3(Movable):
         Returns:
             Span of bytes representing the BLOB value, or None if the value is NULL.
         """
-        guard case .Some(ptr) = self.lib.sqlite3_value_blob(value) else:
+        guard case .some(ptr) = self.lib.sqlite3_value_blob(value) else:
             # SQLite returns a NULL pointer for a zero-length BLOB too; only the type tells them apart.
             match DataType(self.lib.sqlite3_value_type(value)):
                 case DataType.blob:
@@ -1921,7 +1984,7 @@ struct sqlite3(Movable):
 
     def value_pointer(
         self, value: MutExternalPointer[sqlite3_value], mut typeStr: String
-    ) -> Optional[MutExternalPointer[NoneType]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Obtaining SQL Values - Pointer.
 
         This routine extracts a pointer value from an sqlite3_value object.
@@ -1934,6 +1997,9 @@ struct sqlite3(Movable):
 
         Returns:
             The opaque pointer, or None if the pointer value cannot be retrieved. This may indicate that the type string does not match or the value is not a pointer.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_pointer`.
         """
         return self.lib.sqlite3_value_pointer(value, typeStr.as_c_string_span().ptr())
 
@@ -1948,7 +2014,7 @@ struct sqlite3(Movable):
         Returns:
             The value as a UTF-8 encoded string, or None if the value is NULL.
         """
-        guard case .Some(ptr) = self.lib.sqlite3_value_text(value) else:
+        guard case .some(ptr) = self.lib.sqlite3_value_text(value) else:
             return None
         return CStringSpan(unsafe_from_ptr=ptr.unsafe_bitcast[c_char]())
 
@@ -1978,7 +2044,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_value_type(value)
 
-    def value_nochange(self, value: MutExternalPointer[sqlite3_value]) -> SqliteResult:
+    def value_nochange(self, value: MutExternalPointer[sqlite3_value]) raises FunctionUnavailableError -> SqliteResult:
         """Detect No-Op Column Updates.
 
         This function is used within virtual table UPDATE methods to determine
@@ -1989,10 +2055,13 @@ struct sqlite3(Movable):
 
         Returns:
             Non-zero if the column is unchanged, zero if it is being updated.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_nochange`.
         """
         return self.lib.sqlite3_value_nochange(value)
 
-    def value_subtype(self, value: MutExternalPointer[sqlite3_value]) -> UInt32:
+    def value_subtype(self, value: MutExternalPointer[sqlite3_value]) raises FunctionUnavailableError -> UInt32:
         """Get Subtype Of An sqlite3_value.
 
         This routine retrieves the subtype value that was set using
@@ -2003,6 +2072,9 @@ struct sqlite3(Movable):
 
         Returns:
             The subtype value.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_subtype`.
         """
         return self.lib.sqlite3_value_subtype(value)
 
@@ -2243,7 +2315,7 @@ struct sqlite3(Movable):
         ptr: MutOpaquePointer[ptr_origin],
         mut typeStr: String,
         destructor_callback: ResultDestructorFn,
-    ):
+    ) raises FunctionUnavailableError:
         """Set The Result Of A Function To A Pointer.
 
         This routine sets the result of a SQL function to a typed pointer value.
@@ -2256,6 +2328,9 @@ struct sqlite3(Movable):
             ptr: The pointer value.
             typeStr: Type identifier string for the pointer.
             destructor_callback: Callback to free the pointer.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_result_pointer`.
         """
         self.lib.sqlite3_result_pointer(ctx, ptr, typeStr.as_c_string_span().ptr(), destructor_callback)
 
@@ -2271,7 +2346,9 @@ struct sqlite3(Movable):
         """
         self.lib.sqlite3_result_zeroblob(ctx, n)
 
-    def result_subtype[origin: MutOrigin, //](self, ctx: MutPointer[sqlite3_context, origin], subtype: UInt32):
+    def result_subtype[
+        origin: MutOrigin, //
+    ](self, ctx: MutPointer[sqlite3_context, origin], subtype: UInt32) raises FunctionUnavailableError:
         """Set The Subtype Of The Result Of A Function.
 
         This routine sets the subtype of the result for a SQL function.
@@ -2279,6 +2356,9 @@ struct sqlite3(Movable):
         Args:
             ctx: SQL function context.
             subtype: The subtype value.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_result_subtype`.
         """
         self.lib.sqlite3_result_subtype(ctx, subtype)
 
@@ -2341,7 +2421,7 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_collation_needed(db, pArg, callback)
 
-    def soft_heap_limit(self, n: c_int) -> SqliteResult:
+    def soft_heap_limit(self, n: c_int) raises FunctionUnavailableError -> SqliteResult:
         """Set Soft Heap Memory Limit (Deprecated).
 
         This routine sets the soft heap memory limit for SQLite. This function is
@@ -2352,6 +2432,9 @@ struct sqlite3(Movable):
 
         Returns:
             The previous soft heap limit.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_soft_heap_limit`.
         """
         return self.lib.sqlite3_soft_heap_limit(n)
 
@@ -2404,7 +2487,7 @@ struct sqlite3(Movable):
         mut pNotNull: Optional[c_int],
         mut pPrimaryKey: Optional[c_int],
         mut pAutoinc: Optional[c_int],
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Extract Metadata About A Column Of A Table.
 
         This routine retrieves metadata about a specific column of a specific table
@@ -2423,6 +2506,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_table_column_metadata`.
         """
         # SQLite writes pointers to strings it owns here. They are only valid until the next SQLite call,
         # so they are copied into `pzDataType` / `pzCollSeq` right after this call.
@@ -2453,7 +2539,7 @@ struct sqlite3(Movable):
         mut zFile: String,
         mut zProc: Optional[String],
         mut pzErrMsg: Optional[MutExternalPointer[c_char]],
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Load An Extension.
 
         This routine loads an SQLite extension library from a file.
@@ -2466,6 +2552,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_load_extension`.
         """
         return self.lib.sqlite3_load_extension(
             db,
@@ -2476,7 +2565,9 @@ struct sqlite3(Movable):
 
     def enable_load_extension[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], onoff: Bool) -> SqliteResult:
+    ](
+        self, db: MutPointer[sqlite3_connection, conn_origin], onoff: Bool
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Enable Or Disable Extension Loading.
 
         This routine enables or disables the loading of SQLite extensions.
@@ -2487,6 +2578,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_enable_load_extension`.
         """
         return self.lib.sqlite3_enable_load_extension(db, c_int(1 if onoff else 0))
 
@@ -2578,7 +2672,9 @@ struct sqlite3(Movable):
 
     def txn_state[
         conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin], mut zSchema: String) -> TransactionState:
+    ](
+        self, db: ImmPointer[sqlite3_connection, conn_origin], mut zSchema: String
+    ) raises FunctionUnavailableError -> TransactionState:
         """Determine The Transaction State Of A Database.
 
         This routine returns the transaction state for a database connection.
@@ -2589,6 +2685,9 @@ struct sqlite3(Movable):
 
         Returns:
             Transaction state (SQLITE_TXN_NONE, SQLITE_TXN_READ, SQLITE_TXN_WRITE).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_txn_state`.
         """
         var state = self.lib.sqlite3_txn_state(db, zSchema.as_c_string_span().ptr())
         if state == SQLITE_TXN_NONE:
@@ -2599,7 +2698,6 @@ struct sqlite3(Movable):
             # TODO: Sqlite should only return 2 here, but I'm not going to handle the scenario where it doesn't
             # The chances that sqlite sends an invalid value is low.
             return TransactionState.write
-
 
     def next_stmt[
         conn_origin: ImmOrigin, //
@@ -2754,7 +2852,7 @@ struct sqlite3(Movable):
         iRow: Int64,
         flags: c_int,
         ppBlob: MutPointer[MutExternalPointer[sqlite3_blob], blob_origin],
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Open A BLOB For Incremental I/O.
 
         This routine opens a handle to the BLOB located in row iRow, column zColumn,
@@ -2775,6 +2873,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_open`.
         """
         return self.lib.sqlite3_blob_open(
             db,
@@ -2786,7 +2887,9 @@ struct sqlite3(Movable):
             ppBlob,
         )
 
-    def blob_reopen[origin: MutOrigin, //](self, pBlob: MutPointer[sqlite3_blob, origin], iRow: Int64) -> SqliteResult:
+    def blob_reopen[
+        origin: MutOrigin, //
+    ](self, pBlob: MutPointer[sqlite3_blob, origin], iRow: Int64) raises FunctionUnavailableError -> SqliteResult:
         """Move A BLOB Handle To A New Row.
 
         This routine moves an existing BLOB handle to point to a different row
@@ -2798,10 +2901,15 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_reopen`.
         """
         return self.lib.sqlite3_blob_reopen(pBlob, iRow)
 
-    def blob_close[origin: MutOrigin, //](self, pBlob: MutPointer[sqlite3_blob, origin]) -> SqliteResult:
+    def blob_close[
+        origin: MutOrigin, //
+    ](self, pBlob: MutPointer[sqlite3_blob, origin]) raises FunctionUnavailableError -> SqliteResult:
         """Close A BLOB Handle.
 
         This routine closes a BLOB handle that was previously opened.
@@ -2811,10 +2919,15 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_close`.
         """
         return self.lib.sqlite3_blob_close(pBlob)
 
-    def blob_bytes[origin: ImmOrigin, //](self, pBlob: ImmPointer[sqlite3_blob, origin]) -> c_int:
+    def blob_bytes[
+        origin: ImmOrigin, //
+    ](self, pBlob: ImmPointer[sqlite3_blob, origin]) raises FunctionUnavailableError -> c_int:
         """Return The Size Of An Open BLOB.
 
         This routine returns the size in bytes of the BLOB accessible via the
@@ -2825,6 +2938,9 @@ struct sqlite3(Movable):
 
         Returns:
             Size of the BLOB in bytes.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_bytes`.
         """
         return self.lib.sqlite3_blob_bytes(pBlob)
 
@@ -2832,7 +2948,7 @@ struct sqlite3(Movable):
         blob_origin: ImmOrigin, buffer_origin: MutOrigin, //
     ](
         self, pBlob: ImmPointer[sqlite3_blob, blob_origin], Z: MutOpaquePointer[buffer_origin], N: c_int, iOffset: c_int
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Read Data From A BLOB Incrementally.
 
         This routine reads N bytes of data from the BLOB into buffer Z, starting
@@ -2849,6 +2965,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_read`.
         """
         return self.lib.sqlite3_blob_read(pBlob, Z, N, iOffset)
 
@@ -2856,7 +2975,7 @@ struct sqlite3(Movable):
         blob_origin: MutOrigin, buffer_origin: ImmOrigin, //
     ](
         self, pBlob: MutPointer[sqlite3_blob, blob_origin], z: ImmOpaquePointer[buffer_origin], n: c_int, iOffset: c_int
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Write Data Into A BLOB Incrementally.
 
         This routine writes N bytes of data from buffer z into the BLOB, starting
@@ -2873,6 +2992,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_write`.
         """
         return self.lib.sqlite3_blob_write(pBlob, z, n, iOffset)
 
@@ -2993,7 +3115,7 @@ struct sqlite3(Movable):
         pBlocked: MutPointer[sqlite3_connection, conn_origin],
         xNotify: UnlockNotifyCallbackFn,
         pNotifyArg: MutOpaquePointer[arg_origin],
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Register An Unlock Notification Callback.
 
         This routine registers a callback that is invoked when a database connection
@@ -3009,6 +3131,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_unlock_notify`.
         """
         return self.lib.sqlite3_unlock_notify(pBlocked, xNotify, pNotifyArg)
 
@@ -3030,7 +3155,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         xCallback: WALHookCallbackFn,
         pArg: MutOpaquePointer[arg_origin],
-    ) -> Optional[MutExternalPointer[NoneType]]:
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Register A Write-Ahead Log Commit Hook.
 
         This routine registers a callback function to be invoked whenever data is
@@ -3046,12 +3171,15 @@ struct sqlite3(Movable):
 
         Returns:
             Pointer to the previous WAL hook data.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_hook`.
         """
         return self.lib.sqlite3_wal_hook(db, xCallback, pArg)
 
     def wal_autocheckpoint[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], N: c_int) -> SqliteResult:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], N: c_int) raises FunctionUnavailableError -> SqliteResult:
         """Configure WAL Auto-Checkpoint.
 
         This routine configures the database connection to automatically checkpoint
@@ -3063,12 +3191,17 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_autocheckpoint`.
         """
         return self.lib.sqlite3_wal_autocheckpoint(db, N)
 
     def wal_checkpoint[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], var zDb: Optional[String]) -> SqliteResult:
+    ](
+        self, db: MutPointer[sqlite3_connection, conn_origin], var zDb: Optional[String]
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Checkpoint A Database.
 
         This routine checkpoints database zDb attached to connection db.
@@ -3079,6 +3212,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_checkpoint`.
         """
         return self.lib.sqlite3_wal_checkpoint(db, _opt_ptr(zDb))
 
@@ -3091,7 +3227,7 @@ struct sqlite3(Movable):
         eMode: c_int,
         pnLog: MutPointer[c_int, log_origin],
         pnCkpt: MutPointer[c_int, checkpoint_origin],
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Checkpoint A Database (Version 2).
 
         This routine checkpoints database zDb with additional control over the
@@ -3110,6 +3246,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_checkpoint_v2`.
         """
         return self.lib.sqlite3_wal_checkpoint_v2(
             db,
@@ -3121,7 +3260,7 @@ struct sqlite3(Movable):
 
     def vtab_config[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) -> SqliteResult:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int) raises FunctionUnavailableError -> SqliteResult:
         """Configure Virtual Table Behavior.
 
         This routine configures various aspects of virtual table behavior.
@@ -3132,12 +3271,15 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_config`.
         """
         return self.lib.sqlite3_vtab_config(db, op)
 
     def vtab_on_conflict[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> SqliteResult:
         """Determine The ON CONFLICT Mode For A Virtual Table.
 
         This routine returns the ON CONFLICT mode for the virtual table update
@@ -3148,10 +3290,13 @@ struct sqlite3(Movable):
 
         Returns:
             ON CONFLICT mode.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_on_conflict`.
         """
         return self.lib.sqlite3_vtab_on_conflict(db)
 
-    def vtab_nochange(self, ctx: MutExternalPointer[sqlite3_context]) -> SqliteResult:
+    def vtab_nochange(self, ctx: MutExternalPointer[sqlite3_context]) raises FunctionUnavailableError -> SqliteResult:
         """Determine If A Column Is Unchanged In An UPDATE.
 
         This routine returns true if a column in a virtual table UPDATE operation
@@ -3162,12 +3307,15 @@ struct sqlite3(Movable):
 
         Returns:
             Non-zero if the column has not changed.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_nochange`.
         """
         return self.lib.sqlite3_vtab_nochange(ctx)
 
     def vtab_collation(
         self, pIdxInfo: MutExternalPointer[sqlite3_index_info], iCons: c_int
-    ) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    ) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Get The Collation For A Virtual Table Constraint.
 
         This routine returns the name of the collation sequence for a constraint
@@ -3179,10 +3327,15 @@ struct sqlite3(Movable):
 
         Returns:
             Collation name.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_collation`.
         """
         return self.lib.sqlite3_vtab_collation(pIdxInfo, iCons).map(_c_char_ptr_to_string_span)
 
-    def vtab_distinct(self, pIdxInfo: MutExternalPointer[sqlite3_index_info]) -> SqliteResult:
+    def vtab_distinct(
+        self, pIdxInfo: MutExternalPointer[sqlite3_index_info]
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Determine If A Virtual Table Query Is DISTINCT.
 
         This routine returns information about whether a query is DISTINCT.
@@ -3192,6 +3345,9 @@ struct sqlite3(Movable):
 
         Returns:
             DISTINCT mode indicator.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_distinct`.
         """
         return self.lib.sqlite3_vtab_distinct(pIdxInfo)
 
@@ -3202,7 +3358,7 @@ struct sqlite3(Movable):
         db: MutPointer[sqlite3_connection, conn_origin],
         module_name: StringSpan,
         module_ptr: MutPointer[sqlite3_module, origin],
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Register A Virtual Table Module.
 
         Registers a virtual table module with a database connection. The module
@@ -3221,6 +3377,9 @@ struct sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_module_v2`.
         """
         var name = String(module_name)
         return self.lib.sqlite3_create_module_v2(
@@ -3233,7 +3392,11 @@ struct sqlite3(Movable):
 
     def declare_vtab[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin], mut schema_sql: String,) -> SqliteResult:
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        mut schema_sql: String,
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Declare The Schema Of A Virtual Table.
 
         Must be called from within an xCreate or xConnect method to declare
@@ -3245,12 +3408,15 @@ struct sqlite3(Movable):
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_declare_vtab`.
         """
         return self.lib.sqlite3_declare_vtab(db, schema_sql.as_c_string_span().ptr())
 
     def db_cacheflush[
         conn_origin: MutOrigin, //
-    ](self, db: MutPointer[sqlite3_connection, conn_origin]) -> SqliteResult:
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> SqliteResult:
         """Flush Dirty Pages To Disk.
 
         This routine attempts to flush any dirty pages in the pager cache to disk.
@@ -3260,6 +3426,9 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_db_cacheflush`.
         """
         return self.lib.sqlite3_db_cacheflush(db)
 
@@ -3271,7 +3440,7 @@ struct sqlite3(Movable):
         mut zSchema: String,
         piSize: MutPointer[Int64, origin],
         mFlags: UInt32,
-    ) -> Optional[Span[Byte, MutUntrackedOrigin]]:
+    ) raises FunctionUnavailableError -> Optional[Span[Byte, MutUntrackedOrigin]]:
         """Serialize A Database.
 
         This routine serializes a database into a memory buffer that can be
@@ -3290,8 +3459,11 @@ struct sqlite3(Movable):
         Returns:
             The serialized database buffer, or None on error. The buffer
             remains mutable so the caller can free it after copying out of it.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_serialize`.
         """
-        guard case .Some(ptr) = self.lib.sqlite3_serialize(db, zSchema.as_c_string_span().ptr(), piSize, mFlags) else:
+        guard case .some(ptr) = self.lib.sqlite3_serialize(db, zSchema.as_c_string_span().ptr(), piSize, mFlags) else:
             return None
 
         return Span(unsafe_ptr=ptr, length=Int(piSize[]))
@@ -3306,7 +3478,7 @@ struct sqlite3(Movable):
         szDb: Int64,
         szBuf: Int64,
         mFlags: UInt32,
-    ) -> SqliteResult:
+    ) raises FunctionUnavailableError -> SqliteResult:
         """Deserialize A Database.
 
         This routine deserializes a database from a memory buffer, replacing the
@@ -3322,5 +3494,8 @@ struct sqlite3(Movable):
 
         Returns:
             Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_deserialize`.
         """
         return self.lib.sqlite3_deserialize(db, zSchema.as_c_string_span().ptr(), pData, szDb, szBuf, mFlags)

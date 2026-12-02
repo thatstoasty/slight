@@ -6,7 +6,7 @@ its payload instead, which is what makes it possible to bind a type whose SQL
 representation has to be *computed* — a date formatted as ISO text, a UUID, an
 enum rendered as a string — where there is no existing buffer to point at.
 
-See `slight.types.to_sql.ToSqlOutput`, which is the enum a `ToSQL`
+See `slight.types.to_sql.ToSQLOutput`, which is the enum a `ToSQL`
 implementation returns to choose between borrowing and owning.
 """
 
@@ -32,6 +32,13 @@ __union Value(Copyable, Defaultable, Writable):
     """An owned SQL TEXT value."""
     case blob(List[Byte])
     """An owned SQL BLOB value."""
+
+    def __init__(out self):
+        """Creates a SQL NULL value.
+
+        `Defaultable` can't be derived for a `__union`, so it is defined explicitly.
+        """
+        self = Self.null()
 
     def write_to(self, mut writer: Some[Writer]):
         """Write the string representation of the SQL value to the given writer.

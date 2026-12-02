@@ -2,7 +2,8 @@
 
 On macOS this loads the system `/usr/lib/libsqlite3.dylib`, which is built
 without `sqlite3_load_extension` and `sqlite3_unlock_notify`. Before optional
-symbols were resolved lazily, loading it aborted the whole process.
+symbols were resolved separately, loading it aborted the whole process; calling a
+missing one now raises `FunctionUnavailableError`.
 
 The library is chosen once per process, so this file sets `SQLITE_LIB_PATH`
 in `main` before anything touches SQLite, and must stay a separate test file.
@@ -21,10 +22,11 @@ def test_has_function() raises:
     assert_false(sqlite_ffi()[].has_function("sqlite3_this_function_does_not_exist"))
 
 
-def test_require_function_raises_for_missing() raises:
-    sqlite_ffi()[].require_function("sqlite3_step")
-    with assert_raises(contains="sqlite3_this_function_does_not_exist is not available"):
-        sqlite_ffi()[].require_function("sqlite3_this_function_does_not_exist")
+def test_has_function_for_optional_symbols() raises:
+    # Optional functions answer from the lookup done at load. These exist in every SQLite
+    # release slight supports, including the macOS system library.
+    assert_true(sqlite_ffi()[].has_function("sqlite3_serialize"))
+    assert_true(sqlite_ffi()[].has_function("sqlite3_blob_open"))
 
 
 def test_library_without_optional_functions_is_usable() raises:
@@ -43,8 +45,8 @@ def test_missing_function_raises_instead_of_aborting() raises:
 
     var db = Connection.open_in_memory()
     with assert_raises(contains="sqlite3_enable_load_extension is not available"):
-        var guard = db.enable_extension_loading()
-        guard^.disable_extension_loading()
+        var load_guard = db.enable_extension_loading()
+        load_guard^.disable_extension_loading()
     with assert_raises(contains="sqlite3_load_extension is not available"):
         db.load_extension("does_not_matter")
 

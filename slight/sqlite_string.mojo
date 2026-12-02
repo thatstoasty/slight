@@ -5,7 +5,7 @@ from std.ffi import c_char, CStringSpan
 
 
 @fieldwise_init
-struct SqliteMallocString(Movable):
+struct SqliteMallocString(Writable):
     """A string we are in charge of freeing that's allocated on the SQLite heap.
 
     Automatically calls `sqlite3_free` when deleted."""
@@ -35,10 +35,33 @@ struct SqliteMallocString(Movable):
             .unsafe_address_space_cast[address_space]()
         )
 
-    def as_string_slice(self) -> CStringSpan[origin_of(self)]:
+    def as_string_span(self) -> CStringSpan[origin_of(self)]:
         """Returns the C string to a `CStringSpan`.
 
         Returns:
             A `CStringSpan` representing the C string.
         """
         return CStringSpan(unsafe_from_ptr=self.unsafe_ptr())
+
+    def write_to[W: Writer, //](self, mut writer: W):
+        """Writes the string's contents to `writer`.
+
+        Parameters:
+            W: The type of the writer.
+
+        Args:
+            writer: The writer to write to.
+        """
+        writer.write(self.as_string_span())
+
+
+def _sqlite_str_to_string(s: SqliteMallocString) -> String:
+    """Convert a SqliteMallocString to a String.
+
+    Args:
+        s: The String to convert.
+
+    Returns:
+        A newly allocated String copy of the SqliteMallocString.
+    """
+    return String(s)

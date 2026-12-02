@@ -1,4 +1,5 @@
 """Raw SQLite statment wrapper."""
+from slight.c.raw_bindings import FunctionUnavailableError
 from std.ffi import c_int, c_char, CStringSpan
 from std.os import abort
 from slight.c.types import ImmExternalPointer, MutExternalPointer, ResultDestructorFn, sqlite3_stmt
@@ -10,8 +11,7 @@ from slight.trace import StatementStatus
 
 
 struct RawStatement(
-    not Deinitable else "RawStatement must be explicitly destroyed. Use self.finalize() to destroy.",
-    Movable
+    not Deinitable else "RawStatement must be explicitly destroyed. Use self.finalize() to destroy.", Movable
 ):
     """A raw SQL statement wrapper around a pointer to a `sqlite3_stmt`."""
 
@@ -66,7 +66,7 @@ struct RawStatement(
         """
         return sqlite_ffi()[].column_double(self.unsafe_ptr(), Int32(idx))
 
-    def unsafe_column_text(self, idx: UInt) raises -> StringSpan[origin_of(self)]:
+    def unsafe_column_text(self, idx: UInt) raises -> CStringSpan[origin_of(self)]:
         """Returns the value of the specified column as a borrowed text string.
 
         **Unsafe: the returned span borrows memory owned by SQLite.** SQLite
@@ -90,13 +90,11 @@ struct RawStatement(
         Raises:
             Error: If the column contains NULL data.
         """
-        var text = sqlite_ffi()[].column_text(self.unsafe_ptr(), Int32(idx))
-        if not text:
+        guard case .some(text) = sqlite_ffi()[].column_text(self.unsafe_ptr(), Int32(idx)) else:
+            # TODO: Switch to Slight specific error.
             raise Error("Unexpected SQLITE_TEXT column type with NULL data.")
 
-        return StringSpan(
-            unsafe_from_utf8=CStringSpan(unsafe_from_ptr=text.take().ptr().unsafe_origin_cast[origin_of(self)]())
-        )
+        return CStringSpan(unsafe_from_ptr=text.ptr().unsafe_origin_cast[origin_of(self)]())
 
     def unsafe_column_blob(self, idx: UInt) raises -> Span[Byte, origin_of(self)]:
         """Returns the value of the specified column as borrowed binary data.
@@ -114,8 +112,7 @@ struct RawStatement(
         Raises:
             Error: If the column contains NULL data or has negative length.
         """
-        var ptr = sqlite_ffi()[].column_blob(self.unsafe_ptr(), Int32(idx))
-        if not ptr:
+        guard case .some(ptr) = sqlite_ffi()[].column_blob(self.unsafe_ptr(), Int32(idx)) else:
             # SQLite returns a NULL pointer for a zero-length BLOB. Anything else (a NULL column, or
             # an out-of-memory error while converting) is reported as an error.
             if (
@@ -123,17 +120,17 @@ struct RawStatement(
                 and sqlite_ffi()[].column_bytes(self.unsafe_ptr(), Int32(idx)) == 0
             ):
                 return Span[Byte, origin_of(self)]()
+            # TODO: Switch to Slight specific error.
             raise Error("unexpected SQLITE_BLOB column type with NULL data")
 
         var length = sqlite_ffi()[].column_bytes(self.unsafe_ptr(), Int32(idx))
         if length < 0:
+            # TODO: Switch to Slight specific error.
             raise Error("unexpected SQLITE_BLOB column type with negative length: ", length)
 
         # Widest bound we can express: the statement. The real bound is "until
         # the next step/reset/finalize or type conversion on this column".
-        return Span(
-            unsafe_ptr=ptr.value().unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](), length=Int(length)
-        )
+        return Span(unsafe_ptr=ptr.unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](), length=Int(length))
 
     def column_type(self, idx: UInt) -> Int32:
         """Returns the data type of the specified column.
@@ -272,21 +269,16 @@ struct RawStatement(
         """
         # We don't really know the origin of this string, it's a pointer returned by SQLite.
         # But it should be valid as long as the statement is valid, so we use the same origin as the statement.
-        guard case .Some(sql) = sqlite_ffi()[].sql(self.unsafe_ptr()) else:
+        guard case .some(sql) = sqlite_ffi()[].sql(self.unsafe_ptr()) else:
             return None
-        return StringSpan(
-            unsafe_from_utf8=CStringSpan(unsafe_from_ptr=sql.ptr().unsafe_origin_cast[origin_of(self)]())
-        )
+        return StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=sql.ptr().unsafe_origin_cast[origin_of(self)]()))
 
-    def expanded_sql(self) raises -> Optional[SqliteMallocString]:
+    def expanded_sql(self) -> Optional[SqliteMallocString]:
         """Returns the SQL text of the prepared statement with bound parameters expanded.
 
         Returns:
-            The SQL statement with parameter values substituted, or None if
-            the statement has already been finalized.
-
-        Raises:
-            Error: If the expanded SQL string cannot be allocated due to an OOM error.
+            The SQL statement with parameter values substituted, or None if SQLite could not
+            allocate it or it would exceed `SQLITE_LIMIT_LENGTH`.
         """
         # We don't really know the origin of this string, it's a pointer returned by SQLite.
         # But it should be valid as long as the statement is valid, so we use the same origin as the statement.
@@ -346,18 +338,21 @@ struct RawStatement(
             return None
 
         # Null ptr indicates an OOM, which we treat as None here.
-        guard case .Some(ptr) = sqlite_ffi()[].column_name(self.unsafe_ptr(), i) else:
+        guard case .some(ptr) = sqlite_ffi()[].column_name(self.unsafe_ptr(), i) else:
             return None
 
         return ptr
 
-    def is_explain(self) -> StatementIsExplain:
+    def is_explain(self) raises FunctionUnavailableError -> StatementIsExplain:
         """Returns whether the prepared statement is an EXPLAIN statement.
 
         Returns:
             * StatementIsExplain.other if it is an ordinary statement or a NULL pointer.
             * StatementIsExplain.explain if the prepared statement is an EXPLAIN statement.
             * StatementIsExplain.explain_query_plan if the statement is an EXPLAIN QUERY PLAN.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         return sqlite_ffi()[].stmt_isexplain(self.unsafe_ptr())
 

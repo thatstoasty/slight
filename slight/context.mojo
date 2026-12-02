@@ -1,11 +1,12 @@
 """SQLite Function Evaluation Context."""
+from slight.c.raw_bindings import FunctionUnavailableError
 from std.ffi import c_int, c_char, CStringSpan
 from slight.c.types import MutExternalPointer, sqlite3_connection, sqlite3_context, sqlite3_value, ResultDestructorFn
 from slight.api import sqlite_ffi
 from slight.types import value_ref, value
 from slight.types.value_ref import ValueRef
 from slight.enums import DataType, DestructorHint, TextEncoding
-from slight.types.to_sql import ToSqlOutput
+from slight.types.to_sql import ToSQLOutput
 
 
 @fieldwise_init
@@ -172,14 +173,13 @@ struct Context(Boolable, Movable, Sized):
             The argument value as a CStringSpan.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
-        var text = sqlite_ffi()[].value_text(self._args[idx])
-        if not text:
+        guard case .some(text) = sqlite_ffi()[].value_text(self._args[idx]) else:
             return None
 
         # We're laundering the origin here. It should be safe because the value should
         # live as long as the context is alive. That conveys more information than using an external origin.
         return CStringSpan(
-            unsafe_from_ptr=text.value().unsafe_ptr().unsafe_bitcast[c_char]().unsafe_origin_cast[origin_of(self)](),
+            unsafe_from_ptr=text.ptr().unsafe_bitcast[c_char]().unsafe_origin_cast[origin_of(self)](),
         )
 
     def get_blob(self, idx: Int) -> Optional[Span[Byte, origin_of(self)]]:
@@ -196,18 +196,17 @@ struct Context(Boolable, Movable, Sized):
             The argument value as a span of bytes.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
-        var blob = sqlite_ffi()[].value_blob(self._args[idx])
-        if not blob:
+        guard case .some(blob) = sqlite_ffi()[].value_blob(self._args[idx]) else:
             return None
 
         # We're laundering the origin here. It should be safe because the value should
         # live as long as the context is alive. That conveys more information than using an external origin.
         return Span(
-            unsafe_ptr=blob.value().unsafe_ptr().unsafe_origin_cast[origin_of(self)](),
-            length=len(blob.value()),
+            unsafe_ptr=blob.unsafe_ptr().unsafe_origin_cast[origin_of(self)](),
+            length=len(blob),
         )
 
-    def get_subtype(self, idx: Int) -> UInt32:
+    def get_subtype(self, idx: Int) raises FunctionUnavailableError -> UInt32:
         """Returns the subtype of the `idx`th argument.
 
         Args:
@@ -215,6 +214,9 @@ struct Context(Boolable, Movable, Sized):
 
         Returns:
             The subtype value.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
         return sqlite_ffi()[].value_subtype(self._args[idx])
@@ -293,7 +295,7 @@ struct Context(Boolable, Movable, Sized):
             msg: The error message string.
         """
         var msg_copy = String(msg)
-        sqlite_ffi()[].result_error(self.unsafe_ptr(), msg_copy, c_int(-1))
+        sqlite_ffi()[].result_error(self.unsafe_ptr(), msg_copy, -1)
 
     def result_error_code(mut self, code: Int32):
         """Set the result of the function to an error code.
@@ -327,11 +329,14 @@ struct Context(Boolable, Movable, Sized):
         """
         sqlite_ffi()[].result_zeroblob(self.unsafe_ptr(), n)
 
-    def result_subtype(mut self, subtype: UInt32):
+    def result_subtype(mut self, subtype: UInt32) raises FunctionUnavailableError:
         """Set the subtype of the function result.
 
         Args:
             subtype: The subtype value.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         sqlite_ffi()[].result_subtype(self.unsafe_ptr(), subtype)
 
@@ -345,7 +350,7 @@ struct Context(Boolable, Movable, Sized):
             result: The ValueRef containing the value to set as the function result.
         """
         match result:
-            case .null:
+            case .null():
                 self.result_null()
             case .integer(value):
                 self.result_int64(value)
@@ -359,8 +364,8 @@ struct Context(Boolable, Movable, Sized):
                 else:
                     self.result_blob(value)
 
-    def set_result_output[origin: ImmOrigin, //](mut self, output: ToSqlOutput[origin]):
-        """Set the function result from a `ToSqlOutput`.
+    def set_result_output[origin: ImmOrigin, //](mut self, output: ToSQLOutput[origin]):
+        """Set the function result from a `ToSQLOutput`.
 
         Handles both arms: a borrowed `ValueRef` is forwarded to `set_result`,
         while an owned `Value` has its payload read directly. Every
@@ -368,11 +373,11 @@ struct Context(Boolable, Movable, Sized):
         be released as soon as this returns.
 
         Args:
-            output: The `ToSqlOutput` produced by a `ToSQL` conversion.
+            output: The `ToSQLOutput` produced by a `ToSQL` conversion.
         """
         if output.isa[value.Value]():
             match output[value.Value]:
-                case .null:
+                case .null():
                     self.result_null()
                 case .integer(value):
                     self.result_int64(value)

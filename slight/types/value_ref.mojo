@@ -6,7 +6,7 @@ SQLite-owned value without copying it.
 from slight.c.types import sqlite3_value, MutExternalPointer
 from slight.api import sqlite_ffi
 from slight.enums import DataType
-from slight.types.from_sql import FromSQLError
+from slight.types.from_sql import FromSQLError, InvalidTypeError
 
 
 __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
@@ -44,12 +44,14 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .float:
                 self = Self.real(sqlite_ffi()[].value_double(value))
             case .text:
-                guard case .Some(text) = sqlite_ffi()[].value_text(value) else:
+                guard case .some(text) = sqlite_ffi()[].value_text(value) else:
                     self = Self.null()
                     return
-                self = ValueRef[ImmUntrackedOrigin].text(StringSpan(unsafe_from_utf8=text)).unsafe_origin_cast[Self.stmt]()
+                self = (
+                    ValueRef[ImmUntrackedOrigin].text(StringSpan(unsafe_from_utf8=text)).unsafe_origin_cast[Self.stmt]()
+                )
             case .blob:
-                guard case .Some(blob) = sqlite_ffi()[].value_blob(value) else:
+                guard case .some(blob) = sqlite_ffi()[].value_blob(value) else:
                     self = Self.null()
                     return
                 self = ValueRef[ImmUntrackedOrigin].blob(blob).unsafe_origin_cast[Self.stmt]()
@@ -78,8 +80,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
                 return ValueRef[target].text(
                     StringSpan(
                         unsafe_from_utf8=Span(
-                            unsafe_ptr=value.unsafe_ptr().unsafe_origin_cast[target](),
-                            length=value.byte_length()
+                            unsafe_ptr=value.unsafe_ptr().unsafe_origin_cast[target](), length=value.byte_length()
                         )
                     )
                 )
@@ -88,23 +89,31 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
                     Span(unsafe_ptr=value.unsafe_ptr().unsafe_origin_cast[target](), length=len(value))
                 )
 
+    def data_type(self) -> DataType:
+        """Returns the SQLite storage class of this value.
+
+        Returns:
+            The value's `DataType`.
+        """
+        match self:
+            case .null():
+                return DataType.null
+            case .integer(_):
+                return DataType.integer
+            case .real(_):
+                return DataType.float
+            case .text(_):
+                return DataType.text
+            case .blob(_):
+                return DataType.blob
+
     def type_name(self) -> StaticString:
         """Returns the SQLite storage class of this value.
 
         Returns:
             One of `NULL`, `INTEGER`, `REAL`, `TEXT` or `BLOB`.
         """
-        match self:
-            case .null():
-                return "NULL"
-            case .integer(_):
-                return "INTEGER"
-            case .real(_):
-                return "REAL"
-            case .text(_):
-                return "TEXT"
-            case .blob(_):
-                return "BLOB"
+        return self.data_type().name()
 
     def write_to(self, mut writer: Some[Writer]):
         """Write the string representation of the SQL value to the given writer.
@@ -128,7 +137,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
                 # TODO: Improve blob representation
                 writer.write("BLOB(", len(value), " bytes)")
 
-    def unsafe_as_string_slice(self) raises FromSQLError -> StringSpan[Self.stmt]:
+    def unsafe_as_string_span(self) raises FromSQLError -> StringSpan[Self.stmt]:
         """Convert the SQL value to a borrowed string slice.
 
         **Unsafe: the returned span borrows memory owned by SQLite.** It is
@@ -149,13 +158,13 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .text(value):
                 return value
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "TEXT"))
 
-    def unsafe_as_string_slice_or_null(self) raises FromSQLError -> Optional[StringSpan[Self.stmt]]:
+    def unsafe_as_string_span_or_null(self) raises FromSQLError -> Optional[StringSpan[Self.stmt]]:
         """Convert the SQL value to a borrowed string slice, or None if NULL.
 
         **Unsafe: the returned span borrows memory owned by SQLite.** See
-        `unsafe_as_string_slice` for the full invalidation rules — the same
+        `unsafe_as_string_span` for the full invalidation rules — the same
         ones apply here.
 
         Returns:
@@ -170,7 +179,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .null():
                 return None
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "TEXT or NULL"))
 
     def as_int64(self) raises FromSQLError -> Int64:
         """Convert the SQL value to its Int64 representation.
@@ -188,7 +197,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .integer(value):
                 return value
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "INTEGER"))
 
     def as_int64_or_null(self) raises FromSQLError -> Optional[Int64]:
         """Convert the SQL value to its Int64 representation.
@@ -208,7 +217,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .null():
                 return None
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "INTEGER or NULL"))
 
     def as_float64(self) raises FromSQLError -> Float64:
         """Convert the SQL value to its Float64 representation.
@@ -229,7 +238,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .integer(value):
                 return Float64(value)
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "REAL or INTEGER"))
 
     def as_float64_or_null(self) raises FromSQLError -> Optional[Float64]:
         """Convert the SQL value to its Float64 representation.
@@ -250,7 +259,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .null():
                 return None
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "REAL, INTEGER or NULL"))
 
     def unsafe_as_blob(self) raises FromSQLError -> Span[Byte, Self.stmt]:
         """Convert the SQL value to its BLOB representation.
@@ -274,7 +283,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .blob(value):
                 return value
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "BLOB"))
 
     def unsafe_as_blob_or_null(self) raises FromSQLError -> Optional[Span[Byte, Self.stmt]]:
         """Convert the SQL value to its BLOB representation.
@@ -300,7 +309,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .null():
                 return None
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "BLOB or NULL"))
 
     def unsafe_as_bytes(self) raises FromSQLError -> Span[Byte, Self.stmt]:
         """Convert the SQL value to a byte representation.
@@ -325,7 +334,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .text(value):
                 return value.as_bytes()
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "BLOB or TEXT"))
 
     def unsafe_as_bytes_or_null(self) raises FromSQLError -> Optional[Span[Byte, Self.stmt]]:
         """Convert the SQL value to a byte representation.
@@ -352,4 +361,4 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
             case .null():
                 return None
             case _:
-                raise FromSQLError.invalid_type()
+                raise FromSQLError.invalid_type(InvalidTypeError(self.data_type(), "BLOB, TEXT, or NULL"))

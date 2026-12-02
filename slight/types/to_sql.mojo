@@ -6,12 +6,19 @@ into SQLite-compatible values for binding to prepared statements.
 from slight.types import value
 from slight.types.value_ref import ValueRef
 from slight.types.value import Value
-from slight.error import ToSQLConversionError
 from std.utils.variant import Variant
 from std.sys import size_of
 
 
-struct ToSqlOutput[origin: ImmOrigin](Movable):
+@fieldwise_init
+struct ToSQLError(Copyable, Writable):
+    """Error available for the implementors of the [`ToSql`](crate::types::ToSql) trait."""
+
+    var error: Error
+    """The underlying error explaining why the value could not be converted."""
+
+
+struct ToSQLOutput[origin: ImmOrigin](Movable):
     """What a `ToSQL` implementation returns: either a borrow or an owned value.
 
     Return a `ValueRef` when the SQL representation already exists in memory —
@@ -82,7 +89,7 @@ trait ToSQL(Movable):
 
     # TODO: How can I enforce an immutable origin here? If I don't use ref, then
     # it complains that self might be a register_passable type.
-    def to_sql(ref self) raises ToSQLConversionError -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) raises ToSQLError -> ToSQLOutput[origin_of(self)]:
         """Convert this value into something bindable to SQL.
 
         Return a `ValueRef` when the SQL representation already exists in
@@ -90,17 +97,17 @@ trait ToSQL(Movable):
         buffer to borrow from.
 
         Returns:
-            A `ToSqlOutput` containing the SQLite-compatible value.
+            A `ToSQLOutput` containing the SQLite-compatible value.
 
         Raises:
-            ToSQLConversionError: If the value cannot be converted to a SQLite-compatible value.
+            ToSQLError: If the value cannot be converted to a SQLite-compatible value.
         """
         ...
 
 
 # TODO: Probably need to handle the interior origin of the Optional correctly here.
 __extension Optional(ToSQL):
-    def to_sql(ref self) raises ToSQLConversionError -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) raises ToSQLError -> ToSQLOutput[origin_of(self)]:
         """Convert an Optional value to a SQL parameter, handling None as NULL.
 
         Returns:
@@ -126,7 +133,7 @@ __extension Optional(ToSQL):
 
 
 __extension Bool(ToSQL):
-    def to_sql(ref self) -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
         """Convert a Bool to a SQL parameter (as INTEGER 0 or 1).
 
         Returns:
@@ -135,40 +142,60 @@ __extension Bool(ToSQL):
         return ValueRef[origin_of(self)].integer(Int64(self))
 
 
+# TODO: Once where clauses supported on extension, use where to assert SIMD is scalar for conformance
 __extension SIMD(ToSQL):
-    def to_sql(ref self) raises ToSQLConversionError -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) raises ToSQLError -> ToSQLOutput[origin_of(self)]:
         """Convert a SIMD scalar to a SQL parameter.
+
+        Floating point dtypes, including `bfloat16` and the 8-bit formats, are widened
+        losslessly to `Float64` and bound as REAL. `float4_e2m1fn`, `float6_e2m3fn`,
+        `float6_e3m2fn` and `float8_e3m4` are rejected at compile time because Mojo
+        can't convert them to `Float64` on CPU yet. Note that SQLite stores a NaN
+        REAL as NULL. Integral dtypes and `bool` are bound as INTEGER, which SQLite
+        stores as a signed 64-bit value.
 
         Returns:
             A ValueRef containing the SQLite-compatible value.
+
+        Raises:
+            ToSQLError: If an integer wider than 64 bits, or an unsigned
+                64-bit integer, does not fit in an Int64.
         """
         comptime assert Self.length == 1, "Only SIMD vectors of size 1 can be converted to SQL parameters"
-        comptime if Self.dtype in (DType.float16, DType.float32, DType.float64):
-            return ValueRef[origin_of(self)].real(Float64(self._refine[self.dtype, 1]()))
-        elif Self.dtype in (
-            DType.int,
-            DType.int8,
-            DType.int16,
-            DType.int32,
-            DType.int64,
-            DType.uint,
-            DType.uint8,
-            DType.uint16,
-            DType.uint32,
-            DType.uint64,
-        ):
-            var v = self._refine[self.dtype, 1]()
-            # SQLite integers are signed 64-bit: an unsigned value above Int64.MAX would wrap negative.
-            comptime if Self.dtype.is_unsigned() and size_of[Self]() >= size_of[Int64]():
-                if v > Scalar[Self.dtype](Int64.MAX):
-                    raise Error(t"IntegralValueOutOfRange: {v} does not fit in a SQLite INTEGER (Int64)")
-            return ValueRef[origin_of(self)].integer(Int64(v))
-        else:
-            raise Error("InvalidColumnType: Unsupported SIMD dtype for size 1")
+
+        var v = self._refine[self.dtype, 1]()
+        comptime match Self.dtype:
+            case .float16 | .bfloat16 | .float32 | .float64 | .float8_e4m3fn | .float8_e4m3fnuz | .float8_e5m2 | .float8_e5m2fnuz | .float8_e8m0fnu:
+                return ValueRef[origin_of(self)].real(Float64(v))
+            case .float4_e2m1fn | .float6_e2m3fn | .float6_e3m2fn | .float8_e3m4:
+                # The compiler can't lower these to f64 (or f32) on CPU yet: "conversion from 'f8e3m4' to 'f64' is
+                # not implemented". Fail here with a clear message instead of an LLVM lowering error.
+                comptime assert False, String(
+                    "SIMD dtype ",
+                    Self.dtype,
+                    " can't be converted to SQL: Mojo can't convert it to Float64 on CPU yet.",
+                )
+            case .bool | .int8 | .int16 | .int32 | .int64 | .int | .uint8 | .uint16 | .uint32:
+                return ValueRef[origin_of(self)].integer(Int64(v))
+            case .uint | .uint64 | .uint128 | .uint256:
+                # `uint` is 64-bit on 64-bit targets. A value above Int64.max would wrap negative.
+                comptime if size_of[Self]() >= size_of[Int64]():
+                    if v > Scalar[Self.dtype](Int64.max):
+                        raise ToSQLError(
+                            Error(t"IntegralValueOutOfRange: {v} does not fit in a SQLite INTEGER (Int64)")
+                        )
+                return ValueRef[origin_of(self)].integer(Int64(v))
+            case .int128 | .int256:
+                # `Int64(v)` would silently truncate values outside the Int64 range.
+                if v > Scalar[Self.dtype](Int64.max) or v < Scalar[Self.dtype](Int64.min):
+                    raise ToSQLError(Error(t"IntegralValueOutOfRange: {v} does not fit in a SQLite INTEGER (Int64)"))
+                return ValueRef[origin_of(self)].integer(Int64(v))
+            case _:
+                comptime assert False, String("Unsupported SIMD dtype for ToSQL: ", Self.dtype)
 
 
 __extension String(ToSQL):
-    def to_sql(ref self) -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
         """Convert a String to a SQL parameter.
 
         Returns:
@@ -178,7 +205,7 @@ __extension String(ToSQL):
 
 
 __extension NoneType(ToSQL):
-    def to_sql(ref self) -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
         """Convert None to a SQL NULL parameter.
 
         Returns:
@@ -188,7 +215,7 @@ __extension NoneType(ToSQL):
 
 
 __extension List(ToSQL):
-    def to_sql(ref self) -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
         """Convert Bytes to a SQL Blob parameter.
 
         Returns:
@@ -201,7 +228,7 @@ __extension List(ToSQL):
 
 
 __extension Span(ToSQL):
-    def to_sql(ref self) -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
         """Convert Bytes to a SQL Blob parameter.
 
         Returns:

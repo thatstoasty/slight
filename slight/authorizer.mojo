@@ -110,7 +110,7 @@ def _to_string_span(ptr: Optional[ImmExternalPointer[c_char]]) -> Optional[ImmEx
     Returns:
         `None` if `ptr` is NULL, otherwise the decoded `StringSpan`.
     """
-    guard case .Some(p) = ptr else:
+    guard case .some(p) = ptr else:
         return None
     return StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=p))
 

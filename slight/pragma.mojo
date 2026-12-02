@@ -7,6 +7,22 @@ as well as helper methods for common pragma operations.
 from slight.c.types import SQLITE_MISUSE
 from slight.types.to_sql import ToSQL
 from slight.types import value, value_ref
+from slight.error import SlightError
+
+
+@fieldwise_init
+struct InvalidPragmaKeywordError(Copyable, Writable):
+    """Error when a pragma name is not a valid SQL identifier."""
+
+    var keyword: String
+    """The rejected pragma name."""
+
+
+@fieldwise_init
+struct InvalidPragmaValueError(Copyable, Writable):
+    """Error when a pragma value is not a type a pragma can take (INTEGER, REAL or TEXT)."""
+
+    pass
 
 
 struct Sql(Movable, Writable):
@@ -31,7 +47,7 @@ struct Sql(Movable, Writable):
         """
         writer.write(self.buf)
 
-    def as_string_slice(self) -> StringSpan[origin_of(self.buf)]:
+    def as_string_span(self) -> StringSpan[origin_of(self.buf)]:
         """Get the current SQL statement as a string slice.
 
         Returns:
@@ -39,7 +55,7 @@ struct Sql(Movable, Writable):
         """
         return StringSpan(self.buf)
 
-    def push_pragma(mut self, pragma: StringSpan, schema: Optional[String] = None) raises:
+    def push_pragma(mut self, pragma: StringSpan, schema: Optional[String] = None) raises InvalidPragmaKeywordError:
         """Push a PRAGMA statement prefix to the buffer.
 
         Args:
@@ -47,7 +63,7 @@ struct Sql(Movable, Writable):
             schema: Optional schema name (e.g., "main", "temp").
 
         Raises:
-            Error: If the pragma name is invalid.
+            InvalidPragmaKeywordError: If the pragma name is invalid.
         """
         self.push_keyword("PRAGMA")
         self.push_space()
@@ -57,19 +73,19 @@ struct Sql(Movable, Writable):
 
         self.push_keyword(pragma)
 
-    def push_keyword(mut self, keyword: StringSpan) raises:
+    def push_keyword(mut self, keyword: StringSpan) raises InvalidPragmaKeywordError:
         """Push a SQL keyword to the buffer.
 
         Args:
             keyword: The keyword to push (must be a valid identifier).
 
         Raises:
-            Error: If the keyword is empty or not a valid identifier.
+            InvalidKeywordError: If the keyword is empty or not a valid identifier.
         """
         if keyword.byte_length() > 0 and is_identifier(keyword):
             self.buf.write_string(keyword)
         else:
-            raise Error(SQLITE_MISUSE, 'Invalid keyword "' + keyword + '"')
+            raise InvalidPragmaKeywordError(String(keyword))
 
     def push_schema(mut self, schema: StringSpan):
         """Push a schema name to the buffer, escaping if necessary.
@@ -90,7 +106,7 @@ struct Sql(Movable, Writable):
         else:
             self.wrap_and_escape(s, '"')
 
-    def push_value[T: AnyType, //](mut self, val: T) raises:
+    def push_value[T: AnyType, //](mut self, val: T) raises SlightError:
         """Push a parameter value to the buffer.
 
         Parameters:
@@ -100,11 +116,12 @@ struct Sql(Movable, Writable):
             val: The parameter value to push.
 
         Raises:
-            Error: If the value type is unsupported.
+            ToSQLError: If the Mojo value cannot be converted to a sqlite value.
+            InvalidPragmaValueError: If the value type is unsupported.
         """
-        comptime assert conforms_to(T, ToSQL), String(
-            t"`value` must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(
+            T, ToSQL
+        ), t"`value` must conform to `ToSQL` trait. {reflect[T].name()} does not conform to `ToSQL`."
         var output = val.to_sql()
 
         comptime value_origin = origin_of(val)
@@ -117,7 +134,7 @@ struct Sql(Movable, Writable):
                 case .text(value):
                     self.push_string_literal(value)
                 case _:
-                    raise Error(SQLITE_MISUSE, " Unsupported parameter type for pragma value")
+                    raise InvalidPragmaValueError()
             return
 
         match output[value_ref.ValueRef[value_origin]]:
@@ -128,7 +145,7 @@ struct Sql(Movable, Writable):
             case .text(value):
                 self.push_string_literal(value)
             case _:
-                raise Error(SQLITE_MISUSE, " Unsupported parameter type for pragma value")
+                raise InvalidPragmaValueError()
 
     def push_string_literal(mut self, s: StringSpan):
         """Push a string literal to the buffer, properly escaped.
@@ -202,75 +219,40 @@ def is_identifier(s: StringSpan) -> Bool:
     if s.byte_length() == 0:
         return False
 
-    var i = 0
-    for ch in s.codepoint_slices():
-        if i == 0:
-            if not is_identifier_start(ch):
+    var first = True
+    for c in s.codepoints():
+        if first:
+            if not is_identifier_start(c):
                 return False
-        else:
-            if not is_identifier_continue(ch):
-                return False
-        i += 1
+            first = False
+        elif not is_identifier_continue(c):
+            return False
     return True
 
 
-def is_identifier_start(c: StringSpan) -> Bool:
+def is_identifier_start(c: Codepoint) -> Bool:
     """Check if a character can start an identifier.
 
+    ASCII letters, underscore, and any non-ASCII character can start an identifier.
+
     Args:
-        c: The character to check (as a single-character string).
+        c: The character to check.
 
     Returns:
         True if the character can start an identifier.
     """
-    if c.byte_length() != 1:
-        return False
-
-    var byte = ord(c)
-    # ASCII uppercase (A-Z)
-    if 65 <= byte <= 90:
-        return True
-    # Underscore
-    if byte == 95:
-        return True
-    # ASCII lowercase (a-z)
-    if 97 <= byte <= 122:
-        return True
-    # Non-ASCII (> 127)
-    if byte > 127:
-        return True
-    return False
+    return c.is_ascii_upper() or c.is_ascii_lower() or c == Codepoint("_") or c.to_u32() > 0x7F
 
 
-def is_identifier_continue(c: StringSpan) -> Bool:
+def is_identifier_continue(c: Codepoint) -> Bool:
     """Check if a character can continue an identifier.
 
+    Anything that can start an identifier, plus ASCII digits and `$`.
+
     Args:
-        c: The character to check (as a single-character string).
+        c: The character to check.
 
     Returns:
         True if the character can continue an identifier.
     """
-    if c.byte_length() != 1:
-        return False
-
-    var byte = ord(c)
-    # Dollar sign
-    if byte == 36:
-        return True
-    # ASCII digits (0-9)
-    if 48 <= byte <= 57:
-        return True
-    # ASCII uppercase (A-Z)
-    if 65 <= byte <= 90:
-        return True
-    # Underscore
-    if byte == 95:
-        return True
-    # ASCII lowercase (a-z)
-    if 97 <= byte <= 122:
-        return True
-    # Non-ASCII (> 127)
-    if byte > 127:
-        return True
-    return False
+    return is_identifier_start(c) or c.is_ascii_digit() or c == Codepoint("$")

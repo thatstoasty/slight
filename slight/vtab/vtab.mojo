@@ -706,7 +706,7 @@ def make_read_only_module[
     Returns:
         A heap-allocated `Allocation[sqlite3_module]`.
     """
-    var module = alloc(Layout[sqlite3_module](count=1))
+    var module = alloc(Layout[sqlite3_module](length=1))
     module.unsafe_ptr().unsafe_write(
         sqlite3_module(
             iVersion=c_int(3),

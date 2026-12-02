@@ -80,7 +80,7 @@ def test_statement_status_values() raises:
 # Since Mojo doesn't support closures/captured state, we use a print-based
 # callback and verify the plumbing doesn't crash.
 # ===----------------------------------------------------------------------=== #
-def _trace_stmt_callback(event: TraceEvent)Type:
+def _trace_stmt_callback(event: TraceEvent) -> NoneType:
     """Callback that validates STMT events have non-empty SQL."""
     if event.is_stmt():
         var sql = event.sql()
@@ -124,7 +124,7 @@ def test_trace_v2_stmt() raises:
 #
 # Verifies trace_v2 with all event types enabled, including ROW and CLOSE.
 # ===----------------------------------------------------------------------=== #
-def _trace_all_callback(event: TraceEvent)Type:
+def _trace_all_callback(event: TraceEvent) -> NoneType:
     """Callback that exercises all event-type accessors."""
     if event.is_stmt():
         _ = event.sql()
@@ -155,7 +155,7 @@ def test_trace_v2_all_events() raises:
 #
 # Verifies that passing None as the trace callback disables tracing.
 # ===----------------------------------------------------------------------=== #
-def _trace_should_not_fire(event: TraceEvent)Type:
+def _trace_should_not_fire(event: TraceEvent) -> NoneType:
     """This callback should never be invoked after being cleared."""
     debug_assert(False, "trace callback should not fire after being cleared")
     return NoneType()

@@ -1,18 +1,45 @@
 """`FromSQL` trait: SQLite → Mojo type conversion for reading columns."""
+from slight.enums import DataType
 from slight.types.value_ref import ValueRef
 from std.builtin.rebind import downcast
 from std.sys import size_of
 
 
-struct InvalidBlobSizeError(Movable, Writable):
+struct InvalidBlobSizeError(Copyable, Writable):
+    """A BLOB value's length does not match the fixed size of the requested Mojo type."""
+
     var expected_size: UInt
     """The expected size of the blob."""
     var blob_size: UInt
     """The actual size of the blob that was returned."""
 
 
-__union FromSQLError:
-    case invalid_type()
+@fieldwise_init
+struct InvalidTypeError(Copyable, Writable):
+    """A SQLite value's storage class cannot be converted to the requested Mojo type."""
+
+    var actual: DataType
+    """The storage class of the value that was read."""
+    var expected: StaticString
+    """The storage classes the conversion accepts, e.g. `"INTEGER"` or `"REAL or INTEGER"`."""
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Writes a description of the mismatch, e.g. `value is TEXT, expected INTEGER`.
+
+        Args:
+            writer: The writer to write to.
+        """
+        writer.write("value is ", self.actual.name(), ", expected ", self.expected)
+
+
+__union FromSQLError(Copyable, Writable):
+    """Why a SQLite value could not be converted to the requested Mojo type.
+
+    Raised by `FromSQL` initializers and the `ValueRef.as_*` accessors. It carries
+    no column information: `Row.get` wraps it in a `ColumnConversionError` that does.
+    """
+
+    case invalid_type(InvalidTypeError)
     """Error when an sqlite value is requested, but the type of the result
     cannot be converted to the requested Mojo type."""
 
@@ -28,7 +55,6 @@ __union FromSQLError:
 
     case other(Error)
     """An error case available for implementors of the [`FromSql`] trait."""
-
 
 
 trait FromSQL(Movable):
@@ -81,7 +107,7 @@ __extension String(FromSQL):
         Raises:
             FromSQLError.invalid_type: If the value cannot be converted to the type.
         """
-        self = Self(value.unsafe_as_string_slice())
+        self = Self(value.unsafe_as_string_span())
 
 
 __extension Bool(FromSQL):
@@ -157,16 +183,16 @@ __extension SIMD(FromSQL):
             comptime if Self.dtype.is_unsigned():
                 var fits = v >= 0
                 comptime if size_of[Self]() < size_of[Int64]():
-                    fits = fits and v <= Int64(Scalar[Self.dtype].MAX)
+                    fits = fits and v <= Int64(Scalar[Self.dtype].max)
                 if not fits:
                     raise FromSQLError.out_of_range(v)
             else:
                 comptime if size_of[Self]() < size_of[Int64]():
-                    if v < Int64(Scalar[Self.dtype].MIN) or v > Int64(Scalar[Self.dtype].MAX):
+                    if v < Int64(Scalar[Self.dtype].min) or v > Int64(Scalar[Self.dtype].max):
                         raise FromSQLError.out_of_range(v)
             self = Scalar[Self.dtype](v)
         else:
-            raise FromSQLError.invalid_type()
+            raise FromSQLError.invalid_type(InvalidTypeError(value.data_type(), "INTEGER or REAL"))
 
 
 __extension List(FromSQL):

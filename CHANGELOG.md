@@ -77,7 +77,7 @@ Requires Mojo 1.2.0.
 - Executing or querying a statement without the parameters it needs now raises instead of silently binding
   NULL.
 - Reading an integer into a narrower type (e.g. `300` as `UInt8`) raises `IntegralValueOutOfRange` instead of
-  wrapping, and binding an unsigned value above `Int64.MAX` is rejected.
+  wrapping, and binding an unsigned value above `Int64.max` is rejected.
 - `as_float64()` and `Float64`/`Float32` columns accept INTEGER values, as SQLite returns for e.g. `sum()`
   over an INTEGER column.
 - A zero-length BLOB column or argument is read as an empty BLOB instead of NULL or an error.

@@ -27,7 +27,7 @@ def example_serialize_and_deserialize() raises:
     # Deserialize loads that buffer into another connection, replacing its
     # current contents.
     var copy = Connection.open_in_memory()
-    copy.deserialize(data^)
+    copy.deserialize(data.as_bytes())
 
     print("Users in the deserialized copy:")
     var stmt = copy.prepare("SELECT id, name FROM users ORDER BY id")
@@ -43,7 +43,7 @@ def example_deserialize_read_only() raises:
     var data = db.serialize()
 
     var snapshot = Connection.open_in_memory()
-    snapshot.deserialize(data^, read_only=True)
+    snapshot.deserialize(data.as_bytes(), read_only=True)
 
     try:
         _ = snapshot.execute("UPDATE counters SET value = value + 1")

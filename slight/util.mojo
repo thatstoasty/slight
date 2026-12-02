@@ -23,7 +23,7 @@ def as_byte[char: StringSpan]() -> Byte:
     return char.as_bytes()[0]
 
 
-def ptr_copy[T: CopyDestructible](data: T) -> MutExternalPointer[T]:
+def _ptr_copy[T: CopyDestructible](data: T) -> MutExternalPointer[T]:
     """Creates a copy of the value as a mutable external pointer.
 
     This is used to create a copy of the application data to pass to SQLite when creating user-defined functions.
@@ -44,7 +44,7 @@ def ptr_copy[T: CopyDestructible](data: T) -> MutExternalPointer[T]:
     return ptr
 
 
-def str_slice_to_path(var s: CStringSpan[ImmUntrackedOrigin]) -> Optional[Path]:
+def _str_span_to_path(var s: CStringSpan[ImmUntrackedOrigin]) -> Optional[Path]:
     """Convert a String to a Path.
 
     Args:
@@ -56,7 +56,7 @@ def str_slice_to_path(var s: CStringSpan[ImmUntrackedOrigin]) -> Optional[Path]:
     return Path(StringSpan(unsafe_from_utf8=s))
 
 
-def str_slice_to_string(s: StringSpan[ImmUntrackedOrigin]) -> Optional[String]:
+def _str_span_to_string[origin: ImmOrigin](s: CStringSpan[origin]) -> String:
     """Convert a StringSpan to a String.
 
     Args:

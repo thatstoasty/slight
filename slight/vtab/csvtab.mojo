@@ -440,8 +440,7 @@ def csv_connect[
     # argv[2] = table name, argv[3+] = user-supplied arguments.
     for i in range(len(argv)):
         ref raw_arg = argv[i]
-        var eq_idx = raw_arg.find("=")
-        if eq_idx < 0:
+        guard case .some(eq_idx) = raw_arg.find("=") else:
             raise Error(t"Illegal argument: '{raw_arg}'")
 
         var key = StringSpan(unsafe_from_utf8=raw_arg.as_bytes()[:eq_idx]).strip()

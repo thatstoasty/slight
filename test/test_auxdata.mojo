@@ -2,7 +2,7 @@ from slight.connection import Connection
 from slight.context import Context
 from slight.row import Row
 from slight.c.types import MutExternalPointer
-from slight.util import ptr_copy
+from slight.util import _ptr_copy
 from std.testing import TestSuite, assert_equal
 
 
@@ -31,7 +31,7 @@ def detect_first_call(mut ctx: Context) raises -> Int64:
     """
     var existing = ctx.get_auxdata(0)
     if not existing:
-        var ptr = ptr_copy(Int64(1))
+        var ptr = _ptr_copy(Int64(1))
         ctx.set_auxdata(0, ptr.unsafe_bitcast[NoneType](), free_auxdata)
         return Int64(1)
     return Int64(0)
@@ -43,7 +43,7 @@ def round_trip_auxdata(mut ctx: Context) raises -> Int64:
     Tests that a value stored with set_auxdata is immediately visible via
     get_auxdata within the same function invocation.
     """
-    var ptr = ptr_copy(ctx.get_int64(0) * 2)
+    var ptr = _ptr_copy(ctx.get_int64(0) * 2)
     ctx.set_auxdata(0, ptr.unsafe_bitcast[NoneType](), free_auxdata)
     var stored = ctx.get_auxdata(0)
     if not stored:
@@ -57,9 +57,9 @@ def overwrite_auxdata(mut ctx: Context) raises -> Int64:
     Verifies that a second call to set_auxdata on the same index replaces the
     previous value, with the new value returned by the subsequent get_auxdata.
     """
-    var p1 = ptr_copy(Int64(100))
+    var p1 = _ptr_copy(Int64(100))
     ctx.set_auxdata(0, p1.unsafe_bitcast[NoneType](), free_auxdata)
-    var p2 = ptr_copy(Int64(200))
+    var p2 = _ptr_copy(Int64(200))
     ctx.set_auxdata(0, p2.unsafe_bitcast[NoneType](), free_auxdata)
     var stored = ctx.get_auxdata(0)
     if not stored:
@@ -75,10 +75,10 @@ def sum_two_auxdata(mut ctx: Context) raises -> Int64:
     are reused, demonstrating that auxdata slots are independent per index.
     """
     if not ctx.get_auxdata(0):
-        var p0 = ptr_copy(ctx.get_int64(0))
+        var p0 = _ptr_copy(ctx.get_int64(0))
         ctx.set_auxdata(0, p0.unsafe_bitcast[NoneType](), free_auxdata)
     if not ctx.get_auxdata(1):
-        var p1 = ptr_copy(ctx.get_int64(1))
+        var p1 = _ptr_copy(ctx.get_int64(1))
         ctx.set_auxdata(1, p1.unsafe_bitcast[NoneType](), free_auxdata)
     var v0 = ctx.get_auxdata(0).value().unsafe_bitcast[Int64]()[]
     var v1 = ctx.get_auxdata(1).value().unsafe_bitcast[Int64]()[]

@@ -16,8 +16,7 @@ from slight.error import SqliteError
 
 
 struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
-    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed.",
-    Movable
+    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed.", Movable
 ):
     """A handle to an in-progress online backup operation, copying the
     contents of one database connection into another.
@@ -76,7 +75,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
         self.source = source
         self.handle = source[].db.backup_init(dest[].db, dest_schema^, source_schema^)
 
-    def step(mut self, n_pages: Int = -1) raises -> Bool:
+    def step(mut self, n_pages: Int = -1) raises SqliteError -> Bool:
         """Copies up to `n_pages` pages from the source database to the
         destination database.
 
@@ -89,7 +88,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
             complete.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
         """
         var rc = self.source[].db.backup_step(self.handle, n_pages)
         if rc == SqliteResult.DONE:
@@ -117,11 +116,11 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
         """
         return self.source[].db.backup_page_count(self.handle)
 
-    def finish(deinit self) raises:
+    def finish(deinit self) raises SqliteError:
         """Finishes the backup operation and releases the backup handle.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
         """
         var rc = self.source[].db.backup_finish(self.handle)
         self.dest[].raise_if_error(rc)

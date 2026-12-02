@@ -74,16 +74,22 @@ def wait_for_unlock_notify[
 
     Returns:
         SQLITE_OK after the notification fires, or an error code if
-        registering the notification fails.
+        registering the notification fails. Returns SQLITE_LOCKED_SHAREDCACHE
+        if the loaded libsqlite3 does not provide `sqlite3_unlock_notify`.
     """
     var fired = False
     var notify_arg = Pointer(to=fired).unsafe_bitcast[NoneType]()
 
-    var rc = sqlite_ffi()[].unlock_notify(
-        db,
-        _unlock_notify_cb,
-        notify_arg,
-    )
+    var rc: SqliteResult
+    try:
+        rc = sqlite_ffi()[].unlock_notify(
+            db,
+            _unlock_notify_cb,
+            notify_arg,
+        )
+    except:
+        # Without `sqlite3_unlock_notify` there is no way to wait, so report the lock as-is.
+        return SqliteResult.LOCKED_SHAREDCACHE
     debug_assert(
         rc == SQLITE_LOCKED or rc == SQLITE_LOCKED_SHAREDCACHE or rc == SQLITE_OK,
         "unexpected result from sqlite3_unlock_notify",

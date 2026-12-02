@@ -2,7 +2,7 @@ from slight.pragma import Sql, is_identifier
 from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
 
 from slight import Connection, Row
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
 
 
@@ -159,12 +159,12 @@ def test_sql_builder_keyword() raises:
     
     # Invalid keyword should raise
     var sql2 = Sql()
-    with assert_raises(contains="Invalid keyword"):
+    with assert_raises(contains="InvalidPragmaKeywordError"):
         sql2.push_keyword("INVALID KEYWORD")
     
     # Empty keyword should raise
     var sql3 = Sql()
-    with assert_raises(contains="Invalid keyword"):
+    with assert_raises(contains="InvalidPragmaKeywordError"):
         sql3.push_keyword("")
 
 
@@ -212,12 +212,18 @@ def test_identifier_edge_cases() raises:
     assert_true(is_identifier("UPPERCASE"))
     assert_true(is_identifier("lowercase"))
     assert_true(is_identifier("Mixed_Case123"))
-    
+    assert_true(is_identifier("a$1"))  # `$` may continue an identifier
+    # Non-ASCII characters are multi-byte in UTF-8 but valid anywhere in an identifier.
+    assert_true(is_identifier("café"))
+    assert_true(is_identifier("über"))
+    assert_true(is_identifier("日本"))
+
     # Invalid identifiers
     assert_false(is_identifier("123start"))  # Can't start with digit
     assert_false(is_identifier("has space"))
     assert_false(is_identifier("has-dash"))
     assert_false(is_identifier("has.dot"))
+    assert_false(is_identifier("$start"))  # `$` can't start one
 
 
 # def test_pragma_with_int_value() raises:
@@ -245,7 +251,7 @@ struct Computed(Copyable, Movable):
 
 
 __extension Computed(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
         if self.kind == 0:
             return Value()
         elif self.kind == 1:
@@ -270,7 +276,7 @@ def test_sql_builder_owned_value() raises:
     assert_equal(String(text_sql), "'it''s'")
 
     var null_sql = Sql()
-    with assert_raises(contains="Unsupported parameter type"):
+    with assert_raises(contains="InvalidPragmaValueError"):
         null_sql.push_value(Computed(0))
 
     var db = Connection.open_in_memory()

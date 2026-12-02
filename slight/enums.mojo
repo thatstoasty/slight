@@ -67,6 +67,24 @@ __enum DataType(Equatable, ImplicitlyCopyable, Writable):
             case .null:
                 return 5
 
+    def name(self) -> StaticString:
+        """Returns the SQL name of this storage class.
+
+        Returns:
+            One of `INTEGER`, `REAL`, `TEXT`, `BLOB` or `NULL`.
+        """
+        match self:
+            case .integer:
+                return "INTEGER"
+            case .float:
+                return "REAL"
+            case .text:
+                return "TEXT"
+            case .blob:
+                return "BLOB"
+            case .null:
+                return "NULL"
+
     def __eq__(self, other: Self) -> Bool:
         """Checks if two datatypes are the same.
 
@@ -133,7 +151,7 @@ __enum DestructorHint(ImplicitlyCopyable, Writable):
         return Pointer(to=sentinel).unsafe_bitcast[ResultDestructorFn]()[]
 
 
-__enum StatementReadOnly(ImplicitlyCopyable, Writable, Equatable):
+__enum StatementReadOnly(Equatable, ImplicitlyCopyable, Writable):
     """Enum representing if a database is read-only, read/write, or couldn't be found in a Connection."""
 
     case read_write
@@ -144,7 +162,7 @@ __enum StatementReadOnly(ImplicitlyCopyable, Writable, Equatable):
     """Sqlite returned -1, indicating the database name does not exist on the connection."""
 
 
-__enum StatementIsExplain(ImplicitlyCopyable, Writable, Equatable):
+__enum StatementIsExplain(Equatable, ImplicitlyCopyable, Writable):
     """Enum representing if a statement is an explain, explain query plan, or other."""
 
     case explain
@@ -153,4 +171,3 @@ __enum StatementIsExplain(ImplicitlyCopyable, Writable, Equatable):
     """Statement is an EXPLAIN QUERY PLAN."""
     case other
     """The statement is an ordinary statement or a NULL pointer."""
-

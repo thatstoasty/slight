@@ -57,7 +57,7 @@ def _hook_state() -> MutExternalPointer[_HookState]:
 # ===----------------------------------------------------------------------=== #
 # Update hook
 # ===----------------------------------------------------------------------=== #
-def _update_hook(op: UpdateOperation, db_name: String, table_name: String, rowid: Int64)Type:
+def _update_hook(op: UpdateOperation, db_name: String, table_name: String, rowid: Int64) -> NoneType:
     var state = _hook_state()
     state[].update_calls += 1
     state[].last_op = op.code()
@@ -164,7 +164,7 @@ def test_commit_hook_veto_rolls_back() raises:
 # ===----------------------------------------------------------------------=== #
 # Rollback hook
 # ===----------------------------------------------------------------------=== #
-def _rollback_hook()Type:
+def _rollback_hook() -> NoneType:
     var state = _hook_state()
     state[].rollback_calls += 1
     return NoneType()
