@@ -23,6 +23,7 @@
 - **Busy Handlers**: Configure busy-wait behavior when the database is locked
 - **Runtime Limits**: Query and modify SQLite runtime limits
 - **Tracing**: Monitor SQL execution, profiling, and connection events
+- **Error Log**: Receive SQLite's error and warning log, and write your own messages to it
 - **Extension Loading**: Load SQLite extensions with a Linear guard for safe enable/disable
 - **Unlock Notification**: Handle shared-cache lock contention with unlock-notify callbacks
 - **Serialization**: Copy a database to/from an in-memory byte buffer
@@ -540,6 +541,37 @@ Trace event types:
 
 Use `TraceEventCodes.all()` to monitor all event types at once.
 
+### Error Log
+
+SQLite writes errors and warnings to a process-wide [error log](https://www.sqlite.org/errlog.html). Install a callback with `config_log()` to receive them, and write your own messages with `log()`:
+
+```mojo
+from slight import Connection, ImmExternalStringSlice, clear_config_log, config_log, log
+
+def print_log(code: Int32, msg: ImmExternalStringSlice):
+    print("[sqlite log]", code, msg)
+
+def main() raises:
+    config_log(print_log)
+
+    var db = Connection.open_in_memory()
+    try:
+        _ = db.prepare("SELECT * FROM missing_table")
+    except:
+        pass  # [sqlite log] 1 no such table: missing_table in "SELECT * FROM missing_table"
+
+    var msg = String("cache warmed to 100%")
+    log(Int32(0), msg)  # [sqlite log] 0 cache warmed to 100%
+
+    clear_config_log()
+```
+
+`log()` writes the message as is, so `%` characters are not treated as format directives. The log callback applies to the whole process, not to one connection. Keep these rules in mind:
+
+- **Threads:** call `config_log()` and `clear_config_log()` while no other thread is using SQLite.
+- **The callback:** it may run on any thread that uses SQLite, and it must not call SQLite itself.
+- **Older SQLite:** versions before 3.42 only accept the callback before the first connection opens, and raise `SQLITE_MISUSE` after that.
+
 ### Commit, Rollback, and Update Hooks
 
 Register callbacks that fire when a transaction commits or rolls back, or when a row is inserted, updated, or deleted:
@@ -689,7 +721,7 @@ def main() raises:
     var db = Connection.open_in_memory()
 
     # Enable extension loading — returns a guard
-    var guard = db.enable_extension_loading()
+    var loading = db.enable_extension_loading()
 
     # Load an extension (entry point is auto-detected by default)
     try:
@@ -699,7 +731,7 @@ def main() raises:
         db.load_extension("/path/to/extension.dylib", "sqlite3_ext_init")
     finally:
         # MUST disable extension loading when done (required by @explicit_destroy)
-        guard^.disable_extension_loading()
+        loading^.disable_extension_loading()
 ```
 
 The `ExtensionLoadGuard` uses `@explicit_destroy` to enforce that you call `disable_extension_loading()` — the compiler will emit an error if you forget.
@@ -787,7 +819,7 @@ def main() raises:
     # Deserialize loads that buffer into another connection, replacing its
     # current contents.
     var copy = Connection.open_in_memory()
-    copy.deserialize(data^)
+    copy.deserialize(data.as_bytes())
 
     var stmt = copy.prepare("SELECT id, name FROM users ORDER BY id")
     for row in stmt.query():
@@ -808,7 +840,7 @@ def main() raises:
     var data = db.serialize()
 
     var snapshot = Connection.open_in_memory()
-    snapshot.deserialize(data^, read_only=True)
+    snapshot.deserialize(data.as_bytes(), read_only=True)
 
     try:
         _ = snapshot.execute("DELETE FROM users")
@@ -816,7 +848,7 @@ def main() raises:
         print("Write rejected:", e)  # attempt to write a readonly database
 ```
 
-> **Note:** `deserialize` transfers ownership of the buffer to SQLite, which frees it when the connection closes (or when that schema is deserialized into again). By default the deserialized database is writable and SQLite is allowed to grow the underlying buffer as it expands; with `read_only=True` it cannot be modified or resized.
+> **Note:** `serialize` returns a `SqliteMallocBuffer`, which frees its memory when it goes out of scope; `as_bytes()` gives a view of its contents. `deserialize` copies the bytes into memory owned by SQLite, so the source buffer can be released as soon as it returns. By default the deserialized database is writable and SQLite is allowed to grow the underlying buffer as it expands; with `read_only=True` it cannot be modified or resized.
 
 ### Interrupt
 
@@ -1048,7 +1080,7 @@ ISO text, a UUID, an enum rendered as a string:
 ```mojo
 from slight.connection import Connection
 from slight.types import value
-from slight.types.to_sql import ToSQL, ToSQLOutput
+from slight.types.to_sql import ToSQL, ToSQLError, ToSQLOutput
 
 @fieldwise_init
 struct Date(Movable):
@@ -1057,7 +1089,7 @@ struct Date(Movable):
     var day: Int
 
 __extension Date(ToSQL):
-    def to_sql(ref self) raises -> ToSQLOutput[origin_of(self)]:
+    def to_sql(ref self) raises ToSQLError -> ToSQLOutput[origin_of(self)]:
         # The ISO string exists nowhere in `self`, so it must be owned.
         return ToSQLOutput[origin_of(self)](
             value.Value.text(String(self.year, "-", self.month, "-", self.day))
@@ -1093,6 +1125,7 @@ For more detailed examples, see the `examples/` directory:
 - `06_aggregate_functions.mojo` - Custom aggregate SQL functions
 - `07_window_functions.mojo` - Custom window SQL functions
 - `08_serialize.mojo` - Serializing and deserializing databases
+- `09_error_log.mojo` - Receiving and writing SQLite's error log
 
 ## Attributions
 

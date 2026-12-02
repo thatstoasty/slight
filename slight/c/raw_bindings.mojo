@@ -12,6 +12,8 @@ from slight.c.types import (
     WindowValueCallback,
     ExtensionEntrypointCallbackFn,
     TraceCallbackFn,
+    LogCallbackFn,
+    SQLITE_CONFIG_LOG,
     TraceV2CallbackFn,
     ProfileCallbackFn,
     QueryProgressCallbackFn,
@@ -115,6 +117,23 @@ def _resolve[
         Error: If the symbol is not exported by the library.
     """
     return rebind[_DLCallable[T, ImmUntrackedOrigin]](lib.get_function[T](String(name)))
+
+
+comptime _VARIADIC_ARGS_ON_STACK = CompilationTarget.is_apple_silicon()
+"""Whether C passes variadic arguments on the stack instead of in registers.
+
+`_DLCallable` can only make fixed-argument calls. On Linux (x86-64 and AArch64)
+a variadic argument goes in the same register a fixed one in its position would,
+so calling a variadic C function as if it took that many fixed arguments works.
+Apple's ARM64 ABI instead passes every variadic argument on the stack. A call
+there fills the eight argument registers (x0-x7) first, the fixed arguments then
+`_VARIADIC_PAD` values, so the arguments after them land on the stack where
+the callee looks for them.
+"""
+
+
+comptime _VARIADIC_PAD: Int64 = 0
+"""Filler for an argument register the callee never reads (see `_VARIADIC_ARGS_ON_STACK`)."""
 
 
 def _try_resolve[
@@ -914,6 +933,37 @@ struct _sqlite3(Movable):
             SQLITE_OK on success, or an error code on failure.
         """
         return self._sqlite3_config(op)
+
+    def sqlite3_config_log(self, xLog: Optional[LogCallbackFn], pArg: Optional[MutExternalPointer[NoneType]]) -> c_int:
+        """Set The Error Log Callback.
+
+        Calls `sqlite3_config(SQLITE_CONFIG_LOG, xLog, pArg)`, passing both as
+        variadic arguments. SQLite calls `xLog(pArg, iErrCode, zMsg)` for each
+        message written to the error log; a `None` callback turns logging off.
+
+        Unlike most `sqlite3_config()` options, SQLite 3.42 and later accept it
+        at any time; older versions only before SQLite is initialized (before
+        the first connection opens) or after shutdown. No other thread may be
+        using SQLite while it runs.
+
+        Args:
+            xLog: The callback, or `None` to stop logging.
+            pArg: The pointer passed to `xLog` as its first argument. Ignored when `xLog` is `None`.
+
+        Returns:
+            SQLITE_OK on success, or SQLITE_MISUSE if this SQLite only accepts it before initialization.
+        """
+        comptime if _VARIADIC_ARGS_ON_STACK:
+            if xLog and pArg:
+                return self._sqlite3_config(
+                    SQLITE_CONFIG_LOG, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, xLog.value(), pArg.value()
+                )
+            # A NULL callback, so SQLite stops logging.
+            return self._sqlite3_config(SQLITE_CONFIG_LOG, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD)
+        else:
+            if xLog and pArg:
+                return self._sqlite3_config(SQLITE_CONFIG_LOG, xLog.value(), pArg.value())
+            return self._sqlite3_config(SQLITE_CONFIG_LOG, _VARIADIC_PAD, _VARIADIC_PAD)
 
     def sqlite3_db_config[
         conn_origin: MutOrigin, //
@@ -4114,6 +4164,25 @@ struct _sqlite3(Movable):
         """
         self._sqlite3_log(iErrCode, zFormat)
 
+    def sqlite3_log[
+        fmt_origin: ImmOrigin, msg_origin: ImmOrigin, //
+    ](self, iErrCode: c_int, zFormat: ImmPointer[c_char, fmt_origin], zArg: ImmPointer[c_char, msg_origin]):
+        """Error Logging Interface, with one string argument for the format.
+
+        Calls `sqlite3_log(iErrCode, zFormat, zArg)`, passing `zArg` as a
+        variadic argument. Use it with `zFormat` set to `"%s"` to log a message
+        verbatim, without SQLite reading `%` sequences in it as format directives.
+
+        Args:
+            iErrCode: Error code associated with the message.
+            zFormat: Printf-style format string with a single `%s` directive.
+            zArg: The string that `zFormat`'s directive refers to.
+        """
+        comptime if _VARIADIC_ARGS_ON_STACK:
+            self._sqlite3_log(iErrCode, zFormat, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, zArg)
+        else:
+            self._sqlite3_log(iErrCode, zFormat, zArg)
+
     def sqlite3_wal_hook[
         arg_origin: MutOrigin, conn_origin: MutOrigin, //
     ](
@@ -4264,6 +4333,37 @@ struct _sqlite3(Movable):
         if not self._sqlite3_vtab_config:
             raise FunctionUnavailableError("sqlite3_vtab_config")
         return self._sqlite3_vtab_config.value()(db, op)
+
+    def sqlite3_vtab_config[
+        conn_origin: MutOrigin, //
+    ](
+        self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int, value: c_int
+    ) raises FunctionUnavailableError -> c_int:
+        """Configure Virtual Table Behavior, for an option that takes an integer.
+
+        Calls `sqlite3_vtab_config(db, op, value)`, passing `value` as a
+        variadic argument. `SQLITE_VTAB_CONSTRAINT_SUPPORT` is the option that
+        takes one.
+
+        Args:
+            db: Database connection handle.
+            op: Configuration option identifier.
+            value: The option's integer argument.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_config`.
+        """
+        if not self._sqlite3_vtab_config:
+            raise FunctionUnavailableError("sqlite3_vtab_config")
+        var f = self._sqlite3_vtab_config.value()
+        comptime if _VARIADIC_ARGS_ON_STACK:
+            # C promotes a variadic `int` to an 8-byte stack slot on Apple ARM64.
+            return f(db, op, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, Int64(value))
+        else:
+            return f(db, op, value)
 
     def sqlite3_vtab_on_conflict[
         conn_origin: MutOrigin, //

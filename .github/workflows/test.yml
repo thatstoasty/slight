@@ -6,6 +6,9 @@ on:
     paths:
         - slight/**
         - pixi.toml
+        - utils/cabi_check.py
+        - utils/test_readme_examples.py
+        - README.md
 
 permissions:
   contents: read
@@ -22,7 +25,7 @@ jobs:
       fail-fast: false
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     defaults:
       run:
@@ -36,5 +39,11 @@ jobs:
         with:
           pixi-version: v0.77.1
 
+      - name: Check C ABI against sqlite3.h
+        run: pixi run cabi_check
+
       - name: Run tests
         run: pixi run tests
+
+      - name: Compile README examples
+        run: pixi run test_readme_examples

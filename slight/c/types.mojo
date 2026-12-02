@@ -557,7 +557,7 @@ comptime SQLITE_DBCONFIG_STMT_SCANSTATUS: c_int = 1018
 """SQLITE Database Config Option: Enables or disables collection of sqlite3_stmt_scanstatus() statistics."""
 comptime SQLITE_DBCONFIG_REVERSE_SCANORDER: c_int = 1019
 """SQLITE Database Config Option: Makes table and index scans run in reverse order, to find order-dependent bugs."""
-comptime SQLITE_DBCONFIG_MAX: c_int = 1019
+comptime SQLITE_DBCONFIG_MAX: c_int = 1023
 """SQLITE Database Config Option: The largest SQLITE_DBCONFIG option code defined by this SQLite version."""
 comptime SQLITE_DENY: c_int = 1
 """SQLITE Authorizer Return Code: Abort the SQL statement with an error."""
@@ -901,7 +901,7 @@ comptime SQLITE_DBSTATUS_CACHE_USED_SHARED: c_int = 11
 """SQLITE Database Status Parameter: Like CACHE_USED, but shared caches are divided among the connections sharing them."""
 comptime SQLITE_DBSTATUS_CACHE_SPILL: c_int = 12
 """SQLITE Database Status Parameter: Dirty cache pages written to disk in the middle of a transaction."""
-comptime SQLITE_DBSTATUS_MAX: c_int = 12
+comptime SQLITE_DBSTATUS_MAX: c_int = 13
 """SQLITE Database Status Parameter: The largest SQLITE_DBSTATUS parameter defined by this SQLite version."""
 comptime SQLITE_STMTSTATUS_FULLSCAN_STEP: c_int = 1
 """SQLITE Statement Status Counter: Steps forward in a table as part of a full table scan."""
@@ -1128,6 +1128,9 @@ comptime CancelExtensionCallbackFn = def() abi("C") thin -> c_int
 
 comptime TraceCallbackFn = def(MutExternalPointer[NoneType], ImmExternalPointer[c_char]) abi("C") thin
 """Callback type for SQLite trace callbacks."""
+comptime LogCallbackFn = def(MutExternalPointer[NoneType], c_int, ImmExternalPointer[c_char]) abi("C") thin
+"""Callback type for the error log set with `sqlite3_config(SQLITE_CONFIG_LOG, ...)`: the `pArg` pointer, the
+result code and the message."""
 comptime TraceV2CallbackFn = def(
     c_uint, MutExternalPointer[NoneType], MutExternalPointer[NoneType], MutExternalPointer[NoneType]
 ) abi("C") thin -> c_int

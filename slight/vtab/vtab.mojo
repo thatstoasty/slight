@@ -137,7 +137,8 @@ struct VTabConfig(Copyable, Equatable, TrivialRegisterPassable, Writable):
     var value: c_int
     """The underlying `sqlite3_vtab_config` option code."""
     comptime CONSTRAINT_SUPPORT = Self(1)
-    """Equivalent to `SQLITE_VTAB_CONSTRAINT_SUPPORT`"""
+    """Equivalent to `SQLITE_VTAB_CONSTRAINT_SUPPORT`. Passing it to `VTabConnection.config()` turns
+    constraint support on; use `VTabConnection.set_constraint_support()` to choose."""
     comptime INNOCUOUS = Self(2)
     """Equivalent to `SQLITE_VTAB_INNOCUOUS`"""
     comptime DIRECT_ONLY = Self(3)
@@ -156,13 +157,40 @@ struct VTabConnection(Movable):
     def config(mut self, config: VTabConfig) raises:
         """Configure various facets of the virtual table interface.
 
+        `VTabConfig.CONSTRAINT_SUPPORT` takes an on/off argument in SQLite; passing
+        it here turns constraint support on, like `set_constraint_support(True)`.
+
         Args:
             config: The configuration option to set.
 
         Raises:
             Error: If the underlying `sqlite3_vtab_config` call fails.
         """
+        if config == VTabConfig.CONSTRAINT_SUPPORT:
+            self.set_constraint_support(True)
+            return
         var result = sqlite_ffi()[].vtab_config(self.db, config.value)
+        if result != SQLITE_OK:
+            raise Error(t"sqlite3_vtab_config failed with code: {result}")
+
+    def set_constraint_support(mut self, enabled: Bool) raises:
+        """Declare whether the virtual table's xUpdate supports constraint conflict handling.
+
+        With support on, xUpdate may return `SQLITE_CONSTRAINT` part way through a
+        change and SQLite applies the statement's ON CONFLICT mode
+        (`sqlite3_vtab_on_conflict`) instead of always aborting. Wraps
+        `sqlite3_vtab_config(db, SQLITE_VTAB_CONSTRAINT_SUPPORT, enabled)`, and must
+        be called from xConnect or xCreate.
+
+        Args:
+            enabled: Whether constraint support is on.
+
+        Raises:
+            Error: If the underlying `sqlite3_vtab_config` call fails.
+        """
+        var result = sqlite_ffi()[].vtab_config(
+            self.db, VTabConfig.CONSTRAINT_SUPPORT.value, c_int(1) if enabled else c_int(0)
+        )
         if result != SQLITE_OK:
             raise Error(t"sqlite3_vtab_config failed with code: {result}")
 

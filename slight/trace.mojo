@@ -17,7 +17,7 @@ See:
 from std.ffi import c_char, c_int, CStringSpan
 from slight.error import SqliteError
 from slight.c.raw_bindings import sqlite3_connection, sqlite3_stmt
-from slight.c.types import MutExternalPointer
+from slight.c.types import ImmExternalPointer, ImmExternalStringSlice, MutExternalPointer
 from slight.api import sqlite_ffi
 from slight.result import SqliteResult
 
@@ -425,11 +425,89 @@ def _trace_v2_callback(
 def log(err_code: Int32, mut msg: String):
     """Write a message into the SQLite error log.
 
-    The message is logged through the error logging callback established
-    by `sqlite3_config(SQLITE_CONFIG_LOG, ...)`.
+    The message goes to the callback set with `config_log()`, and nowhere if
+    none is set. It is logged verbatim: `%` characters are not format directives.
 
     Args:
         err_code: An SQLite error code to associate with the message.
         msg: The log message text.
     """
     sqlite_ffi()[].log(err_code, msg)
+
+
+# ── Error log callback ─────────────────────────────────────────────────
+
+
+comptime LogFn = def(Int32, ImmExternalStringSlice) thin -> NoneType
+"""Error log callback for `config_log()`: receives the result code and the message.
+
+The message only lives for the duration of the call; copy it to keep it.
+"""
+
+
+def _log_callback(arg: MutExternalPointer[NoneType], err_code: c_int, msg: ImmExternalPointer[c_char]) abi("C"):
+    """C-compatible callback for `sqlite3_config(SQLITE_CONFIG_LOG, ...)`.
+
+    Reconstructs the user's `LogFn` from the `arg` void pointer and invokes it.
+
+    Args:
+        arg: Void pointer whose address value IS the `LogFn` pointer.
+        err_code: The result code associated with the message.
+        msg: The NUL-terminated log message.
+    """
+    var fn_as_int = Int(arg)
+    var callback = Pointer(to=fn_as_int).unsafe_bitcast[LogFn]()[]
+    callback(err_code, StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=msg)))
+
+
+def config_log(callback: LogFn) raises SqliteError:
+    """Set the process-wide SQLite error log callback.
+
+    SQLite calls `callback` with a result code and a message for each error and
+    warning it logs, including the messages written with `log()`. See
+    https://www.sqlite.org/errlog.html.
+
+    This wraps `sqlite3_config(SQLITE_CONFIG_LOG, ...)`, which is not
+    threadsafe: call it while no other thread uses SQLite. SQLite 3.42 and later
+    accept it at any time; older versions only before SQLite is initialized,
+    i.e. before the process opens its first connection. The callback must not
+    call SQLite itself, and must be safe to call from any thread that uses SQLite.
+
+    Args:
+        callback: The function to call for each logged message.
+
+    Raises:
+        SqliteError: With `SQLITE_MISUSE` if the loaded SQLite is older than 3.42 and already initialized.
+    """
+    var fn_val = callback
+    # Transmute: store the def pointer VALUE as the void pointer address.
+    var fn_as_int = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
+    var arg = MutExternalPointer[NoneType](unsafe_from_address=fn_as_int)
+    _raise_if_config_log_failed(sqlite_ffi()[].config_log(_log_callback, arg))
+
+
+def clear_config_log() raises SqliteError:
+    """Remove the error log callback set with `config_log()`, turning SQLite's error log off.
+
+    The same rules as `config_log()` apply.
+
+    Raises:
+        SqliteError: With `SQLITE_MISUSE` if the loaded SQLite is older than 3.42 and already initialized.
+    """
+    _raise_if_config_log_failed(sqlite_ffi()[].config_log(None, None))
+
+
+def _raise_if_config_log_failed(result: SqliteResult) raises SqliteError:
+    """Raises a `SqliteError` unless `result` is `SQLITE_OK`.
+
+    Args:
+        result: The result of `sqlite3_config(SQLITE_CONFIG_LOG, ...)`.
+
+    Raises:
+        SqliteError: If `result` is not `SQLITE_OK`.
+    """
+    if result != SqliteResult.OK:
+        raise SqliteError(
+            result,
+            "sqlite3_config(SQLITE_CONFIG_LOG) failed: SQLite older than 3.42 only accepts it before initialization",
+        )

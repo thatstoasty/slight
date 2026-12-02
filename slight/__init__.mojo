@@ -22,6 +22,9 @@ from slight.trace import (
     TraceEvent,
     TraceEventCodes,
     TraceFn,
+    LogFn,
+    clear_config_log,
+    config_log,
     log,
 )
 from slight.transaction import DeleteBehavior, Savepoint, Transaction, TransactionBehavior

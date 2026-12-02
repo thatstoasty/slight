@@ -16,6 +16,7 @@ from slight.c.types import (
     WindowInverseCallback,
     WindowValueCallback,
     TraceCallbackFn,
+    LogCallbackFn,
     TraceV2CallbackFn,
     ProfileCallbackFn,
     QueryProgressCallbackFn,
@@ -3137,16 +3138,35 @@ struct sqlite3(Movable):
         """
         return self.lib.sqlite3_unlock_notify(pBlocked, xNotify, pNotifyArg)
 
-    def log(self, iErrCode: c_int, mut zFormat: String):
+    def config_log(self, xLog: Optional[LogCallbackFn], pArg: Optional[MutExternalPointer[NoneType]]) -> SqliteResult:
+        """Set The Error Log Callback.
+
+        Wraps `sqlite3_config(SQLITE_CONFIG_LOG, xLog, pArg)`. SQLite 3.42 and
+        later accept it at any time; older versions only before SQLite is
+        initialized. No other thread may be using SQLite while it runs.
+
+        Args:
+            xLog: The callback SQLite calls with `pArg`, the result code and the message, or `None` to stop logging.
+            pArg: The pointer passed to `xLog` as its first argument. Ignored when `xLog` is `None`.
+
+        Returns:
+            SQLITE_OK on success, or SQLITE_MISUSE if this SQLite only accepts it before initialization.
+        """
+        return self.lib.sqlite3_config_log(xLog, pArg)
+
+    def log(self, iErrCode: c_int, mut msg: String):
         """Write A Message To The Error Log.
 
-        This routine writes a message to the SQLite error log.
+        This routine writes a message to the SQLite error log. The message is
+        logged as is: it is passed to `sqlite3_log` as the argument of a `"%s"`
+        format, so `%` characters in it are not read as format directives.
 
         Args:
             iErrCode: Error code associated with the message.
-            zFormat: Printf-style format string for the message.
+            msg: The message to log.
         """
-        self.lib.sqlite3_log(iErrCode, zFormat.as_c_string_span().ptr())
+        var fmt = String("%s")
+        self.lib.sqlite3_log(iErrCode, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
 
     def wal_hook[
         arg_origin: MutOrigin, conn_origin: MutOrigin, //
@@ -3276,6 +3296,26 @@ struct sqlite3(Movable):
             FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_config`.
         """
         return self.lib.sqlite3_vtab_config(db, op)
+
+    def vtab_config[
+        conn_origin: MutOrigin, //
+    ](
+        self, db: MutPointer[sqlite3_connection, conn_origin], op: c_int, value: c_int
+    ) raises FunctionUnavailableError -> SqliteResult:
+        """Configure Virtual Table Behavior, for an option that takes an integer.
+
+        Args:
+            db: Database connection.
+            op: Configuration operation, such as `SQLITE_VTAB_CONSTRAINT_SUPPORT`.
+            value: The operation's integer argument.
+
+        Returns:
+            Result code (SQLITE_OK on success).
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_config`.
+        """
+        return self.lib.sqlite3_vtab_config(db, op, value)
 
     def vtab_on_conflict[
         conn_origin: MutOrigin, //
