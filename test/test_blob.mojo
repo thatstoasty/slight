@@ -110,5 +110,19 @@ def test_blob_write_to_read_only_fails() raises:
         assert_equal(result[i], original[i])
 
 
+def test_blob_offset_beyond_c_int_raises_toobig() raises:
+    """Offsets past 2^31 - 1 raise SQLITE_TOOBIG instead of wrapping to a small value."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, data BLOB)")
+    _ = db.execute("INSERT INTO t (id, data) VALUES (1, zeroblob(8))")
+    var blob = db.blob_open("t", "data", 1)
+    try:
+        # 2^32 + 1 would wrap to an offset of 1 if narrowed unchecked.
+        with assert_raises(contains="TOOBIG"):
+            _ = blob.read(1, offset=4294967297)
+    finally:
+        blob^.close()
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()

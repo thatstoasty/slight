@@ -336,6 +336,20 @@ def test_scalar_value_type() raises:
     assert_true(DataType.integer != DataType.text)
 
 
+def _text_byte_length(mut ctx: Context) raises -> Int64:
+    var text = ctx.get_text(0)
+    if not text:
+        raise Error("argument must be TEXT")
+    return Int64(text.value().byte_length())
+
+
+def test_get_text_keeps_embedded_nul() raises:
+    """`Context.get_text` is sized by `sqlite3_value_bytes`, so a NUL byte doesn't truncate it."""
+    var db = Connection.open_in_memory()
+    db.create_scalar_function[_text_byte_length]("text_byte_length", n_arg=1)
+    assert_equal(db.one_column[Int]("SELECT text_byte_length('a' || char(0) || 'b')"), 3)
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()
     # var suite = TestSuite()

@@ -1,25 +1,26 @@
 """Benchmarks for `Connection.execute` / `execute_batch` and connection setup.
 
 Measures the cost of:
-- Connecting     — bare in-memory connection open, no table.
-- Single insert  — connect + create table + one `INSERT`.
-- Batch insert   — connect + create table + `execute_batch` with 100 statements.
+- Connecting     — opening and closing a bare in-memory connection.
+- Single insert  — one `INSERT` through `execute`.
+- Batch insert   — `execute_batch` with 100 `INSERT` statements.
 
-Each benchmark builds its connection (and any other state) entirely inside the
-timed `do()` closure rather than reusing state captured from the outer
-function. Capturing a `Connection`, `Statement`, or even a plain `String` from
-the outer scope into the closure passed to `Bencher.iter` triggers a
-`SQLITE_MISUSE` crash specific to the benchmark harness -- this is the same
-discipline `bench_csvtab.mojo` follows (it rebuilds the connection and virtual
-table on every iteration too). Subtract `bench_connect_overhead` from the
-others to estimate the cost of just the `INSERT`/`execute_batch` call.
+`run.mojo` opens one in-memory connection per module, creates the table(s)
+these benchmarks use, and passes a pointer to it as the benchmark input. Only
+the work inside each `do()` closure is timed; opening the connection and
+creating the tables are not.
+The inserts accumulate in the shared table `t` (id, name, value) across
+iterations. `bench_connect_overhead` opens its own connection on each iteration,
+since opening one is what it measures.
 
-Run from the workspace root::
+These functions have no `main`; `benchmarks/run.mojo` registers and runs them.
+From the workspace root::
 
-    pixi run mojo -D ASSERT=all -I . benchmarks/functions/bench_execute.mojo
+    pixi run benchmarks
 """
 
 from std.benchmark import Bencher
+from slight.c.types import MutExternalPointer
 from slight.connection import Connection
 
 # ===----------------------------------------------------------------------=== #
@@ -27,31 +28,26 @@ from slight.connection import Connection
 # ===----------------------------------------------------------------------=== #
 
 
-@parameter
 def bench_connect_overhead(mut b: Bencher) raises:
-    """Bare connection open, used as a baseline to subtract from the other
-    benchmarks in this module."""
+    """Open and close a bare in-memory connection, with no table."""
 
-    @parameter
     def do() raises:
         var conn = Connection.open_in_memory()
         conn^.close()
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_execute_single_insert(mut b: Bencher, conn: Connection) raises:
-    """Connect + create table + one `INSERT`."""
+def bench_execute_single_insert(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """One `INSERT` with three bound parameters through `execute`."""
 
-    @parameter
-    def do() raises:
-        _ = conn.execute(
+    def do() raises {imm conn}:
+        _ = conn[].execute(
             "INSERT INTO t (id, name, value) VALUES (?1, ?2, ?3)",
             (1, "row", 1.5),
         )
 
-    b.iter[do]()
+    b.iter(do)
 
 def _build_insert_sql[count: Int]() -> String:
     var sql = ""
@@ -59,13 +55,11 @@ def _build_insert_sql[count: Int]() -> String:
         sql.write(t"INSERT INTO t (id, name, value) VALUES ({i}, 'row', {i});")
     return sql^
 
-@parameter
-def bench_execute_batch(mut b: Bencher, conn: Connection) raises:
-    """Connect + create table + `execute_batch` with 100 INSERT statements."""
+def bench_execute_batch(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """`execute_batch` with 100 `INSERT` statements, built at compile time."""
     comptime sql = _build_insert_sql[100]()
 
-    @parameter
-    def do() raises:
-        conn.execute_batch(sql)
+    def do() raises {imm conn}:
+        conn[].execute_batch(sql)
 
-    b.iter[do]()
+    b.iter(do)

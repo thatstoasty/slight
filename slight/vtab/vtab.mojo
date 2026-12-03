@@ -439,6 +439,9 @@ def _vtab_xConnect[
         T: The user-provided virtual table state type.
         connect_fn: The user-provided xCreate / xConnect implementation.
     """
+    comptime assert (
+        reflect[VTabBox[T]].field_offset[index=0]() == 0
+    ), "VTabBox._base must be at offset 0: SQLite's sqlite3_vtab* is bitcast to VTabBox*"
     # Build a List[String] from the argv array supplied by SQLite.
     var connection = VTabConnection(db)
 
@@ -541,6 +544,9 @@ def _vtab_xOpen[
 
         # Allocate VTabCursorBox[C] on the heap.
         var cursor_base = sqlite3_vtab_cursor(pVtab=None)
+        comptime assert (
+            reflect[VTabCursorBox[C]].field_offset[index=0]() == 0
+        ), "VTabCursorBox._base must be at offset 0: SQLite's sqlite3_vtab_cursor* is bitcast to VTabCursorBox*"
         var cursor_box_ptr = unsafe_alloc[VTabCursorBox[C]](count=1)
         cursor_box_ptr.unsafe_write(VTabCursorBox[C](_base=cursor_base^, data=cursor_data^))
 

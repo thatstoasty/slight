@@ -171,13 +171,12 @@ def test_prepare_column_names() raises:
     
     var stmt = db.prepare("SELECT * FROM foo")
     assert_equal(stmt.column_count(), 1)
-    # TODO: column_names() method not yet implemented
-    # assert_equal(stmt.column_names()[0], "x")
+    assert_equal(stmt.column_names()[0], "x")
     
     var stmt2 = db.prepare("SELECT x AS a, x AS b FROM foo")
     assert_equal(stmt2.column_count(), 2)
-    # assert_equal(stmt2.column_names()[0], "a")
-    # assert_equal(stmt2.column_names()[1], "b")
+    assert_equal(stmt2.column_names()[0], "a")
+    assert_equal(stmt2.column_names()[1], "b")
 
 comptime dummy: Int = 1
 """For some reason, using the extended type explicitly makes the extensions start working after it in the file."""

@@ -488,6 +488,20 @@ def test_column_name_reference() raises:
     assert_equal(same_column_name, column_name)
 
 
+def test_column_names_survive_reprepare() raises:
+    """Column names are copies, so a schema change that makes `step()` re-prepare
+    the statement (freeing SQLite's copies) leaves them intact."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE y (x); INSERT INTO y VALUES (1);")
+    var stmt = db.prepare("SELECT * FROM y;")
+    var names = stmt.column_names()
+    db.execute_batch("ALTER TABLE y RENAME COLUMN x TO renamed_column;")
+    for _ in stmt.query():
+        pass
+    assert_equal(names[0], "x")
+    assert_equal(stmt.column_name(0), "renamed_column")
+
+
 def test_get_status_is_zero_before_running() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 1")
@@ -982,6 +996,14 @@ def test_parameter_count_error_reports_given_count() raises:
         _ = db.one_column[Int64]("SELECT ?1 + ?2", [1, 2, 3, 4, 5])
     with assert_raises(contains="Invalid parameter count: got 1, expected 2"):
         _ = db.one_column[Int64]("SELECT ?1 + ?2", [1])
+
+
+def test_text_with_embedded_nul_is_read_in_full() raises:
+    """TEXT is sized by `sqlite3_column_bytes`, not `strlen`, so a NUL byte doesn't truncate it."""
+    var db = Connection.open_in_memory()
+    var s = db.one_column[String]("SELECT 'a' || char(0) || 'b'")
+    assert_equal(s.byte_length(), 3)
+    assert_equal(s, String("a\x00b"))
 
 
 def main() raises:

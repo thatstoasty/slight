@@ -2,29 +2,29 @@
 
 Measures the cost of:
 - Raw row scan        — `stmt.query()` iterating rows and reading columns by index.
-- Closure mapping      — `stmt.query[transform]()` mapping each row via an explicit closure.
-- Struct reflection     — `stmt.query[T]()` mapping each row via struct reflection.
-- one_row              — single-row convenience path on `Connection`.
+- Closure mapping     — `stmt.query[transform]()` mapping each row via an explicit function.
+- Struct reflection   — `stmt.query[T]()` mapping each row via struct reflection.
+- one_row             — single-row convenience path on `Connection`.
 
-Each `do()` closure builds its own 200-row table from scratch -- capturing a
-`Connection`/`Statement` from the outer function scope into the closure passed
-to `Bencher.iter` triggers a `SQLITE_MISUSE` crash specific to the benchmark
-harness, so table setup is included in every measurement here (mirroring how
-`bench_csvtab.mojo` rebuilds its virtual table on every iteration). Subtract
-`bench_query_raw_rows` from the others to estimate the relative cost of each
-mapping strategy over the same fixed table-setup cost.
+`run.mojo` opens one in-memory connection per module, creates the table(s)
+these benchmarks use, and passes a pointer to it as the benchmark input. Only
+the work inside each `do()` closure is timed; opening the connection and
+creating the tables are not.
+Here that is table `t` (id, name, value) with 200 rows. Each iteration
+prepares its statement, so prepare cost is included in every timing; compare
+against `bench_query_raw_rows` to see what each mapping strategy adds.
 
-Run from the workspace root::
+These functions have no `main`; `benchmarks/run.mojo` registers and runs them.
+From the workspace root::
 
-    pixi run mojo -D ASSERT=all -I . benchmarks/functions/bench_query.mojo
+    pixi run benchmarks
 """
 
 from std.benchmark import Bencher
+from slight.c.types import MutExternalPointer
 from slight.connection import Connection
 from slight.flags import PrepFlag
 from slight.row import Row
-
-comptime ROW_COUNT = 200
 
 
 @fieldwise_init
@@ -38,19 +38,6 @@ struct QueryRow(Copyable, Defaultable, Writable):
         self.name = ""
         self.value = 0.0
 
-def _build_insert_sql[count: Int]() -> String:
-    var sql = ""
-    comptime for i in range(count):
-        sql.write(t"INSERT INTO t (id, name, value) VALUES ({i}, 'row', {i});")
-    return sql^
-
-def _make_populated_connection() raises -> Connection:
-    var conn = Connection.open_in_memory()
-    conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
-    comptime sql = _build_insert_sql[ROW_COUNT]()
-    conn.execute_batch(sql)
-    return conn^
-
 
 def _to_query_row(row: Row) raises -> QueryRow:
     return QueryRow(
@@ -59,61 +46,51 @@ def _to_query_row(row: Row) raises -> QueryRow:
         value=row.get[Float64](2),
     )
 
+
 # ===----------------------------------------------------------------------=== #
 # Benchmark functions
 # ===----------------------------------------------------------------------=== #
 
 
-@parameter
-def bench_query_raw_rows(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then iterate all rows via `stmt.query()`,
-    reading columns by index."""
+def bench_query_raw_rows(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """Iterate all 200 rows via `stmt.query()`, reading columns by index."""
 
-    @parameter
-    def do() raises:
-        var stmt = conn.prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
+    def do() raises {imm conn}:
+        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
         for row in stmt.query():
             _ = row.get[Int](0)
             _ = row.get[String](1)
             _ = row.get[Float64](2)
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_query_mapped(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then map all rows into `QueryRow` via an
-    explicit closure."""
+def bench_query_mapped(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """Map all 200 rows into `QueryRow` via an explicit function (`query[transform]`)."""
 
-    @parameter
-    def do() raises:
-        var stmt = conn.prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
+    def do() raises {imm conn}:
+        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
         for _ in stmt.query[_to_query_row]():
             pass
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_query_typed_reflection(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then map all rows into `QueryRow` via struct
-    reflection (`query[T]`)."""
+def bench_query_typed_reflection(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """Map all 200 rows into `QueryRow` via struct reflection (`query[T]`)."""
 
-    @parameter
-    def do() raises:
-        var stmt = conn.prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
+    def do() raises {imm conn}:
+        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
         for _ in stmt.query[QueryRow]():
             pass
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_one_row(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then fetch one row via `Connection.one_row`."""
+def bench_one_row(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """Fetch one row by id via `Connection.one_row`."""
 
-    @parameter
-    def do() raises:
-        _ = conn.one_row[_to_query_row]("SELECT id, name, value FROM t WHERE id = 100")
+    def do() raises {imm conn}:
+        _ = conn[].one_row[_to_query_row]("SELECT id, name, value FROM t WHERE id = 100")
 
-    b.iter[do]()
+    b.iter(do)

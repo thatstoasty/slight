@@ -956,10 +956,30 @@ struct _sqlite3(Movable):
         comptime if _VARIADIC_ARGS_ON_STACK:
             if xLog and pArg:
                 return self._sqlite3_config(
-                    SQLITE_CONFIG_LOG, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, xLog.value(), pArg.value()
+                    SQLITE_CONFIG_LOG,
+                    _VARIADIC_PAD,
+                    _VARIADIC_PAD,
+                    _VARIADIC_PAD,
+                    _VARIADIC_PAD,
+                    _VARIADIC_PAD,
+                    _VARIADIC_PAD,
+                    _VARIADIC_PAD,
+                    xLog.value(),
+                    pArg.value(),
                 )
             # A NULL callback, so SQLite stops logging.
-            return self._sqlite3_config(SQLITE_CONFIG_LOG, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD)
+            return self._sqlite3_config(
+                SQLITE_CONFIG_LOG,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+            )
         else:
             if xLog and pArg:
                 return self._sqlite3_config(SQLITE_CONFIG_LOG, xLog.value(), pArg.value())
@@ -4179,7 +4199,17 @@ struct _sqlite3(Movable):
             zArg: The string that `zFormat`'s directive refers to.
         """
         comptime if _VARIADIC_ARGS_ON_STACK:
-            self._sqlite3_log(iErrCode, zFormat, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, zArg)
+            self._sqlite3_log(
+                iErrCode,
+                zFormat,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                zArg,
+            )
         else:
             self._sqlite3_log(iErrCode, zFormat, zArg)
 
@@ -4361,7 +4391,17 @@ struct _sqlite3(Movable):
         var f = self._sqlite3_vtab_config.value()
         comptime if _VARIADIC_ARGS_ON_STACK:
             # C promotes a variadic `int` to an 8-byte stack slot on Apple ARM64.
-            return f(db, op, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, _VARIADIC_PAD, Int64(value))
+            return f(
+                db,
+                op,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                Int64(value),
+            )
         else:
             return f(db, op, value)
 

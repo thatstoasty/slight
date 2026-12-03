@@ -78,8 +78,9 @@ def _c_char_ptr_to_string_span(var ptr: ImmExternalPointer[c_char]) -> CStringSp
     return CStringSpan(unsafe_from_ptr=ptr)
 
 
-def _c_uchar_ptr_to_string_span(var ptr: ImmExternalPointer[c_uchar]) -> CStringSpan[ImmUntrackedOrigin]:
-    return CStringSpan(unsafe_from_ptr=ptr.unsafe_bitcast[c_char]())
+def _sized_text(ptr: ImmExternalPointer[c_uchar], n: c_int) -> StringSpan[ImmUntrackedOrigin]:
+    """Views `n` bytes of SQLite-owned UTF-8 text, NUL bytes included."""
+    return StringSpan(unsafe_from_utf8=Span(unsafe_ptr=ptr.unsafe_bitcast[Byte](), length=Int(max(n, 0))))
 
 
 def _ptr_to_sqlite_malloc_string(var ptr: MutExternalPointer[c_char]) -> SqliteMallocString:
@@ -1147,7 +1148,7 @@ struct sqlite3(Movable):
         pStmt: MutPointer[sqlite3_stmt, stmt_origin],
         idx: c_int,
         value: MutOpaquePointer[value_origin],
-        mut typeStr: String,
+        typeStr: CStringSpan[ImmStaticOrigin],
         destructor_callback: ResultDestructorFn,
     ) raises FunctionUnavailableError -> SqliteResult:
         """Binding Values To Prepared Statements - Pointer.
@@ -1164,7 +1165,8 @@ struct sqlite3(Movable):
             pStmt: Prepared statement.
             idx: Index of the parameter (1-based).
             value: Pointer to application data.
-            typeStr: Type identifier string for the pointer.
+            typeStr: Type tag for the pointer. SQLite keeps this pointer and compares against it later, so it
+                must be a string literal, e.g. `"carray".as_c_string_span()`.
             destructor_callback: Destructor callback for the pointer data.
 
         Returns:
@@ -1173,7 +1175,7 @@ struct sqlite3(Movable):
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_bind_pointer`.
         """
-        return self.lib.sqlite3_bind_pointer[](pStmt, idx, value, typeStr.as_c_string_span().ptr(), destructor_callback)
+        return self.lib.sqlite3_bind_pointer[](pStmt, idx, value, typeStr.ptr(), destructor_callback)
 
     def bind_zeroblob[
         stmt_origin: MutOrigin, //
@@ -1458,12 +1460,14 @@ struct sqlite3(Movable):
 
     def column_text[
         stmt_origin: ImmOrigin, //
-    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin], iCol: c_int) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    ](self, pStmt: ImmPointer[sqlite3_stmt, stmt_origin], iCol: c_int) -> Optional[StringSpan[ImmUntrackedOrigin]]:
         """Retrieve column data as UTF-8 text.
 
         This function returns the value of the specified column as a UTF-8
         encoded string. The column is specified by its index (0-based) in
-        the result set.
+        the result set. The length comes from `sqlite3_column_bytes`, called
+        after `sqlite3_column_text` as SQLite requires, so text containing NUL
+        bytes is returned in full.
 
         Args:
             pStmt: Pointer to the prepared statement.
@@ -1472,7 +1476,10 @@ struct sqlite3(Movable):
         Returns:
             A StringSpan containing the column value as UTF-8 text, or None if the column is NULL.
         """
-        return self.lib.sqlite3_column_text(pStmt, iCol).map(_c_uchar_ptr_to_string_span)
+        guard case .some(ptr) = self.lib.sqlite3_column_text(pStmt, iCol) else:
+            return None
+        var n = self.lib.sqlite3_column_bytes(pStmt, iCol)
+        return _sized_text(ptr, n)
 
     def column_value(
         self, pStmt: MutExternalPointer[sqlite3_stmt], iCol: c_int
@@ -1984,7 +1991,7 @@ struct sqlite3(Movable):
         return self.lib.sqlite3_value_int64(value)
 
     def value_pointer(
-        self, value: MutExternalPointer[sqlite3_value], mut typeStr: String
+        self, value: MutExternalPointer[sqlite3_value], typeStr: CStringSpan[ImmStaticOrigin]
     ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Obtaining SQL Values - Pointer.
 
@@ -1994,7 +2001,8 @@ struct sqlite3(Movable):
 
         Args:
             value: Pointer to the sqlite3_value object.
-            typeStr: Type identifier string for the pointer.
+            typeStr: Type tag for the pointer. SQLite keeps this pointer and compares against it later, so it
+                must be a string literal, e.g. `"carray".as_c_string_span()`.
 
         Returns:
             The opaque pointer, or None if the pointer value cannot be retrieved. This may indicate that the type string does not match or the value is not a pointer.
@@ -2002,12 +2010,15 @@ struct sqlite3(Movable):
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_pointer`.
         """
-        return self.lib.sqlite3_value_pointer(value, typeStr.as_c_string_span().ptr())
+        return self.lib.sqlite3_value_pointer(value, typeStr.ptr())
 
-    def value_text(self, value: MutExternalPointer[sqlite3_value]) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    def value_text(self, value: MutExternalPointer[sqlite3_value]) -> Optional[StringSpan[ImmUntrackedOrigin]]:
         """Obtaining SQL Values - TEXT.
 
-        This routine extracts a text string from an sqlite3_value object.
+        This routine extracts a text string from an sqlite3_value object. The
+        length comes from `sqlite3_value_bytes`, called after
+        `sqlite3_value_text` as SQLite requires, so text containing NUL bytes
+        is returned in full.
 
         Args:
             value: Pointer to the sqlite3_value object.
@@ -2017,9 +2028,10 @@ struct sqlite3(Movable):
         """
         guard case .some(ptr) = self.lib.sqlite3_value_text(value) else:
             return None
-        return CStringSpan(unsafe_from_ptr=ptr.unsafe_bitcast[c_char]())
+        var n = self.lib.sqlite3_value_bytes(value)
+        return _sized_text(ptr, n)
 
-    def value_bytes(self, value: MutExternalPointer[sqlite3_value]) -> SqliteResult:
+    def value_bytes(self, value: MutExternalPointer[sqlite3_value]) -> c_int:
         """Size Of A BLOB Or TEXT Value In Bytes.
 
         This routine returns the number of bytes in a BLOB or TEXT value.
@@ -2314,7 +2326,7 @@ struct sqlite3(Movable):
         self,
         ctx: MutPointer[sqlite3_context, origin],
         ptr: MutOpaquePointer[ptr_origin],
-        mut typeStr: String,
+        typeStr: CStringSpan[ImmStaticOrigin],
         destructor_callback: ResultDestructorFn,
     ) raises FunctionUnavailableError:
         """Set The Result Of A Function To A Pointer.
@@ -2327,13 +2339,14 @@ struct sqlite3(Movable):
         Args:
             ctx: SQL function context.
             ptr: The pointer value.
-            typeStr: Type identifier string for the pointer.
+            typeStr: Type tag for the pointer. SQLite keeps this pointer and compares against it later, so it
+                must be a string literal, e.g. `"carray".as_c_string_span()`.
             destructor_callback: Callback to free the pointer.
 
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_result_pointer`.
         """
-        self.lib.sqlite3_result_pointer(ctx, ptr, typeStr.as_c_string_span().ptr(), destructor_callback)
+        self.lib.sqlite3_result_pointer(ctx, ptr, typeStr.ptr(), destructor_callback)
 
     def result_zeroblob[origin: MutOrigin, //](self, ctx: MutPointer[sqlite3_context, origin], n: c_int):
         """Set The Result Of A Function To A Zero-filled BLOB.
@@ -2549,7 +2562,7 @@ struct sqlite3(Movable):
             db: Database connection.
             zFile: Path to the extension library file.
             zProc: Entry point name (None to use default).
-            pzErrMsg: Output parameter for error message (must be freed with free()).
+            pzErrMsg: Output parameter for error message (must be freed with `sqlite3_free`).
 
         Returns:
             Result code (SQLITE_OK on success).

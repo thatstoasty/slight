@@ -588,18 +588,24 @@ struct InnerConnection(
         # The copy is destroyed and freed by `_typed_destructor[...]` when the
         # function is removed or when the connection is closed.
         var pAppPtr = _ptr_copy(pApp)
-        return sqlite_ffi()[].create_window_function(
-            self.unsafe_ptr(),
-            fn_name,
-            c_int(n_arg),
-            flags.value,
-            pAppPtr.unsafe_bitcast[NoneType](),
-            _call_step_callback[init_fn, step_fn],
-            _call_final_callback[init_fn, final_fn],
-            _call_value_callback[value_fn],
-            _call_inverse_callback[inverse_fn],
-            _typed_destructor[P],
-        )
+        try:
+            return sqlite_ffi()[].create_window_function(
+                self.unsafe_ptr(),
+                fn_name,
+                c_int(n_arg),
+                flags.value,
+                pAppPtr.unsafe_bitcast[NoneType](),
+                _call_step_callback[init_fn, step_fn],
+                _call_final_callback[init_fn, final_fn],
+                _call_value_callback[value_fn],
+                _call_inverse_callback[inverse_fn],
+                _typed_destructor[P],
+            )
+        except e:
+            # `sqlite3_create_window_function` is unavailable, so SQLite never took the copy.
+            # (When SQLite itself rejects the call, it runs `_typed_destructor` on it.)
+            _typed_destructor[P](pAppPtr.unsafe_bitcast[NoneType]())
+            raise e^
 
     def create_window_function[
         A: CopyDestructible,
@@ -712,7 +718,7 @@ struct InnerConnection(
         try:
             result = sqlite_ffi()[].create_module(self.unsafe_ptr(), module_name, module.unsafe_ptr())
         except e:
-            # SQLite never saw the module, so free it here.
+            # `sqlite3_create_module_v2` is unavailable, so SQLite never saw the module.
             dealloc(module^)
             raise e^
         self.modules.append(module^)
@@ -1171,9 +1177,14 @@ struct InnerConnection(
         else:
             flags |= DeserializationFlag.RESIZEABLE
 
-        self.raise_if_error(
-            sqlite_ffi()[].deserialize(self.unsafe_ptr(), schema, buf, Int64(size), Int64(max(size, 1)), flags),
-        )
+        var result: SqliteResult
+        try:
+            result = sqlite_ffi()[].deserialize(self.unsafe_ptr(), schema, buf, Int64(size), Int64(max(size, 1)), flags)
+        except e:
+            # `sqlite3_deserialize` is unavailable, so SQLite never took ownership of `buf`.
+            sqlite_ffi()[].free(raw)
+            raise e^
+        self.raise_if_error(result)
 
     def wal_checkpoint(mut self, var schema: Optional[String] = None) raises SlightError:
         """Checkpoints the write-ahead log using the default (passive) mode.

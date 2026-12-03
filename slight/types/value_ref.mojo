@@ -47,9 +47,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
                 guard case .some(text) = sqlite_ffi()[].value_text(value) else:
                     self = Self.null()
                     return
-                self = (
-                    ValueRef[ImmUntrackedOrigin].text(StringSpan(unsafe_from_utf8=text)).unsafe_origin_cast[Self.stmt]()
-                )
+                self = ValueRef[ImmUntrackedOrigin].text(text).unsafe_origin_cast[Self.stmt]()
             case .blob:
                 guard case .some(blob) = sqlite_ffi()[].value_blob(value) else:
                     self = Self.null()

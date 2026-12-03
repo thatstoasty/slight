@@ -182,7 +182,9 @@ struct Statement[conn: MutOrigin](Movable):
         """
         var text = self.stmt.unsafe_column_text(idx)
         return StringSpan(
-            unsafe_from_utf8=CStringSpan(unsafe_from_ptr=text.ptr().unsafe_origin_cast[origin_of(self)]())
+            unsafe_from_utf8=Span(
+                unsafe_ptr=text.unsafe_ptr().unsafe_origin_cast[origin_of(self)](), length=text.byte_length()
+            )
         )
 
     def unsafe_column_blob(self, idx: UInt) raises -> Span[Byte, origin_of(self)]:
@@ -265,14 +267,14 @@ struct Statement[conn: MutOrigin](Movable):
         else:
             raise self.connection[].decode_error(r)
 
-    def reset(mut self) raises:
+    def reset(mut self) raises SqliteError:
         """Resets the statement to its initial state for re-execution.
 
         This allows the statement to be executed again with the same or different
         bound parameter values.
 
         Raises:
-            Error: If the reset operation fails.
+            SqliteError: If the reset operation fails.
         """
         self.connection[].raise_if_error(self.stmt.reset())
 
@@ -704,14 +706,35 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.expanded_sql().map(_sqlite_str_to_string)
 
-    def column_name(self, idx: UInt) raises InvalidColumnIndexError -> StringSpan[origin_of(self)]:
+    def column_name(self, idx: UInt) raises InvalidColumnIndexError -> String:
         """Returns the name of the column at the specified index.
+
+        The name is copied: SQLite frees its own copy when the statement is
+        finalized or automatically re-prepared (for example by `step()` after a
+        schema change), so a borrowed view could dangle.
 
         Args:
             idx: The column index (0-based).
 
         Returns:
-            The name of the column as a StringSpan.
+            The name of the column.
+
+        Raises:
+            InvalidColumnIndexError: If the column index is out of bounds.
+        """
+        return String(self._column_name_span(idx))
+
+    def _column_name_span(self, idx: UInt) raises InvalidColumnIndexError -> StringSpan[origin_of(self)]:
+        """Borrows the name of the column at `idx` from SQLite.
+
+        Only valid until the statement is stepped, reset, finalized or
+        re-prepared; callers must not keep it past the current call.
+
+        Args:
+            idx: The column index (0-based).
+
+        Returns:
+            The name of the column, borrowing SQLite memory.
 
         Raises:
             InvalidColumnIndexError: If the column index is out of bounds.
@@ -739,7 +762,7 @@ struct Statement[conn: MutOrigin](Movable):
         for i in range(self.column_count()):
             # Note: `column_name` is only fallible if `i` is out of bounds,
             # which we've already checked.
-            if eq_ignore_ascii_case(name.as_bytes(), self.column_name(UInt(i)).as_bytes()):
+            if eq_ignore_ascii_case(name.as_bytes(), self._column_name_span(UInt(i)).as_bytes()):
                 return UInt(i)
 
         raise InvalidColumnNameError(String(name))
@@ -832,12 +855,13 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.reset_status(status)
 
-    def column_names(self) raises InvalidColumnIndexError -> List[StringSpan[origin_of(self)]]:
+    def column_names(self) raises InvalidColumnIndexError -> List[String]:
         """Get all the column names in the result set of the prepared statement.
 
-        If associated DB schema can be altered concurrently, you should make
-        sure that current statement has already been stepped once before
-        calling this method.
+        The names are copied, so they stay valid after the statement is
+        stepped, re-prepared or finalized. If the schema can change
+        concurrently, step the statement once before calling this, so the
+        names reflect the schema the statement actually runs against.
 
         Returns:
             A list of column names.
@@ -846,7 +870,7 @@ struct Statement[conn: MutOrigin](Movable):
             InvalidColumnIndexError: If a column index is out of bounds.
         """
         var n = self.column_count()
-        var cols = List[StringSpan[origin_of(self)]](capacity=Int(n))
+        var cols = List[String](capacity=Int(n))
         for i in range(n):
             cols.append(self.column_name(i))
         return cols^

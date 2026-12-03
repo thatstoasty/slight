@@ -9,6 +9,7 @@ Note: Mojo does not currently have Mutex/Condvar, so this implementation uses
 a simple spin-wait with `sleep` instead of condition-variable signaling.
 """
 
+from std.atomic import Atomic
 from std.ffi import c_int
 from std.utils.lock import SpinWaiter
 
@@ -30,15 +31,15 @@ def _unlock_notify_cb(
     """C-compatible unlock-notify callback.
 
     Called by SQLite when the blocking connection's transaction is finished.
-    Iterates over each notification argument and sets its fired flag to True.
+    Iterates over each notification argument and sets its fired flag. This may run on
+    another thread than the waiter, so the flag is atomic.
 
     Args:
-        ap_arg: Array of opaque pointers, each pointing to a Bool flag.
+        ap_arg: Array of opaque pointers, each pointing to an `Atomic[UInt8]` flag.
         n_arg: Number of entries in the array.
     """
     for i in range(Int(n_arg)):
-        var flag_ptr = ap_arg[unsafe_offset=i].unsafe_bitcast[Bool]()
-        flag_ptr[] = True
+        ap_arg[unsafe_offset=i].unsafe_bitcast[Atomic[UInt8]]()[].store(1)
 
 
 def is_locked[conn_origin: ImmOrigin, //](db: ImmPointer[sqlite3_connection, conn_origin], rc: SqliteResult) -> Bool:
@@ -77,7 +78,8 @@ def wait_for_unlock_notify[
         registering the notification fails. Returns SQLITE_LOCKED_SHAREDCACHE
         if the loaded libsqlite3 does not provide `sqlite3_unlock_notify`.
     """
-    var fired = False
+    # Set from `_unlock_notify_cb`, possibly on another thread, while this one polls it.
+    var fired = Atomic[UInt8](0)
     var notify_arg = Pointer(to=fired).unsafe_bitcast[NoneType]()
 
     var rc: SqliteResult
@@ -96,7 +98,7 @@ def wait_for_unlock_notify[
     )
     if rc == SqliteResult.OK:
         var waiter = SpinWaiter()
-        while not fired:
+        while fired.load() == 0:
             waiter.wait()
 
     return rc

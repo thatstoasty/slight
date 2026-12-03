@@ -5,6 +5,7 @@ from std.sys import argv
 from std.pathlib import Path
 
 from slight import Connection
+from slight.c.types import MutExternalPointer
 from slight.vtab.csvtab import load_module
 
 from functions.bench_csvtab import CSVTabBenchContext, bench_csvtab_full_scan, bench_csvtab_count, bench_csvtab_filter, bench_csvtab_create_and_drop
@@ -54,7 +55,6 @@ def run_benchmarks(mut m: Bench) raises:
 def capture_report(mut m: Bench) raises -> String:
     var os = Python.import_module("os")
     var sys_py = Python.import_module("sys")
-    var io = Python.import_module("io")
 
     # Create pipe
     var r_w = os.pipe()  # Returns (r, w) tuple
@@ -296,42 +296,25 @@ def _build_insert_iteration_bench_data_sql[count: Int]() -> String:
     return sql^
 
 
-def run[func: def (mut Bencher, String) raises capturing, name: String](mut m: Bench, data: String) raises:
-    m.bench_with_input[String, func](BenchId(name), data, [get_gbs_measure(data)])
+def run[F: def(mut Bencher) raises -> None](mut m: Bench, func: F, name: String) raises:
+    m.bench_function(func, BenchId(name))
 
 
-def run[func: def (mut Bencher) raises capturing, name: String](mut m: Bench) raises:
-    m.bench_function[func](BenchId(name))
+def run[
+    F: def(mut Bencher, MutExternalPointer[Connection]) raises -> None
+](mut m: Bench, func: F, name: String, mut conn: Connection) raises:
+    # Benchmarks get their input read-only, so they receive a pointer to mutate the connection through.
+    m.bench_with_input(func, BenchId(name), MutPointer(to=conn).unsafe_origin_cast[MutUntrackedOrigin]())
 
 
 def _bytes_measure(n_bytes: Int) raises -> ThroughputMeasure:
     return ThroughputMeasure(BenchMetric.bytes, n_bytes)
 
 
-def run[
-    func: def (mut Bencher, String) raises capturing,
-    name: String,
-](mut m: Bench, csv_path: String, file_bytes: Int) raises:
-    m.bench_with_input[String, func](BenchId(name), csv_path, [_bytes_measure(file_bytes)])
-
-
-comptime CSVTabBenchFn[origin: ImmOrigin] = def (mut Bencher, CSVTabBenchContext[origin]) raises capturing thin
-
 def run_with_context[
-    origin: ImmOrigin, //,
-    func: CSVTabBenchFn[origin],
-    name: String,
-](mut m: Bench, ctx: CSVTabBenchContext[origin]) raises:
-    m.bench_with_input[T=CSVTabBenchContext[origin], bench_fn=func](BenchId(name), ctx, [_bytes_measure(ctx.file_bytes)])
-
-
-comptime ExecuteBenchFn = def (mut Bencher, Connection) raises capturing
-
-def run[
-    func: def (mut Bencher, Connection) raises capturing,
-    name: String,
-](mut m: Bench, conn: Connection) raises:
-    m.bench_with_input[T=Connection, bench_fn=func](BenchId(name), conn)
+    F: def(mut Bencher, CSVTabBenchContext) raises -> None
+](mut m: Bench, func: F, name: String, ctx: CSVTabBenchContext) raises:
+    m.bench_with_input(func, BenchId(name), ctx, [_bytes_measure(ctx.file_bytes)])
 
 
 def main() raises:
@@ -352,52 +335,54 @@ def main() raises:
             t"CREATE VIRTUAL TABLE t USING csv(filename='{csv_path}', header=yes)"
         )
 
-        var csv_tab_context = CSVTabBenchContext(csv_path, file_bytes, Pointer(to=conn))
-        run_with_context[bench_csvtab_full_scan[origin_of(conn)], "csvtab_full_scan"](bench, csv_tab_context)
-        run_with_context[bench_csvtab_count[origin_of(conn)], "csvtab_count"](bench, csv_tab_context)
-        run_with_context[bench_csvtab_filter[origin_of(conn)], "csvtab_filter"](bench, csv_tab_context)
-        run_with_context[bench_csvtab_create_and_drop[origin_of(conn)], "csvtab_connect"](bench, csv_tab_context)
+        var csv_tab_context = CSVTabBenchContext(
+            csv_path, file_bytes, MutPointer(to=conn).unsafe_origin_cast[MutUntrackedOrigin]()
+        )
+        run_with_context(bench, bench_csvtab_full_scan, "csvtab_full_scan", csv_tab_context)
+        run_with_context(bench, bench_csvtab_count, "csvtab_count", csv_tab_context)
+        run_with_context(bench, bench_csvtab_filter, "csvtab_filter", csv_tab_context)
+        run_with_context(bench, bench_csvtab_create_and_drop, "csvtab_connect", csv_tab_context)
 
     # execute / execute_batch
     with Connection.open_in_memory() as conn:
         conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
-        run[bench_connect_overhead, "connect_overhead"](bench)
-        run[bench_execute_single_insert, "execute_single_insert"](bench, conn)
-        run[bench_execute_batch, "execute_batch"](bench, conn)
+        run(bench, bench_connect_overhead, "connect_overhead")
+        run(bench, bench_execute_single_insert, "execute_single_insert", conn)
+        run(bench, bench_execute_batch, "execute_batch", conn)
 
     # prepare / bind / reset
     with Connection.open_in_memory() as conn:
         conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
-        run[bench_prepare, "statement_prepare"](bench, conn)
-        run[bench_bind_positional, "statement_bind_positional"](bench, conn)
-        run[bench_bind_named, "statement_bind_named"](bench, conn)
-        run[bench_reset_and_rebind, "statement_reset_and_rebind"](bench, conn)
+        run(bench, bench_prepare, "statement_prepare", conn)
+        run(bench, bench_bind_positional, "statement_bind_positional", conn)
+        run(bench, bench_bind_named, "statement_bind_named", conn)
+        run(bench, bench_reset_and_rebind, "statement_reset_and_rebind", conn)
 
     # row iteration / mapping
     with Connection.open_in_memory() as conn:
         conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
         comptime sql = _build_insert_iteration_bench_data_sql[200]()
         conn.execute_batch(sql)
-        run[bench_query_raw_rows, "query_raw_rows"](bench, conn)
-        run[bench_query_mapped, "query_mapped"](bench, conn)
-        run[bench_query_typed_reflection, "query_typed_reflection"](bench, conn)
-        run[bench_one_row, "query_one_row"](bench, conn)
+        run(bench, bench_query_raw_rows, "query_raw_rows", conn)
+        run(bench, bench_query_mapped, "query_mapped", conn)
+        run(bench, bench_query_typed_reflection, "query_typed_reflection", conn)
+        run(bench, bench_one_row, "query_one_row", conn)
 
     # transactions / savepoints
     with Connection.open_in_memory() as conn:
         conn.execute_batch("CREATE TABLE t (id INTEGER)")
-        run[bench_transaction_commit, "transaction_commit"](bench, conn)
-        run[bench_transaction_rollback, "transaction_rollback"](bench, conn)
-        run[bench_savepoint_nested, "savepoint_nested"](bench, conn)
+        run(bench, bench_transaction_commit, "transaction_commit", conn)
+        run(bench, bench_transaction_rollback, "transaction_rollback", conn)
+        run(bench, bench_savepoint_nested, "savepoint_nested", conn)
 
     # scalar / aggregate / window functions
     with Connection.open_in_memory() as conn:
         comptime sql = _build_insert_function_bench_data_sql[200]()
         conn.execute_batch("CREATE TABLE t (value INTEGER)")
         conn.execute_batch(sql)
-        run[bench_udf_registration, "udf_registration"](bench)
-        run[bench_scalar_udf, "scalar_udf"](bench, conn)
-        run[bench_aggregate_udf, "aggregate_udf"](bench, conn)
-        run[bench_window_udf, "window_udf"](bench, conn)
+        run(bench, bench_udf_registration, "udf_registration")
+        run(bench, bench_scalar_udf, "scalar_udf", conn)
+        run(bench, bench_aggregate_udf, "aggregate_udf", conn)
+        run(bench, bench_window_udf, "window_udf", conn)
 
     run_benchmarks(bench)

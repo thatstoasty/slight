@@ -159,8 +159,8 @@ struct Context(Boolable, Movable, Sized):
         debug_assert(idx < len(self), "Argument index out of bounds")
         return sqlite_ffi()[].value_double(self._args[idx])
 
-    def get_text(self, idx: Int) -> Optional[CStringSpan[origin_of(self)]]:
-        """Returns the `idx`th argument as a CStringSpan.
+    def get_text(self, idx: Int) -> Optional[StringSpan[origin_of(self)]]:
+        """Returns the `idx`th argument as a StringSpan.
 
         This calls `sqlite3_value_text` directly. The returned slice
         references memory managed by SQLite and is valid for the duration
@@ -170,7 +170,7 @@ struct Context(Boolable, Movable, Sized):
             idx: The 0-based argument index.
 
         Returns:
-            The argument value as a CStringSpan.
+            The argument value as a StringSpan, NUL bytes included.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
         guard case .some(text) = sqlite_ffi()[].value_text(self._args[idx]) else:
@@ -178,8 +178,10 @@ struct Context(Boolable, Movable, Sized):
 
         # We're laundering the origin here. It should be safe because the value should
         # live as long as the context is alive. That conveys more information than using an external origin.
-        return CStringSpan(
-            unsafe_from_ptr=text.ptr().unsafe_bitcast[c_char]().unsafe_origin_cast[origin_of(self)](),
+        return StringSpan(
+            unsafe_from_utf8=Span(
+                unsafe_ptr=text.unsafe_ptr().unsafe_origin_cast[origin_of(self)](), length=text.byte_length()
+            )
         )
 
     def get_blob(self, idx: Int) -> Optional[Span[Byte, origin_of(self)]]:

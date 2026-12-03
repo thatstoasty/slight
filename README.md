@@ -145,7 +145,6 @@ def main() raises:
 
 ```mojo
 from slight.connection import Connection
-from slight import Int, String
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -167,7 +166,6 @@ def main() raises:
 
 ```mojo
 from slight.connection import Connection
-from slight import Int, String
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -190,7 +188,6 @@ def main() raises:
 ```mojo
 from slight.connection import Connection
 from slight.row import Row
-from slight import Int, String
 
 # `Defaultable` is required for the reflection-based `query[User]()` below:
 # it lets slight default-construct the struct before filling in each field.

@@ -66,7 +66,7 @@ struct RawStatement(
         """
         return sqlite_ffi()[].column_double(self.unsafe_ptr(), Int32(idx))
 
-    def unsafe_column_text(self, idx: UInt) raises -> CStringSpan[origin_of(self)]:
+    def unsafe_column_text(self, idx: UInt) raises -> StringSpan[origin_of(self)]:
         """Returns the value of the specified column as a borrowed text string.
 
         **Unsafe: the returned span borrows memory owned by SQLite.** SQLite
@@ -94,7 +94,11 @@ struct RawStatement(
             # TODO: Switch to Slight specific error.
             raise Error("Unexpected SQLITE_TEXT column type with NULL data.")
 
-        return CStringSpan(unsafe_from_ptr=text.ptr().unsafe_origin_cast[origin_of(self)]())
+        return StringSpan(
+            unsafe_from_utf8=Span(
+                unsafe_ptr=text.unsafe_ptr().unsafe_origin_cast[origin_of(self)](), length=text.byte_length()
+            )
+        )
 
     def unsafe_column_blob(self, idx: UInt) raises -> Span[Byte, origin_of(self)]:
         """Returns the value of the specified column as borrowed binary data.

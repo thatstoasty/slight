@@ -14,6 +14,24 @@ from slight.api import sqlite_ffi
 from slight.error import SqliteError, SlightError
 from slight.c.types import MutExternalPointer, sqlite3_blob
 from slight.connection import Connection
+from slight.result import SqliteResult
+
+
+def _blob_c_int(value: Int) raises SqliteError -> c_int:
+    """Narrows a BLOB length or offset to the `int` SQLite's incremental BLOB API takes.
+
+    Args:
+        value: The length or offset.
+
+    Returns:
+        `value` as a `c_int`.
+
+    Raises:
+        SqliteError: With `SQLITE_TOOBIG` if `value` does not fit, rather than letting it wrap.
+    """
+    if value > Int(Int32.max):
+        raise SqliteError(SqliteResult.TOO_BIG, "BLOB length or offset exceeds the 2^31 - 1 byte limit")
+    return c_int(value)
 
 
 @fieldwise_init
@@ -94,12 +112,16 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             offset: The offset within the BLOB to start reading from.
 
         Raises:
-            SqliteError: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails, or with `SQLITE_TOOBIG` if
+                `len(buffer)` or `offset` exceeds 2^31 - 1.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_read`.
         """
         self._conn[].raise_if_error(
             sqlite_ffi()[].blob_read(
-                self.unsafe_ptr(), buffer.unsafe_ptr().unsafe_bitcast[NoneType](), c_int(len(buffer)), c_int(offset)
+                self.unsafe_ptr(),
+                buffer.unsafe_ptr().unsafe_bitcast[NoneType](),
+                _blob_c_int(len(buffer)),
+                _blob_c_int(offset),
             )
         )
 
@@ -135,15 +157,16 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             offset: The offset within the BLOB to start writing at.
 
         Raises:
-            SqliteError: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails, or with `SQLITE_TOOBIG` if
+                `len(data)` or `offset` exceeds 2^31 - 1.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_write`.
         """
         self._conn[].raise_if_error(
             sqlite_ffi()[].blob_write(
                 self.unsafe_ptr(),
                 data.unsafe_ptr().unsafe_bitcast[NoneType](),
-                c_int(len(data)),
-                c_int(offset),
+                _blob_c_int(len(data)),
+                _blob_c_int(offset),
             )
         )
 
