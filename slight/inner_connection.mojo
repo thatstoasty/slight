@@ -96,6 +96,15 @@ def _free_module(var module: Allocation[sqlite3_module]):
     dealloc(module^)
 
 
+def _leak_module(var module: Allocation[sqlite3_module]):
+    """Intentionally retain a module allocation when SQLite refuses close.
+
+    Args:
+        module: The module allocation SQLite may still reference.
+    """
+    _ = module^.unsafe_leak()
+
+
 @fieldwise_init
 @explicit_destroy("InnerConnection must be explicitly destroyed. Use self.close() to destroy.")
 struct InnerConnection(Deinitable where False, Movable):
@@ -126,15 +135,17 @@ struct InnerConnection(Deinitable where False, Movable):
         Raises:
             Will return an `Error` if the underlying SQLite open call fails.
         """
-        var ptr = MutExternalPointer[sqlite3_connection].unsafe_dangling()
+        var ptr: Optional[MutExternalPointer[sqlite3_connection]] = None
         var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags.value, None)
         if result != SQLite3Result.OK:
             # sqlite3_open_v2 may return an allocated handle even when opening
             # fails. SQLite requires that handle to be closed by the caller.
             if ptr:
-                _ = sqlite_ffi()[].close(Pointer(to=ptr))
+                _ = sqlite_ffi()[].close(ptr.value())
             raise Error(t"Could not open database: {String(result)}")
-        self.db = ptr
+        if not ptr:
+            raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
+        self.db = ptr.value()
         self.modules = []
         self.closed = False
 
@@ -184,7 +195,8 @@ struct InnerConnection(Deinitable where False, Movable):
         If SQLite returns SQLITE_BUSY (for example, because a statement, BLOB, or
         backup is still outstanding), the connection and its borrowed virtual
         table module allocations remain owned and this method may be retried.
-        Module allocations are released only after SQLite reports SQLITE_OK.
+        On success, the wrapper remains responsible for module allocations until
+        it is explicitly destroyed.
 
         Returns:
             SQLITE_OK when closed, otherwise the SQLite result code. In particular,
@@ -195,7 +207,6 @@ struct InnerConnection(Deinitable where False, Movable):
 
         var result = sqlite_ffi()[].close(self.unsafe_ptr())
         if result == SQLite3Result.OK:
-            self.modules^.deinit_with(_free_module)
             self.closed = True
         return result
 
@@ -203,14 +214,23 @@ struct InnerConnection(Deinitable where False, Movable):
         """Closes the SQLite connection, consuming this wrapper.
 
         Prefer `try_close()` when outstanding SQLite resources may require the
-        caller to retry. If destruction proceeds after SQLITE_BUSY, the wrapper
-        cannot be recovered; its SQLite handle and borrowed module allocations
-        are deliberately not freed, avoiding use-after-free inside SQLite.
+        caller to retry. If destruction proceeds after SQLITE_BUSY, SQLite still
+        owns a live connection; module allocations are intentionally leaked so
+        that SQLite cannot dereference freed module memory.
 
         Returns:
             The SQLite3Result code from SQLite.
         """
-        return self^.try_close()
+        if self.closed:
+            self.modules^.deinit_with(_free_module)
+            return SQLite3Result.OK
+
+        var result = sqlite_ffi()[].close(self.unsafe_ptr())
+        if result == SQLite3Result.OK:
+            self.modules^.deinit_with(_free_module)
+        else:
+            self.modules^.deinit_with(_leak_module)
+        return result
 
     def interrupt(mut self) -> None:
         """Interrupts the longest-running query currently executing on this
