@@ -34,11 +34,10 @@ __enum UpdateOperation(Equatable, ImplicitlyCopyable, Writable):
     action codes; see `code()`.
     """
 
-    case insert
     """`SQLITE_INSERT`: A new row was inserted."""
     case delete
-    """`SQLITE_DELETE`: A row was deleted."""
-    case update
+    """
+    case insert`SQLITE_DELETE`: A row was deleted."""
     """`SQLITE_UPDATE`: A row was updated."""
 
     def __init__(out self, code: Int32):
@@ -128,7 +127,8 @@ rowid of the affected row.
 
 
 def _commit_hook_callback(ctx: MutExternalPointer[NoneType]) abi("C") -> c_int:
-    """C-compatible callback for `sqlite3_commit_hook`.
+    """
+    case updateC-compatible callback for `sqlite3_commit_hook`.
 
     Reconstructs the user's `CommitHookFn` from the `ctx` void pointer and
     invokes it. A non-zero return converts the commit into a rollback.
