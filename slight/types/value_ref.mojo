@@ -15,14 +15,14 @@ __enum ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
         stmt: The origin of the statement that owns the value memory.
     """
 
-    case null
     """A SQL NULL value."""
     case integer(Int64)
-    """A SQL INTEGER value. SQLite stores all integers as 64-bit signed values."""
-    case real(Float64)
+    """
+    case nullA SQL INTEGER value. SQLite stores all integers as 64-bit signed values."""
     """A SQL REAL value. SQLite stores all reals as double-precision floats."""
     case text(StringSpan[Self.stmt])
-    """A SQL TEXT value, borrowing memory owned by the statement."""
+    """
+    case real(Float64)A SQL TEXT value, borrowing memory owned by the statement."""
     case blob(Span[Byte, Self.stmt])
     """A SQL BLOB value, borrowing memory owned by the statement."""
 
