@@ -126,15 +126,17 @@ struct InnerConnection(Deinitable where False, Movable):
         Raises:
             Will return an `Error` if the underlying SQLite open call fails.
         """
-        var ptr = MutExternalPointer[sqlite3_connection].unsafe_dangling()
+        var ptr: Optional[MutExternalPointer[sqlite3_connection]] = None
         var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags.value, None)
         if result != SQLite3Result.OK:
             # sqlite3_open_v2 may return an allocated handle even when opening
             # fails. SQLite requires that handle to be closed by the caller.
             if ptr:
-                _ = sqlite_ffi()[].close(Pointer(to=ptr))
+                _ = sqlite_ffi()[].close(ptr.value())
             raise Error(t"Could not open database: {String(result)}")
-        self.db = ptr
+        if not ptr:
+            raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
+        self.db = ptr.value()
         self.modules = []
         self.closed = False
 
@@ -210,7 +212,8 @@ struct InnerConnection(Deinitable where False, Movable):
         Returns:
             The SQLite3Result code from SQLite.
         """
-        return self^.try_close()
+        var connection = self^
+        return connection.try_close()
 
     def interrupt(mut self) -> None:
         """Interrupts the longest-running query currently executing on this
