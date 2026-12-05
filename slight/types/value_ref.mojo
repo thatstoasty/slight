@@ -16,15 +16,15 @@ __enum ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
     """
 
     """A SQL NULL value."""
+    case null
+    """A SQL INTEGER value. SQLite stores all integers as 64-bit signed values."""
     case integer(Int64)
-    """
-    case nullA SQL INTEGER value. SQLite stores all integers as 64-bit signed values."""
     """A SQL REAL value. SQLite stores all reals as double-precision floats."""
+    case real(Float64)
+    """A SQL TEXT value, borrowing memory owned by the statement."""
     case text(StringSpan[Self.stmt])
-    """
-    case real(Float64)A SQL TEXT value, borrowing memory owned by the statement."""
-    case blob(Span[Byte, Self.stmt])
     """A SQL BLOB value, borrowing memory owned by the statement."""
+    case blob(Span[Byte, Self.stmt])
 
     def __init__(out self, value: MutExternalPointer[sqlite3_value]):
         """Reads a `ValueRef` from a raw `sqlite3_value` pointer.
