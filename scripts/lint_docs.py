@@ -19,13 +19,6 @@ COMMAND = [
 # Mojo 1.2.0's doc diagnostic reports __enum cases as undocumented even when
 # the case has an immediately attached docstring. Validate those declarations
 # directly while retaining strict failure for every other diagnostic.
-ENUM_CASE_FILES = {
-    Path("slight/hooks.mojo"),
-    Path("slight/limits.mojo"),
-    Path("slight/transaction.mojo"),
-    Path("slight/types/value.mojo"),
-    Path("slight/types/value_ref.mojo"),
-}
 MISSING_DOC = re.compile(
     r"^(?P<file>.+?\.mojo):(?P<line>\d+):\d+: "
     r"(?:warning|error): public symbol '(?P<symbol>[^']+)' is missing a doc string",
@@ -34,10 +27,6 @@ MISSING_DOC = re.compile(
 
 
 def is_documented_enum_case(path: Path, line_number: int, symbol: str) -> bool:
-    relative = path.resolve().relative_to(ROOT)
-    if relative not in ENUM_CASE_FILES:
-        return False
-
     lines = path.read_text(encoding="utf-8").splitlines()
     index = line_number - 1
     if index < 0 or index + 1 >= len(lines):
