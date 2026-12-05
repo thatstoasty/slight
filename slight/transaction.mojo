@@ -12,15 +12,15 @@ __enum TransactionBehavior(Equatable, ImplicitlyCopyable):
     See [BEGIN TRANSACTION](http://www.sqlite.org/lang_transaction.html) for details.
     """
 
+    case deferred
     """DEFERRED means that the transaction does not actually start until the
     database is first accessed."""
-    case deferred
+    case immediate
     """IMMEDIATE cause the database connection to start a new write
     immediately, without waiting for a writes statement."""
-    case immediate
+    case exclusive
     """EXCLUSIVE prevents other database connections from reading the database
     while the transaction is underway."""
-    case exclusive
 
     def __eq__(self, other: Self) -> Bool:
         """Check if two values are equal.
