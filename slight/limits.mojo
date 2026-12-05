@@ -18,44 +18,43 @@ __enum Limit(ImplicitlyCopyable, Writable):
     """
 
     """The maximum size of any string or BLOB or table row, in bytes."""
+    case length
 
+    """The maximum length of an SQL statement, in bytes."""
     case sql_length
-    """
-    case lengthThe maximum length of an SQL statement, in bytes."""
 
     """The maximum number of columns in a table definition or in the result set
     of a SELECT or the maximum number of columns in an index or in an
     ORDER BY or GROUP BY clause."""
 
     case expr_depth
-    """
-    case columnThe maximum depth of the parse tree on any expression."""
+    """The maximum depth of the parse tree on any expression."""
 
+    case compound_select
     """The maximum number of terms in a compound SELECT statement."""
 
     case vdbe_op
-    """
-    case compound_selectThe maximum number of instructions in a virtual machine program used to
+    """The maximum number of instructions in a virtual machine program used to
     implement an SQL statement."""
 
+    case function_arg
     """The maximum number of arguments on a function."""
 
     case attached
-    """
-    case function_argThe maximum number of attached databases."""
+    """The maximum number of attached databases."""
 
+    case like_pattern_length
     """The maximum length of the pattern argument to the LIKE or GLOB
     operators."""
 
     case variable_number
-    """
-    case like_pattern_lengthThe maximum index number of any parameter in an SQL statement."""
+    """The maximum index number of any parameter in an SQL statement."""
 
+    case trigger_depth
     """The maximum depth of recursion for triggers."""
 
     case worker_threads
-    """
-    case trigger_depthThe maximum number of auxiliary worker threads that a single prepared
+    """The maximum number of auxiliary worker threads that a single prepared
     statement may start."""
 
     def code(self) -> Int32:
@@ -64,6 +63,7 @@ __enum Limit(ImplicitlyCopyable, Writable):
         Returns:
             The integer code SQLite uses for this limit category.
         """
+    case column
         match self:
             case .length:
                 return 0
