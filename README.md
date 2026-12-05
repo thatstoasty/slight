@@ -101,6 +101,34 @@ The library is resolved in this order:
 2. **Environment variable** (`SQLITE_LIB_PATH`) — checked if no compilation argument was provided
 3. **Default path** (`.pixi/envs/default/lib/libsqlite3.dylib` or `.so`) — used as a fallback
 
+## Connection Shutdown
+
+A connection can be closed explicitly with `close()`, which returns SQLite's
+result code. Use `try_close()` when outstanding statements, BLOB handles, or
+backup objects may cause `SQLITE_BUSY`: it preserves the wrapper and can be
+retried after those resources have been finalized or closed.
+
+```mojo
+from slight.connection import Connection
+from slight.result import SQLite3Result
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    # Finalize statements and close BLOB/backup handles before this point.
+    var result = db.try_close()
+    if result == SQLite3Result.BUSY:
+        # Release the outstanding SQLite resources, then retry.
+        result = db.try_close()
+    if result != SQLite3Result.OK:
+        raise Error("Could not close SQLite connection")
+```
+
+The connection destructor cannot retry a failed close. Applications that use
+raw SQLite handles or retain child resources must call `try_close()` and
+confirm `SQLITE_OK` before allowing the wrapper to leave scope. Virtual-table
+module allocations are retained whenever SQLite refuses to close the
+connection, rather than being freed while SQLite may still reference them.
+
 ## Quick Start
 
 ### Opening a Connection
