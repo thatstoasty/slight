@@ -22,16 +22,16 @@ __enum Value(Copyable, Defaultable, Writable):
     value directly; `match` arms such as `case .null:` are unaffected.
     """
 
-    """An owned SQL NULL value."""
     case null
-    """An owned SQL INTEGER value."""
+    """An owned SQL NULL value."""
     case integer(Int64)
-    """An owned SQL REAL value."""
+    """An owned SQL INTEGER value."""
     case real(Float64)
-    """An owned SQL TEXT value."""
+    """An owned SQL REAL value."""
     case text(String)
-    """An owned SQL BLOB value."""
+    """An owned SQL TEXT value."""
     case blob(List[Byte])
+    """An owned SQL BLOB value."""
 
     def __init__(out self):
         """Initialize a NULL value."""
