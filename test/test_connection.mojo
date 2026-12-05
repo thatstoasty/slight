@@ -55,8 +55,9 @@ def test_close_retry() raises:
     assert_equal(rc.value, SQLITE_OK)
     assert_equal(db.try_close().value, SQLITE_BUSY)
 
-    # A failed close must preserve the connection and all connection-owned
+    # A failed close must preserve a usable connection and all connection-owned
     # allocations. Finalize the outstanding statement, then retry.
+    db.execute_batch("CREATE TABLE close_retry_probe (value INTEGER)")
     assert_equal(sqlite_ffi()[].finalize(raw_stmt).value, SQLITE_OK)
     assert_equal(db.try_close().value, SQLITE_OK)
     # Closing an already-closed wrapper is idempotent.
