@@ -96,6 +96,15 @@ def _free_module(var module: Allocation[sqlite3_module]):
     dealloc(module^)
 
 
+def _leak_module(var module: Allocation[sqlite3_module]):
+    """Intentionally retain a module allocation when SQLite refuses close.
+
+    Args:
+        module: The module allocation SQLite may still reference.
+    """
+    _ = module^.unsafe_leak()
+
+
 @fieldwise_init
 @explicit_destroy("InnerConnection must be explicitly destroyed. Use self.close() to destroy.")
 struct InnerConnection(Deinitable where False, Movable):
@@ -198,6 +207,7 @@ struct InnerConnection(Deinitable where False, Movable):
         var result = sqlite_ffi()[].close(self.unsafe_ptr())
         if result == SQLite3Result.OK:
             self.modules^.deinit_with(_free_module)
+            self.modules = []
             self.closed = True
         return result
 
@@ -212,8 +222,21 @@ struct InnerConnection(Deinitable where False, Movable):
         Returns:
             The SQLite3Result code from SQLite.
         """
-        var connection = self^
-        return connection.try_close()
+        if self.closed:
+            return SQLite3Result.OK
+
+        var result = sqlite_ffi()[].close(self.unsafe_ptr())
+        if result == SQLite3Result.OK:
+            self.modules^.deinit_with(_free_module)
+            self.modules = []
+            self.closed = True
+        else:
+            # The wrapper is being consumed, but SQLite may still hold module
+            # pointers. Leak their allocations rather than create dangling C
+            # pointers; a later SQLite close cannot be retried through this value.
+            self.modules^.deinit_with(_leak_module)
+            self.modules = []
+        return result
 
     def interrupt(mut self) -> None:
         """Interrupts the longest-running query currently executing on this
