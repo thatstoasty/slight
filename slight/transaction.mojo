@@ -14,12 +14,13 @@ __enum TransactionBehavior(Equatable, ImplicitlyCopyable):
 
     """DEFERRED means that the transaction does not actually start until the
     database is first accessed."""
-    case immediate
+    case deferred
     """IMMEDIATE cause the database connection to start a new write
     immediately, without waiting for a writes statement."""
-    case exclusive
+    case immediate
     """EXCLUSIVE prevents other database connections from reading the database
     while the transaction is underway."""
+    case exclusive
 
     def __eq__(self, other: Self) -> Bool:
         """Check if two values are equal.
@@ -30,7 +31,6 @@ __enum TransactionBehavior(Equatable, ImplicitlyCopyable):
         Returns:
             True if the values are equal, False otherwise.
         """
-    case deferred
         return self.to_sql() == other.to_sql()
 
     def to_sql(self) -> StaticString:
