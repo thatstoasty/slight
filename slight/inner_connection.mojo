@@ -107,8 +107,10 @@ struct InnerConnection(Deinitable where False, Movable):
     """Virtual table modules registered on this connection.
 
     SQLite only borrows the module pointers passed to `sqlite3_create_module_v2`,
-    so the allocations are owned here and freed in `close()` once `sqlite3_close`
-    has unregistered them."""
+    so the allocations are owned here and freed only after SQLite confirms that
+    the connection has closed successfully."""
+    var closed: Bool
+    """Whether SQLite has successfully closed the underlying connection."""
 
     # TODO: Enable zVfs support in the future.
     def __init__(out self, var path: String, flags: OpenFlag) raises:
@@ -127,9 +129,14 @@ struct InnerConnection(Deinitable where False, Movable):
         var ptr = MutExternalPointer[sqlite3_connection].unsafe_dangling()
         var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags.value, None)
         if result != SQLite3Result.OK:
+            # sqlite3_open_v2 may return an allocated handle even when opening
+            # fails. SQLite requires that handle to be closed by the caller.
+            if ptr:
+                _ = sqlite_ffi()[].close(Pointer(to=ptr))
             raise Error(t"Could not open database: {String(result)}")
         self.db = ptr
         self.modules = []
+        self.closed = False
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -143,6 +150,7 @@ struct InnerConnection(Deinitable where False, Movable):
         Returns:
             The pointer to the underlying memory.
         """
+        assert not self.closed, "Cannot access a closed SQLite connection"
         return (
             self.db.unsafe_mut_cast[origin.mut]()
             .unsafe_origin_cast[origin]()
@@ -170,18 +178,39 @@ struct InnerConnection(Deinitable where False, Movable):
             stmt = sqlite_ffi()[].next_stmt(self.unsafe_ptr(), stmt)
         return False
 
-    def close(deinit self) -> SQLite3Result:
-        """Closes the underlying sqlite3 connection.
+    def try_close(mut self) -> SQLite3Result:
+        """Attempts to close the underlying SQLite connection without consuming it.
 
-        Closing the connection unregisters any virtual table modules registered
-        on it, so the module allocations are only freed afterwards.
+        If SQLite returns SQLITE_BUSY (for example, because a statement, BLOB, or
+        backup is still outstanding), the connection and its borrowed virtual
+        table module allocations remain owned and this method may be retried.
+        Module allocations are released only after SQLite reports SQLITE_OK.
 
         Returns:
-            The SQLite3Result code from the close operation.
+            SQLITE_OK when closed, otherwise the SQLite result code. In particular,
+            SQLITE_BUSY leaves the connection open and retryable.
         """
+        if self.closed:
+            return SQLite3Result.OK
+
         var result = sqlite_ffi()[].close(self.unsafe_ptr())
-        self.modules^.deinit_with(_free_module)
+        if result == SQLite3Result.OK:
+            self.modules^.deinit_with(_free_module)
+            self.closed = True
         return result
+
+    def close(deinit self) -> SQLite3Result:
+        """Closes the SQLite connection, consuming this wrapper.
+
+        Prefer `try_close()` when outstanding SQLite resources may require the
+        caller to retry. If destruction proceeds after SQLITE_BUSY, the wrapper
+        cannot be recovered; its SQLite handle and borrowed module allocations
+        are deliberately not freed, avoiding use-after-free inside SQLite.
+
+        Returns:
+            The SQLite3Result code from SQLite.
+        """
+        return self^.try_close()
 
     def interrupt(mut self) -> None:
         """Interrupts the longest-running query currently executing on this
