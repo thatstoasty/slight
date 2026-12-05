@@ -34,12 +34,12 @@ __enum UpdateOperation(Equatable, ImplicitlyCopyable, Writable):
     action codes; see `code()`.
     """
 
-    """`SQLITE_INSERT`: A new row was inserted."""
     case insert
-    """`SQLITE_DELETE`: A row was deleted."""
+    """`SQLITE_INSERT`: A new row was inserted."""
     case delete
-    """`SQLITE_UPDATE`: A row was updated."""
+    """`SQLITE_DELETE`: A row was deleted."""
     case update
+    """`SQLITE_UPDATE`: A row was updated."""
 
     def __init__(out self, code: Int32):
         """Converts a raw action code, as passed to an update hook.
