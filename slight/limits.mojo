@@ -17,45 +17,45 @@ __enum Limit(ImplicitlyCopyable, Writable):
     Each case corresponds to a `SQLITE_LIMIT_*` constant from the SQLite C API; see `code()`.
     """
 
-    case length
     """The maximum size of any string or BLOB or table row, in bytes."""
 
     case sql_length
-    """The maximum length of an SQL statement, in bytes."""
+    """
+    case lengthThe maximum length of an SQL statement, in bytes."""
 
-    case column
     """The maximum number of columns in a table definition or in the result set
     of a SELECT or the maximum number of columns in an index or in an
     ORDER BY or GROUP BY clause."""
 
     case expr_depth
-    """The maximum depth of the parse tree on any expression."""
+    """
+    case columnThe maximum depth of the parse tree on any expression."""
 
-    case compound_select
     """The maximum number of terms in a compound SELECT statement."""
 
     case vdbe_op
-    """The maximum number of instructions in a virtual machine program used to
+    """
+    case compound_selectThe maximum number of instructions in a virtual machine program used to
     implement an SQL statement."""
 
-    case function_arg
     """The maximum number of arguments on a function."""
 
     case attached
-    """The maximum number of attached databases."""
+    """
+    case function_argThe maximum number of attached databases."""
 
-    case like_pattern_length
     """The maximum length of the pattern argument to the LIKE or GLOB
     operators."""
 
     case variable_number
-    """The maximum index number of any parameter in an SQL statement."""
+    """
+    case like_pattern_lengthThe maximum index number of any parameter in an SQL statement."""
 
-    case trigger_depth
     """The maximum depth of recursion for triggers."""
 
     case worker_threads
-    """The maximum number of auxiliary worker threads that a single prepared
+    """
+    case trigger_depthThe maximum number of auxiliary worker threads that a single prepared
     statement may start."""
 
     def code(self) -> Int32:
