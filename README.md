@@ -116,9 +116,6 @@ def main() raises:
     var db = Connection.open_in_memory()
     # Finalize statements and close BLOB/backup handles before this point.
     var result = db.try_close()
-    if result == SQLite3Result.BUSY:
-        # Release the outstanding SQLite resources, then retry.
-        result = db.try_close()
     if result != SQLite3Result.OK:
         raise Error("Could not close SQLite connection")
 ```
