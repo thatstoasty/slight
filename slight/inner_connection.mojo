@@ -150,6 +150,7 @@ struct InnerConnection(Deinitable where False, Movable):
         Returns:
             The pointer to the underlying memory.
         """
+        assert not self.closed, "Cannot access a closed SQLite connection"
         return (
             self.db.unsafe_mut_cast[origin.mut]()
             .unsafe_origin_cast[origin]()
