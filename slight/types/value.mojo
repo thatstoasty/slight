@@ -22,14 +22,14 @@ __enum Value(Copyable, Defaultable, Writable):
     value directly; `match` arms such as `case .null:` are unaffected.
     """
 
-    case null
     """An owned SQL NULL value."""
     case integer(Int64)
-    """An owned SQL INTEGER value."""
-    case real(Float64)
+    """
+    case nullAn owned SQL INTEGER value."""
     """An owned SQL REAL value."""
     case text(String)
-    """An owned SQL TEXT value."""
+    """
+    case real(Float64)An owned SQL TEXT value."""
     case blob(List[Byte])
     """An owned SQL BLOB value."""
 
