@@ -195,7 +195,8 @@ struct InnerConnection(Deinitable where False, Movable):
         If SQLite returns SQLITE_BUSY (for example, because a statement, BLOB, or
         backup is still outstanding), the connection and its borrowed virtual
         table module allocations remain owned and this method may be retried.
-        Module allocations are released only after SQLite reports SQLITE_OK.
+        On success, the wrapper remains responsible for module allocations until
+        it is explicitly destroyed.
 
         Returns:
             SQLITE_OK when closed, otherwise the SQLite result code. In particular,
@@ -206,8 +207,6 @@ struct InnerConnection(Deinitable where False, Movable):
 
         var result = sqlite_ffi()[].close(self.unsafe_ptr())
         if result == SQLite3Result.OK:
-            self.modules^.deinit_with(_free_module)
-            self.modules = []
             self.closed = True
         return result
 
@@ -215,27 +214,22 @@ struct InnerConnection(Deinitable where False, Movable):
         """Closes the SQLite connection, consuming this wrapper.
 
         Prefer `try_close()` when outstanding SQLite resources may require the
-        caller to retry. If destruction proceeds after SQLITE_BUSY, the wrapper
-        cannot be recovered; its SQLite handle and borrowed module allocations
-        are deliberately not freed, avoiding use-after-free inside SQLite.
+        caller to retry. If destruction proceeds after SQLITE_BUSY, SQLite still
+        owns a live connection; module allocations are intentionally leaked so
+        that SQLite cannot dereference freed module memory.
 
         Returns:
             The SQLite3Result code from SQLite.
         """
         if self.closed:
+            self.modules^.deinit_with(_free_module)
             return SQLite3Result.OK
 
         var result = sqlite_ffi()[].close(self.unsafe_ptr())
         if result == SQLite3Result.OK:
             self.modules^.deinit_with(_free_module)
-            self.modules = []
-            self.closed = True
         else:
-            # The wrapper is being consumed, but SQLite may still hold module
-            # pointers. Leak their allocations rather than create dangling C
-            # pointers; a later SQLite close cannot be retried through this value.
             self.modules^.deinit_with(_leak_module)
-            self.modules = []
         return result
 
     def interrupt(mut self) -> None:
