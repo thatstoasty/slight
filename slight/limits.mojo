@@ -26,36 +26,37 @@ __enum Limit(ImplicitlyCopyable, Writable):
     """The maximum number of columns in a table definition or in the result set
     of a SELECT or the maximum number of columns in an index or in an
     ORDER BY or GROUP BY clause."""
+    case column
 
-    case expr_depth
     """The maximum depth of the parse tree on any expression."""
+    case expr_depth
 
-    case compound_select
     """The maximum number of terms in a compound SELECT statement."""
+    case compound_select
 
-    case vdbe_op
     """The maximum number of instructions in a virtual machine program used to
     implement an SQL statement."""
+    case vdbe_op
 
-    case function_arg
     """The maximum number of arguments on a function."""
+    case function_arg
 
-    case attached
     """The maximum number of attached databases."""
+    case attached
 
-    case like_pattern_length
     """The maximum length of the pattern argument to the LIKE or GLOB
     operators."""
+    case like_pattern_length
 
-    case variable_number
     """The maximum index number of any parameter in an SQL statement."""
+    case variable_number
 
-    case trigger_depth
     """The maximum depth of recursion for triggers."""
+    case trigger_depth
 
-    case worker_threads
     """The maximum number of auxiliary worker threads that a single prepared
     statement may start."""
+    case worker_threads
 
     def code(self) -> Int32:
         """Returns the raw `SQLITE_LIMIT_*` code.
@@ -63,7 +64,6 @@ __enum Limit(ImplicitlyCopyable, Writable):
         Returns:
             The integer code SQLite uses for this limit category.
         """
-    case column
         match self:
             case .length:
                 return 0
