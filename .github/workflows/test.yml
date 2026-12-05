@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
         - slight/**
+        - test/**
         - pixi.toml
 
 permissions:
