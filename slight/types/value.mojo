@@ -23,15 +23,15 @@ __enum Value(Copyable, Defaultable, Writable):
     """
 
     """An owned SQL NULL value."""
+    case null
+    """An owned SQL INTEGER value."""
     case integer(Int64)
-    """
-    case nullAn owned SQL INTEGER value."""
     """An owned SQL REAL value."""
+    case real(Float64)
+    """An owned SQL TEXT value."""
     case text(String)
-    """
-    case real(Float64)An owned SQL TEXT value."""
-    case blob(List[Byte])
     """An owned SQL BLOB value."""
+    case blob(List[Byte])
 
     def __init__(out self):
         """Initialize a NULL value."""
