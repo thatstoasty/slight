@@ -112,13 +112,13 @@ retried after those resources have been finalized or closed.
 
 ```mojo
 from slight.connection import Connection
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 
 def main() raises:
     var db = Connection.open_in_memory()
     # Finalize statements and close BLOB/backup handles before this point.
     var result = db.try_close()
-    if result != SQLite3Result.OK:
+    if result != SqliteResult.OK:
         raise Error("Could not close SQLite connection")
 ```
 
@@ -622,9 +622,9 @@ Use `TraceEventCodes.all()` to monitor all event types at once.
 SQLite writes errors and warnings to a process-wide [error log](https://www.sqlite.org/errlog.html). Install a callback with `config_log()` to receive them, and write your own messages with `log()`:
 
 ```mojo
-from slight import Connection, ImmExternalStringSlice, clear_config_log, config_log, log
+from slight import Connection, ImmExternalStringSpan, clear_config_log, config_log, log
 
-def print_log(code: Int32, msg: ImmExternalStringSlice):
+def print_log(code: Int32, msg: ImmExternalStringSpan):
     print("[sqlite log]", code, msg)
 
 def main() raises:
@@ -758,15 +758,15 @@ Register a callback invoked during statement preparation for every action that r
 
 ```mojo
 from slight.authorizer import AuthAction, AuthResult
-from slight.c.types import ImmExternalStringSlice
+from slight.c.types import ImmExternalStringSpan
 from slight.connection import Connection
 
 def deny_drops(
     action: AuthAction,
-    arg1: Optional[ImmExternalStringSlice],
-    arg2: Optional[ImmExternalStringSlice],
-    db_name: Optional[ImmExternalStringSlice],
-    trigger_or_view: Optional[ImmExternalStringSlice],
+    arg1: Optional[ImmExternalStringSpan],
+    arg2: Optional[ImmExternalStringSpan],
+    db_name: Optional[ImmExternalStringSpan],
+    trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
     if action == AuthAction.DROP_TABLE:
         return AuthResult.DENY
@@ -811,6 +811,8 @@ def main() raises:
 ```
 
 The `ExtensionLoadGuard` uses `@explicit_destroy` to enforce that you call `disable_extension_loading()` — the compiler will emit an error if you forget.
+
+SQLite has no call to unload a single extension: whatever it registered stays available, and the library stays loaded, until the connection is closed. See [`examples/load_extension/`](examples/load_extension/) for a complete example with a minimal C extension. It's a pixi project: from that directory, `pixi run build` builds the extension and `pixi run run` builds it and runs the example.
 
 ### Unlock Notification
 
@@ -1203,6 +1205,7 @@ For more detailed examples, see the `examples/` directory:
 - `08_serialize.mojo` - Serializing and deserializing databases
 - `09_error_log.mojo` - Receiving and writing SQLite's error log
 - `10_cursor.mojo` - Stepping through a query with the experimental `Cursor`
+- `load_extension/` - Building, loading, using, and releasing a small C extension (a pixi project: `pixi run run` from that directory)
 
 ## Attributions
 

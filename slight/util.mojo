@@ -23,24 +23,25 @@ def as_byte[char: StringSpan]() -> Byte:
     return char.as_bytes()[0]
 
 
-def _ptr_copy[T: CopyDestructible](data: T) -> MutExternalPointer[T]:
-    """Creates a copy of the value as a mutable external pointer.
+def _ptr_move[T: MoveDestructible](var data: T) -> MutExternalPointer[T]:
+    """Moves the value onto the heap and returns an owning mutable external pointer.
 
-    This is used to create a copy of the application data to pass to SQLite when creating user-defined functions.
-    This data can be freed on demand by the destructor callback, and we don't have to worry
-    about Mojo's ASAP destruction.
+    This is used to hand application data to SQLite when creating user-defined functions.
+    The heap value is destroyed and freed by the destructor callback SQLite calls when the
+    function is removed or replaced, or the connection is closed, so its lifetime is not
+    subject to Mojo's ASAP destruction.
 
     Parameters:
-        T: The type of the value being copied.
+        T: The type of the value being moved.
 
     Args:
-        data: The value to copy onto the heap.
+        data: The value to move onto the heap.
 
     Returns:
-        A mutable external pointer containing a copy of the value.
+        A mutable external pointer that owns the moved value.
     """
     var ptr = unsafe_alloc[T](count=1)
-    ptr.unsafe_write(data.copy())
+    ptr.unsafe_write(data^)
     return ptr
 
 

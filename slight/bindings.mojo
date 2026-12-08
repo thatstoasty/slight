@@ -1593,16 +1593,16 @@ struct sqlite3(Movable):
         )
 
     def create_scalar_function[
-        app_origin: MutOrigin, conn_origin: MutOrigin, //
+        conn_origin: MutOrigin, //
     ](
         self,
         db: MutPointer[sqlite3_connection, conn_origin],
         zFunctionName: StringSpan,
         nArg: c_int,
         eTextRep: c_int,
-        pApp: MutOpaquePointer[app_origin],
+        pApp: Optional[MutExternalPointer[NoneType]],
         xFunc: ScalarFnCallback,
-        destructor_callback: ResultDestructorFn,
+        xDestroy: Optional[ResultDestructorFn],
     ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
@@ -1611,95 +1611,21 @@ struct sqlite3(Movable):
         only xFunc should be non-NULL. For aggregate functions, xStep and xFinal
         should be non-NULL and xFunc should be NULL.
 
-        Parameters:
-            app_origin: The origin of the pApp pointer.
-
         Args:
             db: Database connection handle.
             zFunctionName: Name of the SQL function to create.
             nArg: Number of arguments the function accepts (-1 for variable).
             eTextRep: Text encoding (SQLITE_UTF8, SQLITE_UTF16, etc.).
-            pApp: Application data pointer passed to callbacks.
+            pApp: Application data pointer passed to callbacks, or `None` for no data.
             xFunc: Callback for scalar functions.
-            destructor_callback: Callback invoked when the function is deleted.
+            xDestroy: Callback SQLite invokes on `pApp` when the function is deleted, or `None` for no destructor.
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
         """
         var func_name = String(zFunctionName)
         return self.lib.sqlite3_create_scalar_function(
-            db, func_name.as_c_string_span().ptr(), nArg, eTextRep, pApp, xFunc, destructor_callback
-        )
-
-    def create_scalar_function[
-        conn_origin: MutOrigin, //
-    ](
-        self,
-        db: MutPointer[sqlite3_connection, conn_origin],
-        zFunctionName: StringSpan,
-        nArg: c_int,
-        eTextRep: c_int,
-        xFunc: ScalarFnCallback,
-    ) -> SqliteResult:
-        """Create Or Redefine SQL Functions.
-
-        This function is used to add SQL functions or aggregates or to redefine
-        the behavior of existing SQL functions or aggregates. For scalar functions,
-        only xFunc should be non-NULL. For aggregate functions, xStep and xFinal
-        should be non-NULL and xFunc should be NULL.
-
-        Args:
-            db: Database connection handle.
-            zFunctionName: Name of the SQL function to create.
-            nArg: Number of arguments the function accepts (-1 for variable).
-            eTextRep: Text encoding (SQLITE_UTF8, SQLITE_UTF16, etc.).
-            xFunc: Callback for scalar functions.
-
-        Returns:
-            SQLITE_OK on success, or an error code on failure.
-        """
-        var func_name = String(zFunctionName)
-        return self.lib.sqlite3_create_scalar_function(db, func_name.as_c_string_span().ptr(), nArg, eTextRep, xFunc)
-
-    def create_aggregate_function[
-        app_origin: MutOrigin, conn_origin: MutOrigin, //
-    ](
-        self,
-        db: MutPointer[sqlite3_connection, conn_origin],
-        zFunctionName: StringSpan,
-        nArg: c_int,
-        eTextRep: c_int,
-        pApp: MutOpaquePointer[app_origin],
-        xStep: AggStepCallback,
-        xFinal: AggFinalCallback,
-        destructor_callback: ResultDestructorFn,
-    ) -> SqliteResult:
-        """Create Or Redefine SQL Functions.
-
-        This function is used to add SQL functions or aggregates or to redefine
-        the behavior of existing SQL functions or aggregates. For scalar functions,
-        only xFunc should be non-NULL. For aggregate functions, xStep and xFinal
-        should be non-NULL and xFunc should be NULL.
-
-        Parameters:
-            app_origin: The origin of the pApp pointer.
-
-        Args:
-            db: Database connection handle.
-            zFunctionName: Name of the SQL function to create.
-            nArg: Number of arguments the function accepts (-1 for variable).
-            eTextRep: Text encoding (SQLITE_UTF8, SQLITE_UTF16, etc.).
-            pApp: Application data pointer passed to callbacks.
-            xStep: Callback for aggregate step functions.
-            xFinal: Callback for aggregate finalization.
-            destructor_callback: Callback invoked when the function is deleted.
-
-        Returns:
-            SQLITE_OK on success, or an error code on failure.
-        """
-        var func_name = String(zFunctionName)
-        return self.lib.sqlite3_create_aggregate_function(
-            db, func_name.as_c_string_span().ptr(), nArg, eTextRep, pApp, xStep, xFinal, destructor_callback
+            db, func_name.as_c_string_span().ptr(), nArg, eTextRep, pApp, xFunc, xDestroy
         )
 
     def create_aggregate_function[
@@ -1710,8 +1636,10 @@ struct sqlite3(Movable):
         zFunctionName: StringSpan,
         nArg: c_int,
         eTextRep: c_int,
+        pApp: Optional[MutExternalPointer[NoneType]],
         xStep: AggStepCallback,
         xFinal: AggFinalCallback,
+        xDestroy: Optional[ResultDestructorFn],
     ) -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
@@ -1725,31 +1653,33 @@ struct sqlite3(Movable):
             zFunctionName: Name of the SQL function to create.
             nArg: Number of arguments the function accepts (-1 for variable).
             eTextRep: Text encoding (SQLITE_UTF8, SQLITE_UTF16, etc.).
+            pApp: Application data pointer passed to callbacks, or `None` for no data.
             xStep: Callback for aggregate step functions.
             xFinal: Callback for aggregate finalization.
+            xDestroy: Callback SQLite invokes on `pApp` when the function is deleted, or `None` for no destructor.
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
         """
         var func_name = String(zFunctionName)
         return self.lib.sqlite3_create_aggregate_function(
-            db, func_name.as_c_string_span().ptr(), nArg, eTextRep, xStep, xFinal
+            db, func_name.as_c_string_span().ptr(), nArg, eTextRep, pApp, xStep, xFinal, xDestroy
         )
 
     def create_window_function[
-        app_origin: MutOrigin, conn_origin: MutOrigin, //
+        conn_origin: MutOrigin, //
     ](
         self,
         db: MutPointer[sqlite3_connection, conn_origin],
         zFunctionName: StringSpan,
         nArg: c_int,
         eTextRep: c_int,
-        pApp: MutOpaquePointer[app_origin],
+        pApp: Optional[MutExternalPointer[NoneType]],
         xStep: AggStepCallback,
         xFinal: AggFinalCallback,
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
-        destructor_callback: ResultDestructorFn,
+        xDestroy: Optional[ResultDestructorFn],
     ) raises FunctionUnavailableError -> SqliteResult:
         """Create Or Redefine SQL Functions.
 
@@ -1758,20 +1688,17 @@ struct sqlite3(Movable):
         only xFunc should be non-NULL. For aggregate functions, xStep and xFinal
         should be non-NULL and xFunc should be NULL.
 
-        Parameters:
-            app_origin: The origin of the pApp pointer.
-
         Args:
             db: Database connection handle.
             zFunctionName: Name of the SQL function to create.
             nArg: Number of arguments the function accepts (-1 for variable).
             eTextRep: Text encoding (SQLITE_UTF8, SQLITE_UTF16, etc.).
-            pApp: Application data pointer passed to callbacks.
+            pApp: Application data pointer passed to callbacks, or `None` for no data.
             xStep: Callback for aggregate step functions.
             xFinal: Callback for aggregate finalization.
             xValue: Callback for window value functions.
             xInverse: Callback for window inverse functions.
-            destructor_callback: Callback invoked when the function is deleted.
+            xDestroy: Callback SQLite invokes on `pApp` when the function is deleted, or `None` for no destructor.
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
@@ -1790,48 +1717,7 @@ struct sqlite3(Movable):
             xFinal,
             xValue,
             xInverse,
-            destructor_callback,
-        )
-
-    def create_window_function[
-        conn_origin: MutOrigin, //
-    ](
-        self,
-        db: MutPointer[sqlite3_connection, conn_origin],
-        zFunctionName: StringSpan,
-        nArg: c_int,
-        eTextRep: c_int,
-        xStep: AggStepCallback,
-        xFinal: AggFinalCallback,
-        xValue: WindowValueCallback,
-        xInverse: WindowInverseCallback,
-    ) raises FunctionUnavailableError -> SqliteResult:
-        """Create Or Redefine SQL Functions.
-
-        This function is used to add SQL functions or aggregates or to redefine
-        the behavior of existing SQL functions or aggregates. For scalar functions,
-        only xFunc should be non-NULL. For aggregate functions, xStep and xFinal
-        should be non-NULL and xFunc should be NULL.
-
-        Args:
-            db: Database connection handle.
-            zFunctionName: Name of the SQL function to create.
-            nArg: Number of arguments the function accepts (-1 for variable).
-            eTextRep: Text encoding (SQLITE_UTF8, SQLITE_UTF16, etc.).
-            xStep: Callback for aggregate step functions.
-            xFinal: Callback for aggregate finalization.
-            xValue: Callback for window value functions.
-            xInverse: Callback for window inverse functions.
-
-        Returns:
-            SQLITE_OK on success, or an error code on failure.
-
-        Raises:
-            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_window_function`.
-        """
-        var func_name = String(zFunctionName)
-        return self.lib.sqlite3_create_window_function(
-            db, func_name.as_c_string_span().ptr(), nArg, eTextRep, xStep, xFinal, xValue, xInverse
+            xDestroy,
         )
 
     def aggregate_count(self, ctx: MutExternalPointer[sqlite3_context]) raises FunctionUnavailableError -> SqliteResult:

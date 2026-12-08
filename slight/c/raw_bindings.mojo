@@ -2426,16 +2426,16 @@ struct _sqlite3(Movable):
         )
 
     def sqlite3_create_scalar_function[
-        conn_origin: MutOrigin, fn_name_origin: ImmOrigin, app_origin: MutOrigin, //
+        conn_origin: MutOrigin, fn_name_origin: ImmOrigin, //
     ](
         self,
         db: MutPointer[sqlite3_connection, conn_origin],
         zFunctionName: ImmPointer[c_char, fn_name_origin],
         nArg: c_int,
         eTextRep: c_int,
-        pApp: MutOpaquePointer[app_origin],
+        pApp: Optional[MutExternalPointer[NoneType]],
         xFunc: ScalarFnCallback,
-        destructor_callback: ResultDestructorFn,
+        xDestroy: Optional[ResultDestructorFn],
     ) -> c_int:
         """Adds a scalar SQL function or redefines the behavior of an existing scalar SQL function.
 
@@ -2444,13 +2444,28 @@ struct _sqlite3(Movable):
             zFunctionName: Name of the function to create.
             nArg: Number of arguments the function accepts (-1 for variable).
             eTextRep: Text encoding and other flags (SQLITE_UTF8, etc.).
-            pApp: User data pointer passed to function callbacks.
+            pApp: User data pointer passed to function callbacks, or `None` for NULL.
             xFunc: Scalar function implementation.
-            destructor_callback: Destructor for pApp when function is deleted.
+            xDestroy: Destructor SQLite calls on `pApp` when the function is deleted, or `None` for NULL.
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
         """
+        # `pApp` passes through as is, since `None` is represented as NULL. The
+        # destructor is unwrapped instead of relying on `Optional`'s layout for a
+        # function type.
+        if xDestroy:
+            return self._sqlite3_create_function_v2(
+                db,
+                zFunctionName,
+                nArg,
+                eTextRep,
+                pApp,
+                xFunc,
+                _NULL_PTR,
+                _NULL_PTR,
+                xDestroy.value(),
+            )
         return self._sqlite3_create_function_v2(
             db,
             zFunctionName,
@@ -2460,81 +2475,7 @@ struct _sqlite3(Movable):
             xFunc,
             _NULL_PTR,
             _NULL_PTR,
-            destructor_callback,
-        )
-
-    def sqlite3_create_scalar_function[
-        conn_origin: MutOrigin, fn_name_origin: ImmOrigin, //
-    ](
-        self,
-        db: MutPointer[sqlite3_connection, conn_origin],
-        zFunctionName: ImmPointer[c_char, fn_name_origin],
-        nArg: c_int,
-        eTextRep: c_int,
-        xFunc: ScalarFnCallback,
-    ) -> c_int:
-        """Adds a scalar SQL function or redefines the behavior of an existing scalar SQL function.
-
-        Args:
-            db: Database connection handle.
-            zFunctionName: Name of the function to create.
-            nArg: Number of arguments the function accepts (-1 for variable).
-            eTextRep: Text encoding and other flags (SQLITE_UTF8, etc.).
-            xFunc: Scalar function implementation (NULL for aggregates).
-
-        Returns:
-            SQLITE_OK on success, or an error code on failure.
-        """
-        return self._sqlite3_create_function_v2(
-            db,
-            zFunctionName,
-            nArg,
-            eTextRep,
             _NULL_PTR,
-            xFunc,
-            _NULL_PTR,
-            _NULL_PTR,
-            _NULL_PTR,
-        )
-
-    def sqlite3_create_aggregate_function[
-        conn_origin: MutOrigin, fn_name_origin: ImmOrigin, app_origin: MutOrigin, //
-    ](
-        self,
-        db: MutPointer[sqlite3_connection, conn_origin],
-        zFunctionName: ImmPointer[c_char, fn_name_origin],
-        nArg: c_int,
-        eTextRep: c_int,
-        pApp: MutOpaquePointer[app_origin],
-        xStep: AggStepCallback,
-        xFinal: AggFinalCallback,
-        destructor_callback: ResultDestructorFn,
-    ) -> c_int:
-        """Adds an aggregate SQL function or redefines the behavior of an existing aggregate SQL function.
-
-        Args:
-            db: Database connection handle.
-            zFunctionName: Name of the function to create.
-            nArg: Number of arguments the function accepts (-1 for variable).
-            eTextRep: Text encoding and other flags (SQLITE_UTF8, etc.).
-            pApp: User data pointer passed to function callbacks.
-            xStep: Aggregate step function.
-            xFinal: Aggregate finalization function.
-            destructor_callback: Destructor for pApp when function is deleted.
-
-        Returns:
-            SQLITE_OK on success, or an error code on failure.
-        """
-        return self._sqlite3_create_function_v2(
-            db,
-            zFunctionName,
-            nArg,
-            eTextRep,
-            pApp,
-            _NULL_PTR,
-            xStep,
-            xFinal,
-            destructor_callback,
         )
 
     def sqlite3_create_aggregate_function[
@@ -2545,8 +2486,10 @@ struct _sqlite3(Movable):
         zFunctionName: ImmPointer[c_char, fn_name_origin],
         nArg: c_int,
         eTextRep: c_int,
+        pApp: Optional[MutExternalPointer[NoneType]],
         xStep: AggStepCallback,
         xFinal: AggFinalCallback,
+        xDestroy: Optional[ResultDestructorFn],
     ) -> c_int:
         """Adds an aggregate SQL function or redefines the behavior of an existing aggregate SQL function.
 
@@ -2555,64 +2498,21 @@ struct _sqlite3(Movable):
             zFunctionName: Name of the function to create.
             nArg: Number of arguments the function accepts (-1 for variable).
             eTextRep: Text encoding and other flags (SQLITE_UTF8, etc.).
+            pApp: User data pointer passed to function callbacks, or `None` for NULL.
             xStep: Aggregate step function.
             xFinal: Aggregate finalization function.
+            xDestroy: Destructor SQLite calls on `pApp` when the function is deleted, or `None` for NULL.
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
         """
+        # See `sqlite3_create_scalar_function` for why `xDestroy` is unwrapped.
+        if xDestroy:
+            return self._sqlite3_create_function_v2(
+                db, zFunctionName, nArg, eTextRep, pApp, _NULL_PTR, xStep, xFinal, xDestroy.value()
+            )
         return self._sqlite3_create_function_v2(
-            db, zFunctionName, nArg, eTextRep, _NULL_PTR, _NULL_PTR, xStep, xFinal, _NULL_PTR
-        )
-
-    def sqlite3_create_window_function[
-        conn_origin: MutOrigin, fn_name_origin: ImmOrigin, app_origin: MutOrigin, //
-    ](
-        self,
-        db: MutPointer[sqlite3_connection, conn_origin],
-        zFunctionName: ImmPointer[c_char, fn_name_origin],
-        nArg: c_int,
-        eTextRep: c_int,
-        pApp: MutOpaquePointer[app_origin],
-        xStep: AggStepCallback,
-        xFinal: AggFinalCallback,
-        xValue: WindowValueCallback,
-        xInverse: WindowInverseCallback,
-        destructor_callback: ResultDestructorFn,
-    ) raises FunctionUnavailableError -> c_int:
-        """Adds an window aggregate SQL function or redefines the behavior of an existing window aggregate SQL function.
-
-        Args:
-            db: Database connection handle.
-            zFunctionName: Name of the function to create.
-            nArg: Number of arguments the function accepts (-1 for variable).
-            eTextRep: Text encoding and other flags (SQLITE_UTF8, etc.).
-            pApp: User data pointer passed to function callbacks.
-            xStep: Aggregate step function.
-            xFinal: Aggregate finalization function.
-            xValue: Window function value callback.
-            xInverse: Window function inverse callback.
-            destructor_callback: Destructor for pApp when function is deleted.
-
-        Returns:
-            SQLITE_OK on success, or an error code on failure.
-
-        Raises:
-            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_window_function`.
-        """
-        if not self._sqlite3_create_window_function:
-            raise FunctionUnavailableError("sqlite3_create_window_function")
-        return self._sqlite3_create_window_function.value()(
-            db,
-            zFunctionName,
-            nArg,
-            eTextRep,
-            pApp,
-            xStep,
-            xFinal,
-            xValue,
-            xInverse,
-            destructor_callback,
+            db, zFunctionName, nArg, eTextRep, pApp, _NULL_PTR, xStep, xFinal, _NULL_PTR
         )
 
     def sqlite3_create_window_function[
@@ -2623,22 +2523,26 @@ struct _sqlite3(Movable):
         zFunctionName: ImmPointer[c_char, fn_name_origin],
         nArg: c_int,
         eTextRep: c_int,
+        pApp: Optional[MutExternalPointer[NoneType]],
         xStep: AggStepCallback,
         xFinal: AggFinalCallback,
         xValue: WindowValueCallback,
         xInverse: WindowInverseCallback,
+        xDestroy: Optional[ResultDestructorFn],
     ) raises FunctionUnavailableError -> c_int:
-        """Adds an window aggregate SQL function or redefines the behavior of an existing window aggregate SQL function.
+        """Adds a window aggregate SQL function or redefines the behavior of an existing window aggregate SQL function.
 
         Args:
             db: Database connection handle.
             zFunctionName: Name of the function to create.
             nArg: Number of arguments the function accepts (-1 for variable).
             eTextRep: Text encoding and other flags (SQLITE_UTF8, etc.).
-            xStep: Aggregate step function (NULL for scalar functions).
-            xFinal: Aggregate finalization function (NULL for scalar functions).
+            pApp: User data pointer passed to function callbacks, or `None` for NULL.
+            xStep: Aggregate step function.
+            xFinal: Aggregate finalization function.
             xValue: Window function value callback.
             xInverse: Window function inverse callback.
+            xDestroy: Destructor SQLite calls on `pApp` when the function is deleted, or `None` for NULL.
 
         Returns:
             SQLITE_OK on success, or an error code on failure.
@@ -2648,17 +2552,13 @@ struct _sqlite3(Movable):
         """
         if not self._sqlite3_create_window_function:
             raise FunctionUnavailableError("sqlite3_create_window_function")
+        # See `sqlite3_create_scalar_function` for why `xDestroy` is unwrapped.
+        if xDestroy:
+            return self._sqlite3_create_window_function.value()(
+                db, zFunctionName, nArg, eTextRep, pApp, xStep, xFinal, xValue, xInverse, xDestroy.value()
+            )
         return self._sqlite3_create_window_function.value()(
-            db,
-            zFunctionName,
-            nArg,
-            eTextRep,
-            _NULL_PTR,
-            xStep,
-            xFinal,
-            xValue,
-            xInverse,
-            _NULL_PTR,
+            db, zFunctionName, nArg, eTextRep, pApp, xStep, xFinal, xValue, xInverse, _NULL_PTR
         )
 
     def sqlite3_aggregate_count(

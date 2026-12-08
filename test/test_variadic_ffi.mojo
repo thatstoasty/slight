@@ -10,7 +10,7 @@ from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from slight.c.types import (
     ImmExternalPointer,
-    ImmExternalStringSlice,
+    ImmExternalStringSpan,
     MutExternalPointer,
     sqlite3_index_info,
     sqlite3_value,
@@ -58,7 +58,7 @@ def _logged() -> MutExternalPointer[List[String]]:
     ]()
 
 
-def _collect_log(err_code: Int32, msg: ImmExternalStringSlice):
+def _collect_log(err_code: Int32, msg: ImmExternalStringSpan):
     _logged()[].append(String(t"{err_code}: {msg}"))
 
 

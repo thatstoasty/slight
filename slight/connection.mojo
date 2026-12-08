@@ -249,21 +249,9 @@ struct Connection(Movable):
         """
         return self.db.decode_error(code)
 
-    def try_close(mut self) -> SQLite3Result:
-        """Attempts to close the SQLite connection without consuming the wrapper.
-
-        Returns SQLITE_BUSY while statements, BLOB handles, or backups remain
-        outstanding. In that case the wrapper remains valid and this method may
-        be retried after those resources have been released.
-        """
-        return self.db.try_close()
-
-    def close(deinit self) -> SQLite3Result:
-        """Closes the SQLite connection, consuming the wrapper.
-
-        Use try_close() when the caller may need to retry after SQLITE_BUSY.
-        """
-        return self.db^.close()
+    def close(deinit self):
+        """Closes the SQLite connection, consuming the wrapper."""
+        _ = self.db^.close()
 
     def is_autocommit(self) -> Bool:
         """Returns whether the connection is in auto-commit mode.
@@ -1012,12 +1000,12 @@ struct Connection(Movable):
 
     # TODO: V should be constrained to ToSQL.
     def create_scalar_function[
-        P: CopyDestructible, V: MoveDestructible, //, x_func: ScalarUDF[V]
+        P: MoveDestructible, V: MoveDestructible, //, x_func: ScalarUDF[V]
     ](
         mut self,
         fn_name: String,
         n_arg: Int,
-        user_data: P,
+        var user_data: P,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
     ) raises SqliteError:
         """Attach a user-defined scalar function to a database connection.
@@ -1029,14 +1017,14 @@ struct Connection(Movable):
         callbacks are set to NULL internally, as required by SQLite.
 
         Parameters:
-            P: The type of the application data to pass to the callback. Must be Copyable and Deinitable.
+            P: The type of the application data to pass to the callback. Must be Movable and Deinitable.
             V: The return type of the scalar function. Must conform to `ToSQL`.
             x_func: The scalar function callback implementation.
 
         Args:
             fn_name: Name of the SQL function to create.
             n_arg: Number of arguments the function accepts (-1 for variable number).
-            user_data: Data that is passed to the callback when the function is called. Can be used to store context or state for the function.
+            user_data: Data that is passed to the callback when the function is called. Can be used to store context or state for the function. Ownership moves to SQLite, which frees it when the function is removed or replaced, or the connection is closed; pass `value.copy()` to keep your own copy, or an `ArcPointer` to share state.
             flags: Function flags (encoding, determinism, etc.). Defaults to UTF-8 encoding and deterministic behavior.
 
         Raises:
@@ -1045,7 +1033,7 @@ struct Connection(Movable):
         # For scalar functions, SQLite requires xFunc to be non-NULL and
         # xStep/xFinal to be NULL. We call the raw C API directly to pass
         # NULL for the unused callbacks.
-        var result = self.db.create_scalar_function[x_func](fn_name, n_arg, flags, user_data.copy())
+        var result = self.db.create_scalar_function[x_func](fn_name, n_arg, flags, user_data^)
         self.raise_if_error(result)
 
     # TODO: When extensions work, switch to ToSQL
@@ -1090,7 +1078,7 @@ struct Connection(Movable):
     def create_aggregate_function[
         A: MoveDestructible,
         T: MoveDestructible,
-        P: CopyDestructible,
+        P: MoveDestructible,
         //,
         init_fn: AggregateInitUDF[A],
         step_fn: AggregateStepUDF[A],
@@ -1099,7 +1087,7 @@ struct Connection(Movable):
         mut self,
         fn_name: String,
         n_arg: Int,
-        user_data: P,
+        var user_data: P,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
     ) raises SqliteError:
         """Attach a user-defined aggregate function to a database connection.
@@ -1122,7 +1110,7 @@ struct Connection(Movable):
         Args:
             fn_name: Name of the SQL aggregate function to create.
             n_arg: Number of arguments (-1 for variable number).
-            user_data: Data that is passed to the callbacks when the function is called. Can be used to store context or state for the function.
+            user_data: Data that is passed to the callbacks when the function is called. Can be used to store context or state for the function. Ownership moves to SQLite, which frees it when the function is removed or replaced, or the connection is closed; pass `value.copy()` to keep your own copy, or an `ArcPointer` to share state.
             flags: Function flags.
 
         Raises:
@@ -1134,7 +1122,7 @@ struct Connection(Movable):
             T, ToSQL
         ), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not conform to `ToSQL`."
 
-        var result = self.db.create_aggregate_function[init_fn, step_fn, final_fn](fn_name, n_arg, flags, user_data)
+        var result = self.db.create_aggregate_function[init_fn, step_fn, final_fn](fn_name, n_arg, flags, user_data^)
         self.raise_if_error(result)
 
     def create_aggregate_function[
@@ -1186,7 +1174,7 @@ struct Connection(Movable):
     def create_window_function[
         A: CopyDestructible,
         T: MoveDestructible,
-        P: CopyDestructible,
+        P: MoveDestructible,
         //,
         init_fn: AggregateInitUDF[A],
         step_fn: AggregateStepUDF[A],
@@ -1197,7 +1185,7 @@ struct Connection(Movable):
         mut self,
         fn_name: String,
         n_arg: Int,
-        user_data: P,
+        var user_data: P,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
     ) raises SlightError:
         """Attach a user-defined aggregate window function to a database connection.
@@ -1222,7 +1210,7 @@ struct Connection(Movable):
         Args:
             fn_name: Name of the SQL aggregate function to create.
             n_arg: Number of arguments (-1 for variable number).
-            user_data: Data that is passed to the callbacks when the function is called. Can be used to store context or state for the function.
+            user_data: Data that is passed to the callbacks when the function is called. Can be used to store context or state for the function. Ownership moves to SQLite, which frees it when the function is removed or replaced, or the connection is closed; pass `value.copy()` to keep your own copy, or an `ArcPointer` to share state.
             flags: Function flags.
 
         Raises:
@@ -1237,7 +1225,7 @@ struct Connection(Movable):
             fn_name,
             n_arg,
             flags,
-            user_data,
+            user_data^,
         )
         self.raise_if_error(result)
 
@@ -1347,7 +1335,7 @@ struct Connection(Movable):
         ](module_name)
         self.raise_if_error(result)
 
-    def remove_function(mut self, fn_name: String, n_arg: Int) raises SqliteError:
+    def remove_function(mut self, fn_name: StringSpan, n_arg: Int) raises SqliteError:
         """Remove a user-defined function from a database connection.
 
         `fn_name` and `n_arg` should match the name and number of arguments
@@ -1363,8 +1351,8 @@ struct Connection(Movable):
         """
         # To delete a function, pass NULL for all callbacks and pApp,
         # with UTF8 encoding.
-        var result = self.db.remove_function(fn_name, n_arg)
-        self.raise_if_error(result)
+        var func_name = String(fn_name)
+        self.raise_if_error(self.db.remove_function(func_name, n_arg))
 
     def busy_timeout(mut self, ms: Int) raises SqliteError:
         """Set a busy handler that sleeps for a specified amount of time when a

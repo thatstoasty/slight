@@ -17,7 +17,7 @@ See:
 from std.ffi import c_char, c_int, CStringSpan
 from slight.error import SqliteError
 from slight.c.raw_bindings import sqlite3_connection, sqlite3_stmt
-from slight.c.types import ImmExternalPointer, ImmExternalStringSlice, MutExternalPointer
+from slight.c.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
 from slight.api import sqlite_ffi
 from slight.result import SqliteResult
 
@@ -438,7 +438,7 @@ def log(err_code: Int32, mut msg: String):
 # ── Error log callback ─────────────────────────────────────────────────
 
 
-comptime LogFn = def(Int32, ImmExternalStringSlice) thin -> NoneType
+comptime LogFn = def(Int32, ImmExternalStringSpan) thin -> NoneType
 """Error log callback for `config_log()`: receives the result code and the message.
 
 The message only lives for the duration of the call; copy it to keep it.

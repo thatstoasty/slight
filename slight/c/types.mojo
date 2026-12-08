@@ -32,9 +32,9 @@ comptime MutExternalSpan[type: AnyType] = Span[type, origin=MutUntrackedOrigin, 
 Parameters:
     type: The type of the data the span points to.
 """
-comptime ImmExternalStringSlice = StringSpan[origin=ImmUntrackedOrigin]
+comptime ImmExternalStringSpan = StringSpan[origin=ImmUntrackedOrigin]
 """Immable External StringSpan. This points to data owned by SQLite and should not be modified by Mojo code."""
-comptime MutExternalStringSlice = StringSpan[origin=MutUntrackedOrigin]
+comptime MutExternalStringSpan = StringSpan[origin=MutUntrackedOrigin]
 """Mutable External StringSpan. This points to data owned by SQLite and may be modified by Mojo code."""
 
 comptime SQLITE_OK: c_int = 0

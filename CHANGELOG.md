@@ -90,7 +90,7 @@ Requires Mojo 1.2.0.
 ### Changed
 
 - **Breaking:** Requires Mojo `>=1.1.0,<1.2.0`, and updated for the Mojo 1.1.0 standard library
-  (`CStringSlice` is now `CStringSpan`).
+  (`CStringSpan` is now `CStringSpan`).
 
 [0.4.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD
 [0.3.1]: https://github.com/thatstoasty/slight/compare/v0.3.0...v0.3.1

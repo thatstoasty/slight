@@ -47,8 +47,8 @@ __extension List(Params):
             conforms_to(Self.T, ToSQL),
             Parent=Self,
             Element=Self.T,
-            ParentConformsTo="Params",
-            ElementConformsTo="ToSQL",
+            parent_conforms_to="Params",
+            element_conforms_to="ToSQL",
         ]()
 
         var expected = Int(stmt.bind_parameter_count())
@@ -80,8 +80,8 @@ __extension Array(Params):
             conforms_to(Self.T, ToSQL),
             Parent=Self,
             Element=Self.T,
-            ParentConformsTo="Params",
-            ElementConformsTo="ToSQL",
+            parent_conforms_to="Params",
+            element_conforms_to="ToSQL",
         ]()
 
         var expected = Int(stmt.bind_parameter_count())
@@ -121,15 +121,15 @@ __extension Dict(Params):
             conforms_to(Self.K, BindIndex),
             Parent=Self,
             Element=Self.K,
-            ParentConformsTo="Params",
-            ElementConformsTo="BindIndex",
+            parent_conforms_to="Params",
+            element_conforms_to="BindIndex",
         ]()
         _constrained_conforms_to[
             conforms_to(Self.V, ToSQL) and conforms_to(Self.K, BindIndex),
             Parent=Self,
             Element=Self.V,
-            ParentConformsTo="Params",
-            ElementConformsTo="ToSQL",
+            parent_conforms_to="Params",
+            element_conforms_to="ToSQL",
         ]()
 
         for kv in self.items():

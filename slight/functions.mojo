@@ -55,11 +55,11 @@ struct FunctionFlags(TrivialRegisterPassable, Writable):
         return Self(self.value | other.value)
 
 
-def _typed_destructor[T: CopyDestructible](pApp: Optional[MutExternalPointer[NoneType]]) abi("C"):
+def _typed_destructor[T: MoveDestructible](pApp: Optional[MutExternalPointer[NoneType]]) abi("C"):
     """Destructor for user-defined function application data of type `T`.
 
     Used as the destructor callback when creating user-defined functions with
-    application data. `_ptr_copy` heap-copies a full `T` into the block that
+    application data. `_ptr_move` moves a full `T` into the heap block that
     SQLite hands back here, so the pointee's destructor must run before the
     block is freed — otherwise any heap data owned by `T` (a `String`, `List`,
     `Dict`, ...) is leaked.

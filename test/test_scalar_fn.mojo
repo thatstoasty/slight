@@ -44,6 +44,22 @@ def user_data_adder(mut ctx: Context) raises -> Int64:
     return ctx.get_int64(0) + offset
 
 
+struct MoveOnlyPrefix(Movable):
+    """User data that is movable but not copyable, and owns heap memory."""
+
+    var prefix: String
+
+    def __init__(out self, var prefix: String):
+        self.prefix = prefix^
+
+
+def prefixed(mut ctx: Context) raises -> String:
+    """Prepend the `MoveOnlyPrefix` user data to the first argument."""
+    var data = ctx.user_data().value().unsafe_bitcast[MoveOnlyPrefix]()
+    var text = ctx.get_text(0)
+    return String(t"{data[].prefix}{text.value() if text else StringSpan('')}")
+
+
 def nullable_double(mut ctx: Context) raises -> Optional[Int64]:
     """Return arg*2 if arg is non-zero, else None (NULL)."""
     var v = ctx.get_int64(0)
@@ -133,6 +149,22 @@ def test_scalar_with_user_data() raises:
 
     assert_equal(db.one_row[get_int]("SELECT add_offset(5)"), 105)
     assert_equal(db.one_row[get_int]("SELECT add_offset(-50)"), 50)
+
+
+def test_scalar_with_move_only_user_data() raises:
+    """User data only needs to be movable; ownership moves to SQLite, which frees it on replace and close."""
+    var db = Connection.open_in_memory()
+    var data = MoveOnlyPrefix("hello, ")
+    db.create_scalar_function[prefixed]("prefixed", n_arg=1, user_data=data^)
+
+    def get_text(row: Row) raises -> String:
+        return row.get[String](0)
+
+    assert_equal(db.one_row[get_text]("SELECT prefixed('world')"), "hello, world")
+
+    # Re-registering the same name makes SQLite destroy the previous user data.
+    db.create_scalar_function[prefixed]("prefixed", n_arg=1, user_data=MoveOnlyPrefix("bye, "))
+    assert_equal(db.one_row[get_text]("SELECT prefixed('world')"), "bye, world")
 
 
 # CRASHING

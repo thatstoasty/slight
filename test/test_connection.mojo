@@ -88,36 +88,6 @@ def test_open_failure() raises:
         _ = Connection.open("no_such_file.db", OpenFlag.READ_ONLY)
 
 
-def test_close_retry() raises:
-    var db = Connection.open_in_memory()
-
-    # Keep a raw prepared statement alive outside slight's ownership so SQLite
-    # must reject the first close attempt with SQLITE_BUSY.
-    var sql: String = "SELECT 1"
-    var sql_ptr = sql.unsafe_cstr_ptr()
-    var c_tail = Pointer(to=sql_ptr)
-    var raw_stmt = Pointer[sqlite3_stmt]()
-    var rc = sqlite_ffi()[].prepare_v3(
-        db.db.db,
-        sql_ptr,
-        Int32(len(sql) + 1),
-        1,
-        Pointer(to=raw_stmt),
-        c_tail,
-    )
-
-    assert_equal(rc.value, SQLITE_OK)
-    assert_equal(db.try_close().value, SQLITE_BUSY)
-
-    # A failed close must preserve a usable connection and all connection-owned
-    # allocations. Finalize the outstanding statement, then retry.
-    db.execute_batch("CREATE TABLE close_retry_probe (value INTEGER)")
-    assert_equal(sqlite_ffi()[].finalize(raw_stmt).value, SQLITE_OK)
-    assert_equal(db.try_close().value, SQLITE_OK)
-    # Closing an already-closed wrapper is idempotent.
-    assert_equal(db.try_close().value, SQLITE_OK)
-
-
 # def test_table_creation_and_insertion() raises:
 #     var db = Connection.open_in_memory()
 

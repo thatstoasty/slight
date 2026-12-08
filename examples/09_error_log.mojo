@@ -1,7 +1,7 @@
-from slight import Connection, ImmExternalStringSlice, clear_config_log, config_log, log
+from slight import Connection, ImmExternalStringSpan, clear_config_log, config_log, log
 
 
-def print_log(code: Int32, msg: ImmExternalStringSlice):
+def print_log(code: Int32, msg: ImmExternalStringSpan):
     # SQLite may call this from any thread that uses it, and it must not call back into SQLite.
     print("[sqlite log]", code, msg)
 

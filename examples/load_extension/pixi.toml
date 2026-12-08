@@ -1,0 +1,28 @@
+[workspace]
+authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
+channels = ["https://conda.modular.com/max-nightly", "conda-forge"]
+name = "load_extension"
+platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
+version = "0.1.0"
+preview = ["pixi-build"]
+
+[tasks]
+run = { cmd = "mojo main.mojo", depends-on = ["build"] }
+
+# Builds greet.c into build/ with conda-forge's C compiler and the sqlite3ext.h in this environment.
+# `cc` resolves to the environment's compiler, which pixi puts ahead of the system one on PATH.
+[target.osx-arm64.tasks]
+build = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.dylib", inputs = ["greet.c"], outputs = ["build/greet.dylib"] }
+
+[target.linux-64.tasks]
+build = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.so", inputs = ["greet.c"], outputs = ["build/greet.so"] }
+
+[target.linux-aarch64.tasks]
+build = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.so", inputs = ["greet.c"], outputs = ["build/greet.so"] }
+
+[dependencies]
+slight = { path = "../../" }
+# Provides sqlite3ext.h for building the extension.
+sqlite = ">=3.50.4,<4"
+# Installs a C compiler (`cc`) into the environment, so the build does not depend on the system compiler.
+c-compiler = "*"

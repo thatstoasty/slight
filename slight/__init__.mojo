@@ -43,6 +43,6 @@ from slight.vtab import (
     VTabRowidFn,
     make_read_only_module,
 )
-from slight.c.types import ImmExternalStringSlice, MutExternalPointer, ImmExternalPointer
+from slight.c.types import ImmExternalStringSpan, MutExternalPointer, ImmExternalPointer
 
 # from slight.types.json import Value

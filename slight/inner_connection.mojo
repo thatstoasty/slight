@@ -1,5 +1,5 @@
 """SQLite Inner DB Connection."""
-from std.ffi import c_char, c_int, c_uint, CStringSpan
+from std.ffi import c_char, c_int, CStringSpan
 from std.memory.alloc import Allocation, dealloc
 from std.memory import unsafe_memcpy
 from std.pathlib import Path
@@ -72,7 +72,7 @@ from slight.flags import OpenFlag, PrepFlag
 from slight.functions import FunctionFlags
 from slight.context import Context
 from slight.result import SqliteResult
-from slight.util import CopyDestructible, MoveDestructible, _ptr_copy, _str_span_to_path
+from slight.util import CopyDestructible, MoveDestructible, _ptr_move, _str_span_to_path
 from slight.vtab import (
     VTabConnectFn,
     VTabBestIndexFn,
@@ -119,8 +119,6 @@ struct InnerConnection(
     SQLite only borrows the module pointers passed to `sqlite3_create_module_v2`,
     so the allocations are owned here and freed only after SQLite confirms that
     the connection has closed successfully."""
-    var closed: Bool
-    """Whether SQLite has successfully closed the underlying connection."""
 
     # TODO: Enable zVfs support in the future.
     def __init__(out self, var path: String, flags: OpenFlag) raises:
@@ -137,18 +135,18 @@ struct InnerConnection(
             Will return an `Error` if the underlying SQLite open call fails.
         """
         var ptr: Optional[MutExternalPointer[sqlite3_connection]] = None
-        var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags.value, None)
-        if result != SQLite3Result.OK:
+        var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags, None)
+        if result != SqliteResult.OK:
             # sqlite3_open_v2 may return an allocated handle even when opening
             # fails. SQLite requires that handle to be closed by the caller.
             if ptr:
                 _ = sqlite_ffi()[].close(ptr.value())
             raise Error(t"Could not open database: {String(result)}")
-        if not ptr:
+
+        guard case .some(db) = ptr else:
             raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
-        self.db = ptr.value()
+        self.db = db
         self.modules = []
-        self.closed = False
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -162,7 +160,6 @@ struct InnerConnection(
         Returns:
             The pointer to the underlying memory.
         """
-        assert not self.closed, "Cannot access a closed SQLite connection"
         return (
             self.db.unsafe_mut_cast[origin.mut]()
             .unsafe_origin_cast[origin]()
@@ -190,28 +187,7 @@ struct InnerConnection(
             stmt = sqlite_ffi()[].next_stmt(self.unsafe_ptr(), stmt)
         return False
 
-    def try_close(mut self) -> SQLite3Result:
-        """Attempts to close the underlying SQLite connection without consuming it.
-
-        If SQLite returns SQLITE_BUSY (for example, because a statement, BLOB, or
-        backup is still outstanding), the connection and its borrowed virtual
-        table module allocations remain owned and this method may be retried.
-        On success, the wrapper remains responsible for module allocations until
-        it is explicitly destroyed.
-
-        Returns:
-            SQLITE_OK when closed, otherwise the SQLite result code. In particular,
-            SQLITE_BUSY leaves the connection open and retryable.
-        """
-        if self.closed:
-            return SQLite3Result.OK
-
-        var result = sqlite_ffi()[].close(self.unsafe_ptr())
-        if result == SQLite3Result.OK:
-            self.closed = True
-        return result
-
-    def close(deinit self) -> SQLite3Result:
+    def close(deinit self) -> SqliteResult:
         """Closes the SQLite connection, consuming this wrapper.
 
         Prefer `try_close()` when outstanding SQLite resources may require the
@@ -220,14 +196,17 @@ struct InnerConnection(
         that SQLite cannot dereference freed module memory.
 
         Returns:
-            The SQLite3Result code from SQLite.
+            The SqliteResult code from SQLite.
         """
-        if self.closed:
-            self.modules^.deinit_with(_free_module)
-            return SQLite3Result.OK
-
         var result = sqlite_ffi()[].close(self.unsafe_ptr())
-        if result == SQLite3Result.OK:
+        debug_assert(
+            result == SqliteResult.OK,
+            t"sqlite3_close failed (likely {result}): a statement, blob, or backup outlived its connection",
+        )
+
+        # If the user performed unsafe operations and left sqlite resources open, SQLite will return SQLITE_BUSY.
+        # In that case, we intentionally leak the module allocations to avoid freeing memory that SQLite may still reference.
+        if result == SqliteResult.OK:
             self.modules^.deinit_with(_free_module)
         else:
             self.modules^.deinit_with(_leak_module)
@@ -391,23 +370,23 @@ struct InnerConnection(
         return CStringSpan(unsafe_from_ptr=msg.ptr().unsafe_origin_cast[origin_of(self)]())
 
     def decode_error(self, code: SqliteResult) -> SqliteError:
-        """Raises if the SQLite error code is not `SQLITE_OK`.
+        """Returns a SqliteError for SQLite error codes that are not `SQLITE_OK`.
 
         Args:
             code: The SQLite error code.
 
         Returns:
-            Error: If the SQLite error code is not `SQLITE_OK`.
+            SqliteError: The decoded SQLite error.
         """
         return decode_error(self.unsafe_ptr(), code)
 
     # TODO: V should be constrained to ToSQL, but I want to keep extensions private from users for now.
     def create_scalar_function[
-        P: CopyDestructible,
+        P: MoveDestructible,
         V: MoveDestructible,
         //,
         x_func: ScalarUDF[V],
-    ](mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, pApp: P) -> SqliteResult:
+    ](mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, var pApp: P) -> SqliteResult:
         """Attach a user-defined scalar function to a database connection.
 
         The function will remain available until the connection is closed or
@@ -416,9 +395,8 @@ struct InnerConnection(
         For scalar functions, only `x_func` is used. The xStep and xFinal
         callbacks are set to NULL internally, as required by SQLite.
 
-        `slight` **creates a copy of `pApp`** to pass to SQLite, so the caller retains ownership of the original `pApp` value
-        and is responsible for its lifecycle. The copied value is automatically freed using a default destructor
-        when the function is removed or when the connection is closed.
+        `pApp` is moved onto the heap and handed to SQLite, which owns it from then on. It is destroyed and freed
+        when the function is removed or replaced, or when the connection is closed.
 
         Parameters:
             P: The type of the application data to be passed to the callback.
@@ -429,17 +407,19 @@ struct InnerConnection(
             fn_name: Name of the SQL function to create.
             n_arg: Number of arguments the function accepts (-1 for variable number).
             flags: Function flags (encoding, determinism, etc.).
-            pApp: An optional pointer to application data that will be passed to the callback.
+            pApp: Application data passed to the callback. Ownership moves to SQLite.
 
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(V, ToSQL), t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
+        comptime assert conforms_to(
+            V, ToSQL
+        ), t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
 
-        # Copy data to the heap and pass a pointer to it as pApp.
-        # The copy is destroyed and freed by `_typed_destructor[...]` when the
-        # function is removed or when the connection is closed.
-        var pAppPtr = _ptr_copy(pApp)
+        # Move the data to the heap and pass a pointer to it as pApp.
+        # It is destroyed and freed by `_typed_destructor[...]` when the
+        # function is removed or replaced, or when the connection is closed.
+        var pAppPtr = _ptr_move(pApp^)
         return sqlite_ffi()[].create_scalar_function(
             self.unsafe_ptr(),
             fn_name,
@@ -473,25 +453,29 @@ struct InnerConnection(
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(V, ToSQL), t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
+        comptime assert conforms_to(
+            V, ToSQL
+        ), t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
 
         return sqlite_ffi()[].create_scalar_function(
             self.unsafe_ptr(),
             fn_name,
             c_int(n_arg),
             flags.value,
+            None,
             _call_scalar_callback[x_func],
+            None,
         )
 
     def create_aggregate_function[
         A: MoveDestructible,
         T: MoveDestructible,
-        P: CopyDestructible,
+        P: MoveDestructible,
         //,
         init_fn: AggregateInitUDF[A],
         step_fn: AggregateStepUDF[A],
         final_fn: AggregateFinalUDF[A, T],
-    ](mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, pApp: P) -> SqliteResult:
+    ](mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, var pApp: P) -> SqliteResult:
         """Attach a user-defined aggregate function to a database connection.
 
         Aggregate functions process multiple rows and produce a single result.
@@ -513,17 +497,19 @@ struct InnerConnection(
             fn_name: Name of the SQL aggregate function to create.
             n_arg: Number of arguments (-1 for variable number).
             flags: Function flags.
-            pApp: An optional pointer to application data that will be passed to the callbacks.
+            pApp: Application data passed to the callbacks. Ownership moves to SQLite.
 
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
+        comptime assert conforms_to(
+            T, ToSQL
+        ), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
 
-        # Copy data to the heap and pass a pointer to it as pApp.
-        # The copy is destroyed and freed by `_typed_destructor[...]` when the
-        # function is removed or when the connection is closed.
-        var pAppPtr = _ptr_copy(pApp)
+        # Move the data to the heap and pass a pointer to it as pApp.
+        # It is destroyed and freed by `_typed_destructor[...]` when the
+        # function is removed or replaced, or when the connection is closed.
+        var pAppPtr = _ptr_move(pApp^)
         return sqlite_ffi()[].create_aggregate_function(
             self.unsafe_ptr(),
             fn_name,
@@ -567,21 +553,25 @@ struct InnerConnection(
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
+        comptime assert conforms_to(
+            T, ToSQL
+        ), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
 
         return sqlite_ffi()[].create_aggregate_function(
             self.unsafe_ptr(),
             fn_name,
             c_int(n_arg),
             flags.value,
+            None,
             _call_step_callback[init_fn, step_fn],
             _call_final_callback[init_fn, final_fn],
+            None,
         )
 
     def create_window_function[
         A: CopyDestructible,
         T: MoveDestructible,
-        P: CopyDestructible,
+        P: MoveDestructible,
         //,
         init_fn: AggregateInitUDF[A],
         step_fn: AggregateStepUDF[A],
@@ -589,7 +579,7 @@ struct InnerConnection(
         value_fn: WindowAggregateValueUDF[A, T],
         inverse_fn: WindowAggregateInverseUDF[A],
     ](
-        mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, pApp: P
+        mut self, fn_name: StringSpan, n_arg: Int, flags: FunctionFlags, var pApp: P
     ) raises FunctionUnavailableError -> SqliteResult:
         """Attach a user-defined aggregate function to a database connection.
 
@@ -614,7 +604,7 @@ struct InnerConnection(
             fn_name: Name of the SQL aggregate function to create.
             n_arg: Number of arguments (-1 for variable number).
             flags: Function flags.
-            pApp: An optional pointer to application data that will be passed to the callbacks.
+            pApp: Application data passed to the callbacks. Ownership moves to SQLite.
 
         Returns:
             The SqliteResult code from the create function operation.
@@ -622,12 +612,14 @@ struct InnerConnection(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
-        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
+        comptime assert conforms_to(
+            T, ToSQL
+        ), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
 
-        # Copy data to the heap and pass a pointer to it as pApp.
-        # The copy is destroyed and freed by `_typed_destructor[...]` when the
-        # function is removed or when the connection is closed.
-        var pAppPtr = _ptr_copy(pApp)
+        # Move the data to the heap and pass a pointer to it as pApp.
+        # It is destroyed and freed by `_typed_destructor[...]` when the
+        # function is removed or replaced, or when the connection is closed.
+        var pAppPtr = _ptr_move(pApp^)
         try:
             return sqlite_ffi()[].create_window_function(
                 self.unsafe_ptr(),
@@ -642,7 +634,7 @@ struct InnerConnection(
                 _typed_destructor[P],
             )
         except e:
-            # `sqlite3_create_window_function` is unavailable, so SQLite never took the copy.
+            # `sqlite3_create_window_function` is unavailable, so SQLite never took ownership of the data.
             # (When SQLite itself rejects the call, it runs `_typed_destructor` on it.)
             _typed_destructor[P](pAppPtr.unsafe_bitcast[NoneType]())
             raise e^
@@ -686,17 +678,21 @@ struct InnerConnection(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
-        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
+        comptime assert conforms_to(
+            T, ToSQL
+        ), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
 
         return sqlite_ffi()[].create_window_function(
             self.unsafe_ptr(),
             fn_name,
             c_int(n_arg),
             flags.value,
+            None,
             _call_step_callback[init_fn, step_fn],
             _call_final_callback[init_fn, final_fn],
             _call_value_callback[value_fn],
             _call_inverse_callback[inverse_fn],
+            None,
         )
 
     def create_module[
@@ -765,7 +761,7 @@ struct InnerConnection(
 
     def remove_function(
         mut self,
-        fn_name: String,
+        mut fn_name: String,
         n_arg: Int,
     ) -> SqliteResult:
         """Remove a user-defined function from a database connection.
@@ -783,10 +779,9 @@ struct InnerConnection(
         """
         # To delete a function, pass NULL for all callbacks and pApp,
         # with UTF8 encoding.
-        var func_name = fn_name.copy()
         return sqlite_ffi()[].remove_function(
             self.unsafe_ptr(),
-            func_name,
+            fn_name,
             c_int(n_arg),
         )
 
@@ -1041,6 +1036,8 @@ struct InnerConnection(
                 self.unsafe_ptr(), 0, _progress_handler_callback, MutExternalPointer[NoneType](unsafe_from_address=1)
             )
         except:
+            # The only possible error is `FunctionUnavailableError`. Without
+            # `sqlite3_progress_handler`, registering always failed, so there is nothing to clear.
             pass
 
     def register_authorizer(mut self, callback: AuthorizerFn) raises FunctionUnavailableError -> SqliteResult:
@@ -1071,6 +1068,8 @@ struct InnerConnection(
         try:
             return sqlite_ffi()[].remove_authorizer(self.unsafe_ptr())
         except:
+            # The only possible error is `FunctionUnavailableError`. Without
+            # `sqlite3_set_authorizer`, registering always failed, so there is nothing to clear.
             return SqliteResult.OK
 
     def log(mut self, err_code: Int32, mut msg: String):

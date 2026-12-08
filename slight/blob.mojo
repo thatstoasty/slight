@@ -11,7 +11,7 @@ from std import os
 
 from std.ffi import c_int
 from slight.api import sqlite_ffi
-from slight.error import SqliteError, SlightError
+from slight.error import SqliteError, SlightError, FunctionUnavailableError
 from slight.c.types import MutExternalPointer, sqlite3_blob
 from slight.connection import Connection
 from slight.result import SqliteResult
@@ -36,7 +36,9 @@ def _blob_c_int(value: Int) raises SqliteError -> c_int:
 
 @fieldwise_init
 struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
-    not Deinitable else "You must call `.close()` to close the BLOB before the `Blob` is destroyed.", Movable, Sized
+    not Deinitable else "You must call `.close()` to close the BLOB before the `Blob` is destroyed.",
+    Movable,
+    SizedRaising,
 ):
     """A handle for incremental BLOB I/O, allowing a BLOB value to be read
     or written in chunks without loading the entire value into memory.
@@ -89,18 +91,21 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             .unsafe_address_space_cast[address_space]()
         )
 
-    def __len__(self) -> Int:
+    def __len__(self) raises -> Int:
         """Returns the size of the BLOB in bytes.
 
         Returns:
             The size of the BLOB in bytes.
+
+        Raises:
+            Error: If the loaded libsqlite3 does not provide `sqlite3_blob_bytes`.
         """
         # A `Blob` is only created after `sqlite3_blob_open` succeeds, and SQLite compiles the
         # incremental BLOB functions in or out together, so `sqlite3_blob_bytes` is always present.
         try:
             return Int(sqlite_ffi()[].blob_bytes(self.unsafe_ptr()))
-        except e:
-            os.abort(String(e))
+        except FunctionUnavailableError as e:
+            raise Error(e)
 
     def read(self, mut buffer: List[Byte], offset: Int = 0) raises SlightError:
         """Reads data from the BLOB incrementally into `buffer`.
