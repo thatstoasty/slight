@@ -249,9 +249,21 @@ struct Connection(Movable):
         """
         return self.db.decode_error(code)
 
-    def close(deinit self):
-        """Closes the sqlite3 connection."""
-        _ = self.db^.close()
+    def try_close(mut self) -> SQLite3Result:
+        """Attempts to close the SQLite connection without consuming the wrapper.
+
+        Returns SQLITE_BUSY while statements, BLOB handles, or backups remain
+        outstanding. In that case the wrapper remains valid and this method may
+        be retried after those resources have been released.
+        """
+        return self.db.try_close()
+
+    def close(deinit self) -> SQLite3Result:
+        """Closes the SQLite connection, consuming the wrapper.
+
+        Use try_close() when the caller may need to retry after SQLITE_BUSY.
+        """
+        return self.db^.close()
 
     def is_autocommit(self) -> Bool:
         """Returns whether the connection is in auto-commit mode.

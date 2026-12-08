@@ -18,7 +18,7 @@ test_readme_examples = "python3 utils/test_readme_examples.py"
 cabi_check = "python3 utils/cabi_check.py"
 
 # Linting and Formatting
-lint_docs = "mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null ./slight"
+lint_docs = "python3 scripts/lint_docs.py"
 format = "mojo format slight --line-length 120"
 
 [package]
