@@ -14,6 +14,7 @@ from slight.progress import ProgressHandlerFn
 from slight.authorizer import AuthorizerFn
 from slight.column import ColumnMetadata
 from slight.context import Context
+from slight.cursor import Cursor
 from slight.flags import OpenFlag, PrepFlag
 from slight.functions import FunctionFlags
 from slight.inner_connection import InnerConnection
@@ -345,6 +346,29 @@ struct Connection(Movable):
                 raise MultipleStatementError()
 
         return Statement[origin_of(self)](Pointer(to=self), RawStatement(stmt.take()))
+
+    def cursor[P: AnyType, //](mut self, sql: String, params: P = ()) raises SlightError -> Cursor[origin_of(self)]:
+        """Prepares `sql` and returns a `Cursor` that runs it.
+
+        **Experimental.**
+
+        See `Cursor` for how it differs from `Statement.query()`.
+
+        Parameters:
+            P: The type of the parameters to bind. Must conform to the `Params` trait.
+
+        Args:
+            sql: A single SQL statement.
+            params: Parameters to bind to the statement.
+
+        Returns:
+            A cursor positioned on the first row, or past the end if there are none.
+
+        Raises:
+            SqliteError: If preparing or stepping the statement fails.
+            BindParameterError: If the parameters failed to bind to the statement.
+        """
+        return Cursor(self.prepare(sql), params)
 
     def execute[P: AnyType](mut self, var sql: String, params: P = ()) raises SlightError -> Int64:
         """Executes a SQL statement with the given parameters.

@@ -542,7 +542,7 @@ def test_get_status_does_not_reset() raises:
     assert_equal(first, second)
 
 
-def test_reset_status_returns_prior_value_and_clears() raises:
+def test_get_status_reset_returns_prior_value_and_clears() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (1),(2),(3);")
     var stmt = db.prepare("SELECT a FROM t ORDER BY a")
@@ -553,13 +553,13 @@ def test_reset_status_returns_prior_value_and_clears() raises:
     var before = stmt.get_status(StatementStatus.VM_STEP)
     assert_true(before > 0)
 
-    # reset_status reports the value it just cleared...
-    assert_equal(stmt.reset_status(StatementStatus.VM_STEP), before)
+    # Resetting reports the value it just cleared...
+    assert_equal(stmt.get_status(StatementStatus.VM_STEP, reset=True), before)
     # ...and the counter is zero afterwards.
     assert_equal(stmt.get_status(StatementStatus.VM_STEP), 0)
 
 
-def test_reset_status_only_clears_the_requested_counter() raises:
+def test_get_status_reset_only_clears_the_requested_counter() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (1),(2),(3);")
     var stmt = db.prepare("SELECT a FROM t ORDER BY a")
@@ -567,7 +567,7 @@ def test_reset_status_only_clears_the_requested_counter() raises:
     while stmt.step():
         pass
 
-    _ = stmt.reset_status(StatementStatus.VM_STEP)
+    _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
     # RUN is untouched by resetting VM_STEP.
     assert_equal(stmt.get_status(StatementStatus.RUN), 1)
 
@@ -1011,3 +1011,75 @@ def main() raises:
     # var suite = TestSuite()
     # suite.test[test_empty_stmt]()
     # suite^.run()
+
+# A `Row` saves its statement's step count; every step or reset makes it stale.
+# Reading a stale row trips a `debug_assert`, which aborts, so these check `_is_current()` directly.
+
+
+def test_row_is_current_until_next_step() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2")
+    var rows = stmt.query()
+    var first = rows.next().value()
+    assert_true(first._is_current())
+    assert_equal(first.get[Int](0), 1)
+
+    var second = rows.next().value()
+    assert_false(first._is_current())
+    assert_true(second._is_current())
+    assert_equal(second.get[Int](0), 2)
+
+
+def test_row_kept_past_for_loop_is_stale() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2")
+    var kept = Optional[Row[origin_of(db), origin_of(stmt)]](None)
+    for row in stmt.query():
+        assert_true(row._is_current())
+        if not kept:
+            kept = row
+    # The loop stepped past the first row, then reset the statement.
+    assert_false(kept.value()._is_current())
+
+
+def test_row_is_stale_after_manual_reset() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1")
+    assert_true(stmt.step())
+    var row = Row(Pointer(to=stmt))
+    assert_true(row._is_current())
+    stmt.reset()
+    assert_false(row._is_current())
+
+
+def test_for_loop_reads_pass_the_check() raises:
+    """Reading each row inside its own iteration never trips the check."""
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3")
+    var total = 0
+    for row in stmt.query():
+        total += row.get[Int](0)
+    assert_equal(total, 6)
+
+
+def test_unsafe_column_text_on_null_raises_mismatch() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT NULL, 'x'")
+    assert_true(stmt.step())
+    with assert_raises(contains="SQLITE_MISMATCH"):
+        _ = stmt.stmt._unsafe_column_text(0)
+    assert_equal(String(stmt.stmt._unsafe_column_text(1)), "x")
+
+
+def test_unsafe_column_blob_errors_and_empty_values() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT NULL, x'', '', x'0102'")
+    assert_true(stmt.step())
+    with assert_raises(contains="SQLITE_MISMATCH"):
+        _ = stmt.stmt._unsafe_column_blob(0)
+    # SQLite returns a NULL pointer for zero-length values; these are empty, not errors.
+    assert_equal(len(stmt.stmt._unsafe_column_blob(1)), 0)
+    assert_equal(len(stmt.stmt._unsafe_column_blob(2)), 0)
+    var bytes = stmt.stmt._unsafe_column_blob(3)
+    assert_equal(len(bytes), 2)
+    assert_equal(bytes[1], 2)

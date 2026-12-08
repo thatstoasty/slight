@@ -125,12 +125,12 @@ struct InnerConnection(
         Raises:
             Will return an `Error` if the underlying SQLite open call fails.
         """
-        var ptr = MutExternalPointer[sqlite3_connection].unsafe_dangling()
+        var ptr: Optional[MutExternalPointer[sqlite3_connection]] = None
         var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags, None)
-        if result != SqliteResult.OK:
+        if result != SqliteResult.OK or not ptr:
             # TODO: Swap with Slight specific error
             raise Error(t"Could not open database: {String(result)}")
-        self.db = ptr
+        self.db = ptr.value()
         self.modules = []
 
     def unsafe_ptr[
@@ -386,9 +386,7 @@ struct InnerConnection(
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(V, ToSQL), String(
-            t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(V, ToSQL), t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
 
         # Copy data to the heap and pass a pointer to it as pApp.
         # The copy is destroyed and freed by `_typed_destructor[...]` when the
@@ -427,9 +425,8 @@ struct InnerConnection(
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(V, ToSQL), String(
-            t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(V, ToSQL), t"Return type V must conform to `ToSQL` trait. {reflect[V].name()} does not implement `ToSQL`."
+
         return sqlite_ffi()[].create_scalar_function(
             self.unsafe_ptr(),
             fn_name,
@@ -473,9 +470,7 @@ struct InnerConnection(
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(T, ToSQL), String(
-            t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
 
         # Copy data to the heap and pass a pointer to it as pApp.
         # The copy is destroyed and freed by `_typed_destructor[...]` when the
@@ -524,9 +519,8 @@ struct InnerConnection(
         Returns:
             The SqliteResult code from the create function operation.
         """
-        comptime assert conforms_to(T, ToSQL), String(
-            t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
+
         return sqlite_ffi()[].create_aggregate_function(
             self.unsafe_ptr(),
             fn_name,
@@ -580,9 +574,7 @@ struct InnerConnection(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
-        comptime assert conforms_to(T, ToSQL), String(
-            t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
 
         # Copy data to the heap and pass a pointer to it as pApp.
         # The copy is destroyed and freed by `_typed_destructor[...]` when the
@@ -646,9 +638,8 @@ struct InnerConnection(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
-        comptime assert conforms_to(T, ToSQL), String(
-            t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
-        )
+        comptime assert conforms_to(T, ToSQL), t"Return type T must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
+
         return sqlite_ffi()[].create_window_function(
             self.unsafe_ptr(),
             fn_name,

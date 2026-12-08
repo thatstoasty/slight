@@ -16,6 +16,60 @@ def test_eq_ignore_ascii_case_test() raises:
     assert_false(eq_ignore_ascii_case("Mojo".as_bytes(), "Mojo!".as_bytes()))
 
 
+def _lower(c: Byte) -> Byte:
+    return c + 32 if c >= 65 and c <= 90 else c
+
+
+def _reference_eq(a: List[Byte], b: List[Byte]) -> Bool:
+    """A byte-at-a-time version to check the vectorized one against."""
+    if len(a) != len(b):
+        return False
+    for i in range(len(a)):
+        if _lower(a[i]) != _lower(b[i]):
+            return False
+    return True
+
+
+def test_eq_ignore_ascii_case_every_byte_pair() raises:
+    """Includes pairs that differ only in bit 0x20 but aren't letters, like "@" and "`"."""
+    var a: List[Byte] = [0]
+    var b: List[Byte] = [0]
+    for x in range(256):
+        for y in range(256):
+            a[0] = Byte(x)
+            b[0] = Byte(y)
+            if eq_ignore_ascii_case(a, b) != _reference_eq(a, b):
+                assert_true(False, String(t"bytes {x} and {y}"))
+
+
+def test_eq_ignore_ascii_case_every_length_and_position() raises:
+    """Covers the 1-3 byte loop, the 4, 8 and 16 byte vectors, and the overlapping last vector."""
+    # (byte in `a`, byte in `b`) at the changed position: equal ignoring case, then three that aren't.
+    var swaps: List[Tuple[Byte, Byte]] = [(Byte(ord("q")), Byte(ord("Q"))), (Byte(ord("q")), Byte(ord("r"))), (Byte(ord("@")), Byte(ord("`"))), (Byte(0xC1), Byte(0xE1))]
+    for n in range(49):
+        var base = List[Byte](capacity=n)
+        for i in range(n):
+            # Mixed-case letters, so every comparison has case to ignore.
+            base.append(Byte(ord("a") + i % 26) if i % 2 == 0 else Byte(ord("A") + i % 26))
+        var upper = List[Byte](capacity=n)
+        for c in base:
+            upper.append(c - 32 if c >= 97 else c)
+        assert_true(eq_ignore_ascii_case(base, upper), String(t"length {n}"))
+
+        for pos in range(n):
+            for swap in swaps:
+                var a = base.copy()
+                var b = upper.copy()
+                a[pos] = swap[0]
+                b[pos] = swap[1]
+                assert_equal(eq_ignore_ascii_case(a, b), _reference_eq(a, b), String(t"length {n}, position {pos}"))
+
+        # Lengths that differ by one never match.
+        var longer = base.copy()
+        longer.append(Byte(ord("a")))
+        assert_false(eq_ignore_ascii_case(base, longer), String(t"length {n} vs {n + 1}"))
+
+
 def test_path() raises:
     with Connection.open_in_memory() as db:
         assert_equal(db.path().value(), "")

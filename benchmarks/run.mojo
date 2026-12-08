@@ -17,6 +17,11 @@ from functions.bench_functions import bench_udf_registration, bench_scalar_udf, 
 
 comptime BenchResults = Dict[String, Float64]
 
+
+def _truncate(s: String, n: Int) -> String:
+    """Returns at most the first `n` bytes of `s`, which may be shorter than `n`."""
+    return String(s[byte = 0 : min(n, s.byte_length())])
+
 def run_benchmarks(mut m: Bench) raises:
     var args = argv()
     var print_relative = False
@@ -151,10 +156,10 @@ def print_relative_performance(
             var speedup = old_val / new_val
 
             var sign = "+" if diff_pct >= 0 else ""
-            var diff_str = String(sign + String(diff_pct)[byte=0:5] + "%")
-            var speedup_str = String(String(speedup)[byte=0:4] + "x")
-            var old_str = String(String(old_val)[byte=0:6])
-            var new_str = String(String(new_val)[byte=0:6])
+            var diff_str = sign + _truncate(String(diff_pct), 5) + "%"
+            var speedup_str = _truncate(String(speedup), 4) + "x"
+            var old_str = _truncate(String(old_val), 6)
+            var new_str = _truncate(String(new_val), 6)
 
             # Pad output manually (inefficient but works without formatting lib)
             var pad_len = 10

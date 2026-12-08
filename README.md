@@ -14,6 +14,7 @@
 - **Parameter Binding**: Support for positional (`?1`, `?2`) and named (`:name`, `@name`, `$name`) parameters
 - **Type-Safe Queries**: Retrieve data with type-checked column access
 - **Row Mapping**: Transform rows into custom structs using mapping functions
+- **Cursors (experimental)**: Step through a query with an owning cursor, so the compiler rejects row data used after the cursor has moved on
 - **Transactions**: Full transaction support with `DEFERRED`, `IMMEDIATE`, and `EXCLUSIVE` modes
 - **Savepoints**: Nested savepoints for fine-grained rollback control
 - **Pragma Support**: Configure SQLite behavior through pragma statements
@@ -239,6 +240,59 @@ def main() raises:
     else:
         print("No user with that id")
 ```
+
+### Cursors (experimental)
+
+A `Cursor` runs a query and owns its statement. `next()` consumes the cursor and returns it on the next row, so the compiler rejects any `Row` or borrowed view taken from the previous row.
+
+```mojo
+from slight import Connection, Cursor
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+        INSERT INTO users VALUES (1, 'Alice');
+        INSERT INTO users VALUES (2, 'Bob');
+    """)
+
+    var cursor = db.cursor("SELECT id, name FROM users WHERE id >= ?1", [1])
+    while cursor.has_row():
+        var current = cursor^                   # a new variable for each row
+        var row = current.row()                 # borrows `current`
+        var name = row.get_ref(1).unsafe_as_string_span()  # zero-copy, borrows `current`
+        print(row.get[Int](0), name)
+        cursor = current^.next()                # `row` and `name` can't be used after this
+
+    # Get the statement back, reset and ready to run again.
+    var stmt = cursor^.into_statement()
+    var again = Cursor(stmt^, [2])
+    print(again.get[String](1))                 # get[T]() copies the value out
+```
+
+What the compiler catches, and what it doesn't:
+
+- **Caught:** using a row or view after `next()` or `into_statement()` has consumed the cursor it came from, and stepping or resetting the statement while the cursor owns it.
+- **Not caught:** writing `cursor = cursor^.next()` on one variable while an older row from it is still in use. The variable becomes valid again once it's reassigned. Give each row its own variable, as above.
+- **Errors:** if a step fails, the cursor and its statement are dropped, which finalizes the statement.
+
+For a `for` loop, use `rows()`. It starts at the current row and borrows the cursor, so the cursor is still there after the loop:
+
+```mojo
+from slight import Connection
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    var cursor = db.cursor("SELECT 1 UNION ALL SELECT 2")
+    for row in cursor.rows():
+        print(row.get[Int](0))
+    cursor.raise_if_error()               # a `for` loop can't raise the error that ended it
+    var stmt = cursor^.into_statement()   # rows from the loop can't be used after this
+```
+
+Inside the loop, `for` can't consume the previous row, so a row kept from an earlier iteration isn't a compile error. The runtime check below catches it instead. If a step fails, the loop stops, `raise_if_error()` raises the error, and the statement is kept rather than finalized.
+
+The `Row`s that `stmt.query()` yields can't get these compile-time checks, because a `for` loop never hands back the previous row. Instead, each `Row` records how many times its statement has stepped or been reset, and reading a stale row fails a `debug_assert` when compiled with `-D ASSERT=all`. That check covers reads through the `Row` itself, not a `ValueRef` or span already taken from it.
 
 ### Transactions
 
@@ -1005,7 +1059,7 @@ def main() raises:
 SQLite tracks per-statement counters describing how a prepared statement actually
 executed — how many virtual-machine steps it took, whether it had to sort, how
 many times it ran. `get_status` reads a counter without disturbing it, and
-`reset_status` reads it and clears it back to zero:
+`get_status(..., reset=True)` reads it and clears it back to zero:
 
 ```mojo
 from slight.connection import Connection
@@ -1028,7 +1082,7 @@ def main() raises:
     print("full scans:", stmt.get_status(StatementStatus.FULLSCAN_STEP))
 
     # Read-and-clear, so the next measurement starts from zero.
-    _ = stmt.reset_status(StatementStatus.VM_STEP)
+    _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
 ```
 
 Counters accumulate across executions rather than resetting per run, so a
@@ -1123,6 +1177,7 @@ For more detailed examples, see the `examples/` directory:
 - `07_window_functions.mojo` - Custom window SQL functions
 - `08_serialize.mojo` - Serializing and deserializing databases
 - `09_error_log.mojo` - Receiving and writing SQLite's error log
+- `10_cursor.mojo` - Stepping through a query with the experimental `Cursor`
 
 ## Attributions
 
@@ -1140,7 +1195,7 @@ And took notes from:
 - Add subtype support for UDF results.
 - Made `Row.get` more flexible and ergonomic by allowing users to specify the column using any type that implements a `RowIndex` trait, which would include both `UInt/Int` for positional access and `String` for named access. But instead of checking for types that implement `RowIndex` and `FromSQL` at compilation time, I want to enforce these constraints via the type checker by using trait parameters. This would make the API safer and more user-friendly, as users would get immediate feedback if they try to use unsupported types for column access or retrieval. However, extensions are not fully baked yet and exposing them to users is a worse developer experience than just doing runtime checks and leaving the `get` function signature a bit more vague. I have left this as a TODO for now. Once the extension system is more ergonomic and less buggy, I can re-enable this feature and provide a much better API for column access in `Row.get`.
 - Same goes for parameter binding. Any type that implements a `Params` trait can be used as parameters for queries, but currently this is not enforced by the type checker. For now, functions accept `AnyType` for parameters and we perform a comptime assert to check if the provided type conforms to the `Params` trait, which is a bit clunky. Ideally, we would want to enforce this constraint directly in the function signature, but due to limitations in the current trait system and extension system, this is not possible without causing issues for users who just want to use simple tuples or lists for parameters. Once the trait and extension systems are more robust, I can re-enable this feature and provide a much cleaner API for parameter binding.
-- The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`unsafe_column_text`, `unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
+- The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.
 - Add a `prepare_cached` on `Connection` that caches and reuses compiled `Statement`s by SQL text (like `rusqlite`'s `CachedStatement`). Attempted this and hit a wall: `RawStatement` is `@explicit_destroy` (intentionally, since it wraps a `sqlite3_stmt*`), which rules out `Dict[String, RawStatement]` as a cache (the compiler crashes trying to bind `RawStatement` to `Dict`'s `V: Copyable & Deinitable` value-type constraint) and also rules out `List[RawStatement]` (a `List` of non-`ImplicitlyDeletable` elements must be explicitly destroyed via `destroy_with()`, which doesn't actually exist on `List` in the current stdlib). Revisit once there's a container type that supports non-implicitly-destructible values, or once `RawStatement` gains some other cache-friendly ownership story.

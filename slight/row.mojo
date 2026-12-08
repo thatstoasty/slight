@@ -112,7 +112,6 @@ Parameters:
 """
 
 
-@fieldwise_init
 struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
     """Represents a single row in the result set of a SQL query.
 
@@ -132,8 +131,14 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
     A `Row` returned by `Rows.next()` (or a `for` loop over a named `Rows`)
     carries the origin of the `Rows` it came from, so the compiler keeps that
-    `Rows` alive — and the statement un-reset — for as long as the `Row` is in
-    use.
+    `Rows` alive for as long as the `Row` is in use. It does not stop the
+    statement from moving on: a `Row` kept past the next step (or a reset)
+    still compiles.
+
+    That misuse is caught at runtime instead. A `Row` records the statement's
+    step count when it is created, and every accessor checks it with
+    `debug_assert` (enabled with `-D ASSERT=all`, as the tests run). The check
+    covers the `Row` itself, not a `ValueRef` or span already taken from it.
 
     Parameters:
         conn: The connection that produced this row.
@@ -143,6 +148,32 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
     var stmt: Pointer[Statement[Self.conn], Self.statement]
     """A pointer to the statement that produced this row."""
+    var _generation: UInt64
+    """The statement's step count when this row was created. See `_is_current()`."""
+
+    def __init__(out self, stmt: Pointer[Statement[Self.conn], Self.statement]):
+        """Creates a row for the statement's current position.
+
+        Args:
+            stmt: The statement, which must be positioned on a row.
+        """
+        self.stmt = stmt
+        self._generation = stmt[].stmt.generation
+
+    def _is_current(self) -> Bool:
+        """Returns whether the statement is still on this row.
+
+        Returns:
+            False once the statement has stepped or been reset since this row was created.
+        """
+        return self.stmt[].stmt.generation == self._generation
+
+    def _check_current(self):
+        """Asserts (with `-D ASSERT=all`) that the statement is still on this row."""
+        debug_assert(
+            self._is_current(),
+            "Row used after its statement stepped or was reset. Copy values out with get[T]() before the next row.",
+        )
 
     def write_to(self, mut writer: Some[Writer]):
         """Writes a string representation of the row to the provided writer.
@@ -150,12 +181,17 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
         Args:
             writer: A mutable reference to a Writer where the row representation will be written.
         """
+        self._check_current()
         writer.write_string("(")
         var column_count = self.stmt[].column_count()
         for i in range(column_count):
             if i > 0:
                 writer.write_string(", ")
-            writer.write(self.stmt[].value_ref(i))
+            # `Writable` can't raise, so a column SQLite fails to read is written as an error.
+            try:
+                writer.write(self.stmt[].value_ref(i))
+            except e:
+                writer.write("<error: ", e, ">")
         writer.write_string(")")
 
     def get_ref(self, idx: Some[RowIndex]) raises SlightError -> type_of(self.stmt[].value_ref(0)):
@@ -177,7 +213,9 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
         Raises:
             InvalidColumnIndexError: If the column index is out of bounds.
+            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
         """
+        self._check_current()
         var i = idx.idx(self.stmt[])
         if i >= self.stmt[].column_count():
             raise InvalidColumnIndexError(Int(i), Int(self.stmt[].column_count()))
@@ -203,6 +241,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
         Raises:
             InvalidColumnIndexError: If the column index is out of bounds.
+            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
             ColumnConversionError: If the column value cannot be converted to type `S`.
         """
         comptime assert conforms_to(
@@ -212,6 +251,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
             I, RowIndex
         ), t"I must implement `RowIndex`. {reflect[I].name()} does not implement `RowIndex`."
 
+        self._check_current()
         var i = idx.idx(self.stmt[])
         var value = self.stmt[].value_ref(i)
         try:

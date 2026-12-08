@@ -1,11 +1,11 @@
 """Raw SQLite statment wrapper."""
 from slight.c.raw_bindings import FunctionUnavailableError
-from std.ffi import c_int, c_char, CStringSpan
-from std.os import abort
-from slight.c.types import ImmExternalPointer, MutExternalPointer, ResultDestructorFn, sqlite3_stmt
+from std.ffi import c_int, CStringSpan
+from slight.c.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
 from slight.api import sqlite_ffi
 from slight.sqlite_string import SqliteMallocString
 from slight.result import SqliteResult
+from slight.error import SqliteError, decode_error
 from slight.enums import DataType, TextEncoding, StatementIsExplain
 from slight.trace import StatementStatus
 
@@ -17,6 +17,12 @@ struct RawStatement(
 
     var stmt: MutExternalPointer[sqlite3_stmt]
     """A pointer to the `sqlite3_stmt` that represents this statement."""
+    var generation: UInt64
+    """Counts every `step()` and `reset()`.
+
+    Each one invalidates the memory behind the current row's values, so a `Row`
+    saves this when it is created and checks it is unchanged before reading.
+    """
 
     def __init__(out self, stmt: MutExternalPointer[sqlite3_stmt]):
         """Wraps a prepared statement.
@@ -25,6 +31,7 @@ struct RawStatement(
             stmt: The prepared statement to take ownership of.
         """
         self.stmt = stmt
+        self.generation = 0
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -53,7 +60,7 @@ struct RawStatement(
         Returns:
             The value of the specified column as a 64-bit integer.
         """
-        return sqlite_ffi()[].column_int64(self.unsafe_ptr(), Int32(idx))
+        return sqlite_ffi()[].column_int64(self.unsafe_ptr(), c_int(idx))
 
     def column_double(self, idx: UInt) -> Float64:
         """Returns the value of the specified column as a double-precision float.
@@ -64,9 +71,32 @@ struct RawStatement(
         Returns:
             The value of the specified column as a Float64.
         """
-        return sqlite_ffi()[].column_double(self.unsafe_ptr(), Int32(idx))
+        return sqlite_ffi()[].column_double(self.unsafe_ptr(), c_int(idx))
 
-    def unsafe_column_text(self, idx: UInt) raises -> StringSpan[origin_of(self)]:
+    def _column_data_error(self, idx: UInt) -> SqliteError:
+        """Returns the error for a column whose text or blob data SQLite did not return.
+
+        SQLite returns no data for a NULL column, and for a TEXT or BLOB column
+        only when it runs out of memory, recording `SQLITE_NOMEM` on the
+        connection. If the connection holds no error code, assume that.
+
+        Args:
+            idx: The index of the column that could not be read.
+
+        Returns:
+            A `SQLITE_MISMATCH` error for a NULL column, otherwise the connection's current error.
+        """
+        if DataType(self.column_type(idx)) == DataType.null:
+            return SqliteError(SqliteResult.MISMATCH, String(t"column {idx} is NULL"))
+
+        guard case .some(db) = sqlite_ffi()[].db_handle(self.stmt) else:
+            return SqliteError(SqliteResult.NO_MEM, None)
+        var code = sqlite_ffi()[].errcode(db)
+        if code == SqliteResult.OK:
+            code = SqliteResult.NO_MEM
+        return decode_error(db, code)
+
+    def _unsafe_column_text(self, idx: UInt) raises SqliteError -> StringSpan[origin_of(self)]:
         """Returns the value of the specified column as a borrowed text string.
 
         **Unsafe: the returned span borrows memory owned by SQLite.** SQLite
@@ -88,11 +118,11 @@ struct RawStatement(
             The value of the specified column as a StringSpan borrowing SQLite memory.
 
         Raises:
-            Error: If the column contains NULL data.
+            SqliteError: `SQLITE_MISMATCH` if the column is NULL, or the connection's error
+                (normally `SQLITE_NOMEM`) if SQLite could not produce the text.
         """
-        guard case .some(text) = sqlite_ffi()[].column_text(self.unsafe_ptr(), Int32(idx)) else:
-            # TODO: Switch to Slight specific error.
-            raise Error("Unexpected SQLITE_TEXT column type with NULL data.")
+        guard case .some(text) = sqlite_ffi()[].column_text(self.unsafe_ptr(), c_int(idx)) else:
+            raise self._column_data_error(idx)
 
         return StringSpan(
             unsafe_from_utf8=Span(
@@ -100,11 +130,11 @@ struct RawStatement(
             )
         )
 
-    def unsafe_column_blob(self, idx: UInt) raises -> Span[Byte, origin_of(self)]:
+    def _unsafe_column_blob(self, idx: UInt) raises SqliteError -> Span[Byte, origin_of(self)]:
         """Returns the value of the specified column as borrowed binary data.
 
         **Unsafe: the returned span borrows memory owned by SQLite.** See
-        `unsafe_column_text` for the full invalidation rules — the same ones
+        `_unsafe_column_text` for the full invalidation rules — the same ones
         apply here. Copy the bytes before advancing the statement.
 
         Args:
@@ -114,23 +144,23 @@ struct RawStatement(
             The value of the specified column as a Span of bytes borrowing SQLite memory.
 
         Raises:
-            Error: If the column contains NULL data or has negative length.
+            SqliteError: `SQLITE_MISMATCH` if the column is NULL, the connection's error
+                (normally `SQLITE_NOMEM`) if SQLite could not produce the bytes, or
+                `SQLITE_INTERNAL` if SQLite reports a negative length.
         """
-        guard case .some(ptr) = sqlite_ffi()[].column_blob(self.unsafe_ptr(), Int32(idx)) else:
-            # SQLite returns a NULL pointer for a zero-length BLOB. Anything else (a NULL column, or
-            # an out-of-memory error while converting) is reported as an error.
+        guard case .some(ptr) = sqlite_ffi()[].column_blob(self.unsafe_ptr(), c_int(idx)) else:
+            # SQLite returns a NULL pointer for any zero-length value (an empty BLOB, or empty
+            # TEXT read as bytes). Otherwise the column is NULL or SQLite ran out of memory.
             if (
-                DataType(self.column_type(idx)) == DataType.blob
-                and sqlite_ffi()[].column_bytes(self.unsafe_ptr(), Int32(idx)) == 0
+                DataType(self.column_type(idx)) != DataType.null
+                and sqlite_ffi()[].column_bytes(self.unsafe_ptr(), c_int(idx)) == 0
             ):
                 return Span[Byte, origin_of(self)]()
-            # TODO: Switch to Slight specific error.
-            raise Error("unexpected SQLITE_BLOB column type with NULL data")
+            raise self._column_data_error(idx)
 
-        var length = sqlite_ffi()[].column_bytes(self.unsafe_ptr(), Int32(idx))
+        var length = sqlite_ffi()[].column_bytes(self.unsafe_ptr(), c_int(idx))
         if length < 0:
-            # TODO: Switch to Slight specific error.
-            raise Error("unexpected SQLITE_BLOB column type with negative length: ", length)
+            raise SqliteError(SqliteResult.INTERNAL, String(t"column {idx} has a negative length: {length}"))
 
         # Widest bound we can express: the statement. The real bound is "until
         # the next step/reset/finalize or type conversion on this column".
@@ -145,7 +175,7 @@ struct RawStatement(
         Returns:
             The SQLite data type constant for the column.
         """
-        return sqlite_ffi()[].column_type(self.unsafe_ptr(), Int32(idx))
+        return sqlite_ffi()[].column_type(self.unsafe_ptr(), c_int(idx))
 
     def column_count(self) -> Int32:
         """Returns the number of columns in the result set.
@@ -237,7 +267,7 @@ struct RawStatement(
         """
         return sqlite_ffi()[].bind_text64(
             self.unsafe_ptr(),
-            Int32(index),
+            c_int(index),
             value,
             UInt64(len(value.as_bytes())),
             TextEncoding.utf8,
@@ -259,7 +289,7 @@ struct RawStatement(
         """
         return sqlite_ffi()[].bind_blob64(
             self.unsafe_ptr(),
-            Int32(index),
+            c_int(index),
             value.unsafe_ptr().unsafe_bitcast[NoneType](),
             UInt64(len(value)),
             destructor_callback,
@@ -305,6 +335,7 @@ struct RawStatement(
             SQLITE_ROW if a new row is available, SQLITE_DONE if execution is complete,
             or another SQLite result code.
         """
+        self.generation += 1
         return sqlite_ffi()[].step(self.unsafe_ptr())
 
     def reset(mut self) -> SqliteResult:
@@ -316,6 +347,7 @@ struct RawStatement(
         Returns:
             The SQLite result code.
         """
+        self.generation += 1
         return sqlite_ffi()[].reset(self.unsafe_ptr())
 
     def clear_bindings(mut self) -> SqliteResult:
@@ -337,15 +369,12 @@ struct RawStatement(
         Returns:
             The name of the column as a CStr, or None if the index is out of bounds.
         """
-        var i = Int32(idx)
+        var i = c_int(idx)
         if i < 0 or i >= self.column_count():
             return None
 
         # Null ptr indicates an OOM, which we treat as None here.
-        guard case .some(ptr) = sqlite_ffi()[].column_name(self.unsafe_ptr(), i) else:
-            return None
-
-        return ptr
+        return sqlite_ffi()[].column_name(self.unsafe_ptr(), i)
 
     def is_explain(self) raises FunctionUnavailableError -> StatementIsExplain:
         """Returns whether the prepared statement is an EXPLAIN statement.
@@ -370,27 +399,14 @@ struct RawStatement(
         """
         return sqlite_ffi()[].stmt_readonly(self.unsafe_ptr())
 
-    def get_status(self, status: StatementStatus) -> Int32:
+    def get_status(self, status: StatementStatus, *, reset: Bool) -> Int32:
         """Returns the current value of a status counter for this statement.
-
-        The counter is left unchanged. Use `reset_status` to read and reset it
-        in one call.
 
         Args:
             status: Which counter to read.
+            reset: If True, the counter is reset to zero after reading.
 
         Returns:
             The current value of the requested counter.
         """
-        return sqlite_ffi()[].stmt_status(self.unsafe_ptr(), status.value, 0)
-
-    def reset_status(mut self, status: StatementStatus) -> Int32:
-        """Returns the current value of a status counter, then resets it to zero.
-
-        Args:
-            status: Which counter to read and reset.
-
-        Returns:
-            The value of the counter before it was reset.
-        """
-        return sqlite_ffi()[].stmt_status(self.unsafe_ptr(), status.value, 1)
+        return sqlite_ffi()[].stmt_status(self.unsafe_ptr(), status.value, c_int(1 if reset else 0))

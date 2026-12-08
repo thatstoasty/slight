@@ -688,7 +688,7 @@ struct sqlite3(Movable):
     ](
         self,
         mut filename: String,
-        ppDb: MutPointer[MutPointer[sqlite3_connection, conn_origin], db_origin],
+        ppDb: MutPointer[Optional[MutPointer[sqlite3_connection, conn_origin]], db_origin],
         flags: OpenFlag,
         var zVfs: Optional[String] = None,
     ) -> SqliteResult:

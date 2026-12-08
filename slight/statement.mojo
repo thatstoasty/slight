@@ -1,5 +1,4 @@
 """SQLite statment wrapper."""
-from std.os import abort
 from std.sys import stderr
 from std.utils import Variant
 from std.ffi import c_char, CStringSpan
@@ -11,6 +10,7 @@ from slight.params import List, Params
 from slight.raw_statement import RawStatement
 from slight.trace import StatementStatus
 from slight.result import SqliteResult
+from slight.cursor import Cursor
 from slight.row import MappedRows, Row, Rows, TypedRows, RowTransformFn
 from slight.types.from_sql import FromSQL
 from slight.types.to_sql import ToSQL, ToSQLOutput, ToSQLError
@@ -64,33 +64,102 @@ struct InvalidColumnNameError(Copyable, Writable):
         writer.write(t"InvalidColumnNameError: Name provided does not match any column. Column name: {self.column}")
 
 
-def eq_ignore_ascii_case(a: ImmSpan[Byte, ...], b: ImmSpan[Byte, ...]) -> Bool:
-    """Compares two StringSlices for equality, ignoring ASCII case differences.
+@always_inline
+def _eq_byte_ignore_ascii_case(x: Byte, y: Byte) -> Bool:
+    """Compares two bytes for equality, ignoring ASCII case.
 
     Args:
-        a: The first byte slice to compare.
-        b: The second byte slice to compare.
+        x: The first byte.
+        y: The second byte.
 
     Returns:
-        True if the byte slices are equal (case-insensitive), False otherwise.
+        True if the bytes are equal, or are the upper and lower case of the same ASCII letter.
     """
-    if len(a) != len(b):
+    var diff = x ^ y
+    if diff == 0:
+        return True
+    # A letter and its other case differ only in bit 0x20. `(x | 0x20) - ord("a")` wraps
+    # around for anything below "a", so one unsigned compare checks for a letter.
+    return diff == 0x20 and (x | 0x20) - as_byte["a"]() < 26
+
+
+@always_inline
+def _to_ascii_lower[width: Int](v: SIMD[DType.uint8, width]) -> SIMD[DType.uint8, width]:
+    """Lowercases the ASCII letters in a vector of bytes, leaving every other byte unchanged.
+
+    Parameters:
+        width: The number of bytes in the vector.
+
+    Args:
+        v: The bytes to lowercase.
+
+    Returns:
+        The bytes with "A" to "Z" replaced by "a" to "z".
+    """
+    # Bytes below "A" wrap around to large values, so one unsigned compare finds "A" to "Z".
+    var is_upper = (v - as_byte["A"]()).lt(26)
+    return v | is_upper.select(SIMD[DType.uint8, width](0x20), SIMD[DType.uint8, width](0))
+
+
+@always_inline
+def _eq_chunk_ignore_ascii_case[width: Int](a: ImmSpan[Byte, ...], b: ImmSpan[Byte, ...], offset: Int) -> Bool:
+    """Compares `width` bytes of `a` and `b` starting at `offset`, ignoring ASCII case.
+
+    Parameters:
+        width: The number of bytes to compare.
+
+    Args:
+        a: The first span. It must have at least `offset + width` bytes.
+        b: The second span. It must have at least `offset + width` bytes.
+        offset: Where the bytes to compare start.
+
+    Returns:
+        True if the bytes are equal, ignoring ASCII case.
+    """
+    var va = _to_ascii_lower(a.unsafe_ptr().unsafe_load[width=width](offset))
+    var vb = _to_ascii_lower(b.unsafe_ptr().unsafe_load[width=width](offset))
+    return va == vb
+
+
+def eq_ignore_ascii_case(a: ImmSpan[Byte, ...], b: ImmSpan[Byte, ...]) -> Bool:
+    """Compares two byte spans for equality, ignoring ASCII case differences.
+
+    Only the ASCII letters "A" to "Z" and "a" to "z" are matched regardless of
+    case; every other byte, including non-ASCII ones, must match exactly.
+
+    Spans of 4 bytes or more are compared a vector at a time. The last vector
+    is aligned to the end of the span, overlapping bytes already compared,
+    so there is no byte-by-byte tail.
+
+    Args:
+        a: The first byte span to compare.
+        b: The second byte span to compare.
+
+    Returns:
+        True if the byte spans are equal, ignoring ASCII case, and False otherwise.
+    """
+    var n = len(a)
+    if n != len(b):
         return False
 
-    for i in range(0, len(a)):
-        var ac = a[i]
-        var bc = b[i]
+    var pa = a.unsafe_ptr()
+    var pb = b.unsafe_ptr()
+    if n < 4:
+        for i in range(n):
+            if not _eq_byte_ignore_ascii_case(pa[unsafe_offset=i], pb[unsafe_offset=i]):
+                return False
+        return True
+    if n < 8:
+        return _eq_chunk_ignore_ascii_case[4](a, b, 0) and _eq_chunk_ignore_ascii_case[4](a, b, n - 4)
+    if n < 16:
+        return _eq_chunk_ignore_ascii_case[8](a, b, 0) and _eq_chunk_ignore_ascii_case[8](a, b, n - 8)
 
-        if ac >= as_byte["A"]() and ac <= as_byte["Z"]():
-            ac = ac + 32  # Convert to lowercase
-
-        if bc >= as_byte["A"]() and bc <= as_byte["Z"]():
-            bc = bc + 32  # Convert to lowercase
-
-        if ac != bc:
+    var i = 0
+    while i + 16 <= n:
+        if not _eq_chunk_ignore_ascii_case[16](a, b, i):
             return False
-
-    return True
+        i += 16
+    return i == n or _eq_chunk_ignore_ascii_case[16](a, b, n - 16)
 
 
 struct Statement[conn: MutOrigin](Movable):
@@ -119,16 +188,16 @@ struct Statement[conn: MutOrigin](Movable):
         self.connection = connection
         self.stmt = stmt^
 
-    # TODO: When should statements be finalized? Also we shouldn't be absorbing the error.
     def __deinit__(deinit self):
         """Destructor that automatically finalizes the statement.
 
         Note: This currently absorbs any errors that occur during finalization.
+        If you want to handle errors, call `finalize()` explicitly before the statement goes out of scope.
         """
         try:
             self^.finalize()
-        except e:
-            print("Error finalizing statement:", e, file=stderr)
+        except:
+            pass
 
     def __repr__(self) -> String:
         """Returns a string representation of the statement for debugging purposes.
@@ -159,54 +228,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return DataType(self.stmt.column_type(col))
 
-    def unsafe_column_text(self, idx: UInt) raises -> StringSpan[origin_of(self)]:
-        """Returns the value of the specified column as a borrowed text string.
-
-        **Unsafe: the returned span borrows memory owned by SQLite.** SQLite
-        invalidates the underlying pointer on the *next* `step()`, `reset()` or
-        `finalize()` of this statement, and also when a different type accessor
-        is called for the same column. Reading the span afterwards is a
-        use-after-free, and the compiler will not catch it — the statement
-        origin used here is wider than the true "until the next step" bound.
-
-        Prefer `Row.get[String]()`, which returns an owned copy.
-
-        Args:
-            idx: The index of the column to retrieve.
-
-        Returns:
-            The value of the specified column as a StringSpan borrowing SQLite memory.
-
-        Raises:
-            Error: If the column contains NULL data.
-        """
-        var text = self.stmt.unsafe_column_text(idx)
-        return StringSpan(
-            unsafe_from_utf8=Span(
-                unsafe_ptr=text.unsafe_ptr().unsafe_origin_cast[origin_of(self)](), length=text.byte_length()
-            )
-        )
-
-    def unsafe_column_blob(self, idx: UInt) raises -> Span[Byte, origin_of(self)]:
-        """Returns the value of the specified column as borrowed binary data.
-
-        **Unsafe: the returned span borrows memory owned by SQLite.** See
-        `unsafe_column_text` for the full invalidation rules — the same ones
-        apply here. Prefer `Row.get[List[Byte]]()` for an owned copy.
-
-        Args:
-            idx: The index of the column to retrieve.
-
-        Returns:
-            The value of the specified column as a Span of bytes borrowing SQLite memory.
-
-        Raises:
-            Error: If the column contains NULL data or has negative length.
-        """
-        var blob = self.stmt.unsafe_column_blob(idx)
-        return Span(unsafe_ptr=blob.unsafe_ptr().unsafe_origin_cast[origin_of(self)](), length=len(blob))
-
-    def value_ref(self, col: UInt) -> ValueRef[origin_of(self)]:
+    def value_ref(self, col: UInt) raises SqliteError -> ValueRef[origin_of(self)]:
         """Returns a reference to the value in the specified column of the current row.
 
         `sqlite3` behavior can be found here: https://sqlite.org/c3ref/column_blob.html
@@ -216,9 +238,11 @@ struct Statement[conn: MutOrigin](Movable):
 
         Returns:
             A ValueRef containing the column's value with its appropriate type.
+
+        Raises:
+            SqliteError: If SQLite fails to produce the text or blob data for the column. SQLite
+                documents this only for running out of memory, e.g. while converting UTF-16 text.
         """
-        # TODO: Generally need to handle nulls here, for now we're kind of asserting that
-        # data requested via this function is not null.
         comptime ValueRefT = ValueRef[origin_of(self)]
         match self.column_type(col):
             case .null:
@@ -228,17 +252,9 @@ struct Statement[conn: MutOrigin](Movable):
             case .float:
                 return ValueRefT.real(self.stmt.column_double(col))
             case .text:
-                # We should generally be fine and not hit the case where column_text or blob return None.
-                # If the column is nullable, the data type will be NULL.
-                try:
-                    return ValueRefT.text(self.unsafe_column_text(col))
-                except e:
-                    abort(String(e))
+                return ValueRefT.text(self.stmt._unsafe_column_text(col))
             case .blob:
-                try:
-                    return ValueRefT.blob(self.unsafe_column_blob(col))
-                except e:
-                    abort(String(e))
+                return ValueRefT.blob(self.stmt._unsafe_column_blob(col))
 
     def finalize(deinit self) raises SqliteError:
         """Finalizes the statement and releases its resources.
@@ -558,6 +574,29 @@ struct Statement[conn: MutOrigin](Movable):
         ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         return TypedRows[Self.conn, origin_of(self), T](self.query(params))
 
+    def cursor[P: AnyType, //](var self, params: P = ()) raises SlightError -> Cursor[Self.conn]:
+        """Runs the statement as a query and returns a `Cursor` that owns it.
+
+        **Experimental.**
+
+        See `Cursor` for how it differs from `query()`. Get the statement back
+        with `Cursor.into_statement()`.
+
+        Parameters:
+            P: The type of the parameters to bind. Must conform to the `Params` trait.
+
+        Args:
+            params: Parameters to bind to the statement.
+
+        Returns:
+            A cursor positioned on the first row, or past the end if there are none.
+
+        Raises:
+            SqliteError: If stepping the statement fails. The statement is finalized.
+            BindParameterError: If the parameters failed to bind to the statement.
+        """
+        return Cursor(self^, params)
+
     def exists[P: AnyType](mut self, params: P = ()) raises SlightError -> Bool:
         """Checks if the query returns at least one row.
 
@@ -819,11 +858,12 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.is_read_only()
 
-    def get_status(self, status: StatementStatus) -> Int32:
+    def get_status(self, status: StatementStatus, *, reset: Bool = False) -> Int32:
         """Returns the current value of a status counter for this statement.
 
-        Counters accumulate across executions of the statement; the counter is
-        left unchanged by this call. Use `reset_status` to read and reset it.
+        Counters accumulate across executions of the statement. By default this
+        call leaves the counter unchanged; pass `reset=True` to read it and
+        then set it back to zero.
 
         ```mojo
         from slight import Connection
@@ -834,26 +874,18 @@ struct Statement[conn: MutOrigin](Movable):
             var stmt = conn.prepare("SELECT 1")
             _ = stmt.step()
             print(stmt.get_status(StatementStatus.VM_STEP))
+            # Read and clear, so the next measurement starts from zero.
+            _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
         ```
 
         Args:
             status: Which counter to read.
+            reset: If True, the counter is reset to zero after it is read.
 
         Returns:
-            The current value of the requested counter.
+            The value of the counter before any reset.
         """
-        return self.stmt.get_status(status)
-
-    def reset_status(mut self, status: StatementStatus) -> Int32:
-        """Returns the current value of a status counter, then resets it to zero.
-
-        Args:
-            status: Which counter to read and reset.
-
-        Returns:
-            The value of the counter before it was reset.
-        """
-        return self.stmt.reset_status(status)
+        return self.stmt.get_status(status, reset=reset)
 
     def column_names(self) raises InvalidColumnIndexError -> List[String]:
         """Get all the column names in the result set of the prepared statement.
