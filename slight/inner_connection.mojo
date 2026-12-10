@@ -1,8 +1,10 @@
 """SQLite Inner DB Connection."""
-from std.ffi import c_char, c_int, CStringSpan
+from std.ffi import c_char, c_uchar, c_int, CStringSpan
 from std.memory.alloc import Allocation, dealloc
 from std.memory import unsafe_memcpy
 from std.pathlib import Path
+from slight.config import DbConfig
+from slight.transaction import TransactionState
 from slight.c.types import (
     MutExternalPointer,
     sqlite3_module,
@@ -29,16 +31,23 @@ from slight.blob import Blob
 from slight.busy import BusyHandlerFn, _busy_handler_callback
 from slight.api import sqlite_ffi
 from slight.trace import TraceFn, TraceEventCodes, _trace_v2_callback
+from slight.session import _apply_conflict_trampoline_ptr, _apply_filter_trampoline_ptr
 from slight.hooks import (
     CommitHookFn,
     RollbackHookFn,
     UpdateHookFn,
+    PreupdateHookFn,
+    WalHookFn,
     _commit_hook_trampoline_ptr,
+    _wal_hook_trampoline_ptr,
+    _preupdate_hook_trampoline_ptr,
     _rollback_hook_trampoline_ptr,
     _update_hook_trampoline_ptr,
 )
 from slight.collation import (
     CollationCompareFn,
+    CollationNeededFn,
+    _collation_needed_trampoline_ptr,
     _collation_compare_callback,
     _no_op_collation_destructor,
 )
@@ -82,9 +91,18 @@ from slight.vtab import (
     VTabEofFn,
     VTabColumnFn,
     VTabRowidFn,
+    VTabDeleteFn,
+    VTabInsertFn,
+    VTabUpdateFn,
+    VTabDestroyFn,
+    VTabTransactionFn,
     make_read_only_module,
+    make_update_module,
+    no_destroy,
+    no_transaction,
 )
-from slight.serialize import SerializationFlag, DeserializationFlag, SqliteMallocBuffer
+from slight.serialize import SerializationFlag, DeserializationFlag
+from slight.sqlite_buffer import SqliteMallocBuffer
 
 
 def _free_module(var module: Allocation[sqlite3_module]):
@@ -120,13 +138,13 @@ struct InnerConnection(
     so the allocations are owned here and freed only after SQLite confirms that
     the connection has closed successfully."""
 
-    # TODO: Enable zVfs support in the future.
-    def __init__(out self, var path: String, flags: OpenFlag) raises:
+    def __init__(out self, var path: String, flags: OpenFlag, var vfs: Optional[String] = None) raises:
         """Open a SQLite3 database connection with default flags.
 
         Args:
             path: The file path to the SQLite database.
             flags: The flags to use when opening the database.
+            vfs: The name of the VFS to use, or None for the default.
 
         Returns:
             A new wrapper connection around an open sqlite3 connection.
@@ -135,13 +153,18 @@ struct InnerConnection(
             Will return an `Error` if the underlying SQLite open call fails.
         """
         var ptr: Optional[MutExternalPointer[sqlite3_connection]] = None
-        var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags, None)
+        var result = sqlite_ffi()[].open_v2(path, Pointer(to=ptr), flags, vfs^)
         if result != SqliteResult.OK:
             # sqlite3_open_v2 may return an allocated handle even when opening
             # fails. SQLite requires that handle to be closed by the caller.
+            var detail = String()
             if ptr:
+                # The handle carries the reason, e.g. "no such vfs: x" or "unable to open database file".
+                var message = sqlite_ffi()[].errmsg(ptr.value().unsafe_mut_cast[False]())
+                if message:
+                    detail = String(": ", StringSpan(unsafe_from_utf8=message.value().as_bytes()))
                 _ = sqlite_ffi()[].close(ptr.value())
-            raise Error(t"Could not open database: {String(result)}")
+            raise Error(t"Could not open database: {String(result)}{detail}")
 
         guard case .some(db) = ptr else:
             raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
@@ -306,6 +329,70 @@ struct InnerConnection(
         var db_name = "main"
         return sqlite_ffi()[].db_filename(self.unsafe_ptr(), db_name).and_then[To=Path](_str_span_to_path)
 
+    def db_config(mut self, option: DbConfig, value: c_int) -> Tuple[SqliteResult, Bool]:
+        """Reads or sets an on/off `sqlite3_db_config` option.
+
+        Args:
+            option: The option.
+            value: 1 to turn it on, 0 to turn it off, -1 to only read it.
+
+        Returns:
+            The result code, and whether the option is on after the call.
+        """
+        var result = sqlite_ffi()[].db_config_int(self.unsafe_ptr(), option.value, value)
+        return (result[0], result[1] != 0)
+
+    def transaction_state(
+        self, var db_name: Optional[String]
+    ) raises FunctionUnavailableError -> Optional[TransactionState]:
+        """Returns the transaction state of a database, or of the connection.
+
+        Args:
+            db_name: A database name, or None for the highest state across all databases.
+
+        Returns:
+            The state, or None if `db_name` is not an attached database.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_txn_state`.
+        """
+        return sqlite_ffi()[].txn_state(self.unsafe_ptr(), db_name)
+
+    def db_name(mut self, index: Int) -> Optional[String]:
+        """Returns the name of the attached database at `index` (0 is `main`, 1 is `temp`).
+
+        Args:
+            index: The database index.
+
+        Returns:
+            The name, or None if `index` is out of range.
+        """
+        if index < 0:
+            return None
+        var name = sqlite_ffi()[].db_name(self.unsafe_ptr(), c_int(index))
+        if not name:
+            return None
+        return String(StringSpan(unsafe_from_utf8=name.value()))
+
+    def release_memory(mut self) -> SqliteResult:
+        """Frees as much of the connection's cache memory as possible.
+
+        Returns:
+            The result code.
+        """
+        return sqlite_ffi()[].db_release_memory(self.unsafe_ptr())
+
+    def cache_flush(mut self) raises FunctionUnavailableError -> SqliteResult:
+        """Writes dirty pages in the connection's cache to disk, without committing.
+
+        Returns:
+            The result code.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_db_cacheflush`.
+        """
+        return sqlite_ffi()[].db_cacheflush(self.unsafe_ptr())
+
     def is_database_read_only(self, var database: String) raises Error -> Bool:
         """Checks if the specified database is opened in read-only mode.
 
@@ -337,6 +424,20 @@ struct InnerConnection(
             SqliteError: If the SQLite error code is not `SQLITE_OK`.
         """
         raise_if_error(self.unsafe_ptr(), code)
+
+    def error_offset(mut self) -> Optional[Int]:
+        """Returns where in the SQL the most recent error happened, if SQLite knows.
+
+        Returns:
+            The byte offset into the SQL of the most recently prepared statement, or None.
+        """
+        try:
+            var offset = sqlite_ffi()[].error_offset(self.unsafe_ptr())
+            if offset and offset.value() >= 0:
+                return Int(offset.value())
+        except:
+            pass  # sqlite3_error_offset is 3.38+.
+        return None
 
     def error_code(self) -> SqliteResult:
         """Returns the primary result code of the most recent failed call on this connection.
@@ -706,6 +807,7 @@ struct InnerConnection(
         eof_fn: VTabEofFn[C],
         column_fn: VTabColumnFn[C],
         rowid_fn: VTabRowidFn[C],
+        eponymous_only: Bool = False,
     ](mut self, module_name: StringSpan) raises FunctionUnavailableError -> SqliteResult:
         """Register a read-only virtual table module with this connection.
 
@@ -726,6 +828,7 @@ struct InnerConnection(
             eof_fn: Called for xEof to check end-of-rows.
             column_fn: Called for xColumn to retrieve a column value.
             rowid_fn: Called for xRowid to retrieve the rowid.
+            eponymous_only: Register a table-valued function only, rejecting `CREATE VIRTUAL TABLE`.
 
         Args:
             module_name: Name to register the virtual table module under.
@@ -745,7 +848,100 @@ struct InnerConnection(
             eof_fn,
             column_fn,
             rowid_fn,
+            eponymous_only,
         ]()
+        return self._register_module(module_name, module^)
+
+    def create_update_module[
+        T: MoveDestructible,
+        C: MoveDestructible,
+        //,
+        connect_fn: VTabConnectFn[T],
+        best_index_fn: VTabBestIndexFn[T],
+        open_fn: VTabOpenFn[T, C],
+        filter_fn: VTabFilterFn[C],
+        next_fn: VTabNextFn[C],
+        eof_fn: VTabEofFn[C],
+        column_fn: VTabColumnFn[C],
+        rowid_fn: VTabRowidFn[C],
+        delete_fn: VTabDeleteFn[T],
+        insert_fn: VTabInsertFn[T],
+        update_fn: VTabUpdateFn[T],
+        create_fn: VTabConnectFn[T] = connect_fn,
+        destroy_fn: VTabDestroyFn[T] = no_destroy[T],
+        begin_fn: VTabTransactionFn[T] = no_transaction[T],
+        sync_fn: VTabTransactionFn[T] = no_transaction[T],
+        commit_fn: VTabTransactionFn[T] = no_transaction[T],
+        rollback_fn: VTabTransactionFn[T] = no_transaction[T],
+    ](mut self, module_name: StringSpan) raises FunctionUnavailableError -> SqliteResult:
+        """Register a writable virtual table module with this connection.
+
+        Parameters:
+            T: The user-provided virtual table state type.
+            C: The user-provided cursor state type.
+            connect_fn: Called for xConnect, when an existing table is opened.
+            best_index_fn: Called for xBestIndex.
+            open_fn: Called for xOpen to create a new cursor.
+            filter_fn: Called for xFilter to begin a scan.
+            next_fn: Called for xNext to advance the cursor.
+            eof_fn: Called for xEof to check for end-of-rows.
+            column_fn: Called for xColumn to retrieve a column value.
+            rowid_fn: Called for xRowid to retrieve the current rowid.
+            delete_fn: Called for a DELETE; gets the rowid.
+            insert_fn: Called for an INSERT; returns the new row's rowid.
+            update_fn: Called for an UPDATE.
+            create_fn: Called for xCreate, on `CREATE VIRTUAL TABLE`; `connect_fn` by default.
+            destroy_fn: Called for xDestroy, on `DROP TABLE`; does nothing by default.
+            begin_fn: Called for xBegin; does nothing by default.
+            sync_fn: Called for xSync; does nothing by default.
+            commit_fn: Called for xCommit; does nothing by default.
+            rollback_fn: Called for xRollback; does nothing by default.
+
+        Args:
+            module_name: Name to register the virtual table module under.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
+        """
+        var module = make_update_module[
+            connect_fn,
+            best_index_fn,
+            open_fn,
+            filter_fn,
+            next_fn,
+            eof_fn,
+            column_fn,
+            rowid_fn,
+            delete_fn,
+            insert_fn,
+            update_fn,
+            create_fn,
+            destroy_fn,
+            begin_fn,
+            sync_fn,
+            commit_fn,
+            rollback_fn,
+        ]()
+        return self._register_module(module_name, module^)
+
+    def _register_module(
+        mut self, module_name: StringSpan, var module: Allocation[sqlite3_module]
+    ) raises FunctionUnavailableError -> SqliteResult:
+        """Registers `module` and keeps it alive until the connection closes.
+
+        Args:
+            module_name: Name to register the module under.
+            module: The module.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_module_v2`.
+        """
         # Register first, then take ownership. The allocation is retained even
         # when registration fails, since SQLite is given a NULL destructor and
         # so never frees it on the error path either.
@@ -914,6 +1110,48 @@ struct InnerConnection(
         var ctx = MutExternalPointer[NoneType](unsafe_from_address=fn_as_int)
         _ = sqlite_ffi()[].commit_hook(self.unsafe_ptr(), _commit_hook_trampoline_ptr(), ctx)
 
+    def register_wal_hook(mut self, callback: WalHookFn) raises FunctionUnavailableError:
+        """Register a callback invoked after each commit in WAL mode.
+
+        Args:
+            callback: A `WalHookFn` callback.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_wal_hook`.
+        """
+        var fn_val = callback
+        var ctx = MutExternalPointer[NoneType](unsafe_from_address=Pointer(to=fn_val).unsafe_bitcast[Int]()[])
+        _ = sqlite_ffi()[].wal_hook(self.unsafe_ptr(), _wal_hook_trampoline_ptr(), ctx)
+
+    def clear_wal_hook(mut self) raises FunctionUnavailableError:
+        """Unregister the WAL hook. This also removes SQLite's automatic checkpointing hook.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_wal_hook`.
+        """
+        _ = sqlite_ffi()[].wal_hook(self.unsafe_ptr(), None, None)
+
+    def set_collation_needed(mut self, callback: CollationNeededFn) -> SqliteResult:
+        """Register a callback invoked when a statement uses an unregistered collation.
+
+        Args:
+            callback: A `CollationNeededFn` callback.
+
+        Returns:
+            The result code.
+        """
+        var fn_val = callback
+        var ctx = MutExternalPointer[NoneType](unsafe_from_address=Pointer(to=fn_val).unsafe_bitcast[Int]()[])
+        return sqlite_ffi()[].collation_needed(self.unsafe_ptr(), ctx, _collation_needed_trampoline_ptr())
+
+    def clear_collation_needed(mut self) -> SqliteResult:
+        """Unregister the collation-needed callback.
+
+        Returns:
+            The result code.
+        """
+        return sqlite_ffi()[].collation_needed(self.unsafe_ptr(), None, None)
+
     def clear_commit_hook(mut self):
         """Unregister the commit hook, if any.
 
@@ -960,6 +1198,57 @@ struct InnerConnection(
         than leaving an inert trampoline registered.
         """
         sqlite_ffi()[].update_hook(self.unsafe_ptr(), None, None)
+
+    def apply_changeset(
+        mut self, data: Span[Byte, _], ctx: MutExternalPointer[NoneType], flags: c_int
+    ) raises FunctionUnavailableError -> SqliteResult:
+        """Apply a changeset with `sqlite3changeset_apply_v2`, using slight's filter and conflict trampolines.
+
+        Args:
+            data: The changeset bytes.
+            ctx: Pointer to the `_ApplyContext` holding the user's callbacks.
+            flags: `SQLITE_CHANGESETAPPLY_*` flags.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 was built without the session extension.
+        """
+        return sqlite_ffi()[].changeset_apply_v2(
+            self.unsafe_ptr(),
+            c_int(len(data)),
+            MutExternalPointer[NoneType](unsafe_from_address=Int(data.unsafe_ptr())),
+            _apply_filter_trampoline_ptr(),
+            _apply_conflict_trampoline_ptr(),
+            ctx,
+            flags,
+        )
+
+    def register_preupdate_hook(mut self, callback: PreupdateHookFn) raises FunctionUnavailableError:
+        """Register a callback invoked before each row is inserted, updated, or deleted.
+
+        Args:
+            callback: A `PreupdateHookFn` callback.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 was built without `SQLITE_ENABLE_PREUPDATE_HOOK`.
+        """
+        var fn_val = callback
+        var fn_as_int = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
+        var ctx = MutExternalPointer[NoneType](unsafe_from_address=fn_as_int)
+        sqlite_ffi()[].preupdate_hook(self.unsafe_ptr(), _preupdate_hook_trampoline_ptr(), ctx)
+
+    def clear_preupdate_hook(mut self) raises FunctionUnavailableError:
+        """Unregister the pre-update hook, if any.
+
+        Passes a NULL `xPreUpdate` so SQLite fully unregisters the hook rather
+        than leaving an inert trampoline registered.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 was built without `SQLITE_ENABLE_PREUPDATE_HOOK`.
+        """
+        sqlite_ffi()[].preupdate_hook(self.unsafe_ptr(), None, None)
 
     def create_collation(mut self, mut name: String, flags: c_int, compare: CollationCompareFn) -> SqliteResult:
         """Define a new collating sequence.
@@ -1158,7 +1447,7 @@ struct InnerConnection(
             # them together), so no database can be a single contiguous buffer.
             return None
 
-    def serialize_copy(mut self, var schema: String = "main") raises SlightError -> SqliteMallocBuffer:
+    def serialize_copy(mut self, var schema: String = "main") raises SlightError -> SqliteMallocBuffer[c_uchar]:
         """Serializes a database into an in-memory copy in the standard SQLite
         file format.
 

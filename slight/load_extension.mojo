@@ -1,6 +1,9 @@
 """Runtime limits."""
 from slight.connection import Connection
-from slight.error import SlightError
+from slight.api import sqlite_ffi
+from slight.c.types import ExtensionEntrypointCallbackFn
+from slight.error import SlightError, SqliteError
+from slight.result import SqliteResult
 
 
 @fieldwise_init
@@ -26,3 +29,40 @@ struct ExtensionLoadGuard[conn: MutOrigin](
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_enable_load_extension`.
         """
         self.connection[].disable_extension_loading()
+
+
+def register_auto_extension(entry_point: ExtensionEntrypointCallbackFn) raises SlightError:
+    """Runs `entry_point` on every database connection opened from now on, in this process.
+
+    `entry_point` is a C-ABI extension entry point,
+    `def(db, pz_err_msg, api) abi("C") -> c_int`. Returning an error code makes opening the
+    connection fail. Registering the same entry point again has no effect. This is process-wide:
+    it applies to connections opened anywhere, so undo it with `cancel_auto_extension` or
+    `reset_auto_extension`.
+
+    Args:
+        entry_point: The extension entry point.
+
+    Raises:
+        SqliteError: If SQLite can't register it (e.g. out of memory).
+    """
+    var rc = sqlite_ffi()[].auto_extension(entry_point)
+    if rc != SqliteResult.OK:
+        raise SqliteError(rc, String("sqlite3_auto_extension failed"))
+
+
+def cancel_auto_extension(entry_point: ExtensionEntrypointCallbackFn) -> Bool:
+    """Stops running an entry point registered with `register_auto_extension` on new connections.
+
+    Args:
+        entry_point: The entry point that was registered.
+
+    Returns:
+        True if it was registered.
+    """
+    return sqlite_ffi()[].cancel_auto_extension(entry_point)
+
+
+def reset_auto_extension():
+    """Unregisters every entry point registered with `register_auto_extension`."""
+    sqlite_ffi()[].reset_auto_extension()

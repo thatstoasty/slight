@@ -112,7 +112,7 @@ def gs_best_index(
         elif col == 3:  # step
             index_info[].aConstraintUsage[unsafe_offset=i].argvIndex = c_int(3)
             index_info[].aConstraintUsage[unsafe_offset=i].omit = c_uchar(1)
-    return False
+    return True
 
 
 # ---- xOpen ---------------------------------------------------------------

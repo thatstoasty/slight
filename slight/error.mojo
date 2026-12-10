@@ -320,16 +320,31 @@ struct BlobSizeError(Copyable, Writable):
 
 @fieldwise_init
 struct SQLInputError(Copyable, Writable):
-    """Error referencing a specific token in the input SQL."""
+    """A statement failed to compile, at a known place in the SQL.
 
-    var error: Error
-    """Error code."""
+    Raised instead of a plain `SqliteError` when SQLite reports where the problem is
+    (`sqlite3_error_offset`), e.g. for a syntax error or an unknown column.
+    """
+
+    var error: SqliteError
+    """The underlying SQLite error."""
     var msg: String
-    """Error message."""
+    """SQLite's error message, e.g. `near "SELCT": syntax error`."""
     var sql: String
-    """SQL input."""
-    var offset: c_int
-    """Byte offset of the start of invalid token."""
+    """The SQL that failed to compile."""
+    var offset: Int
+    """Byte offset into `sql` of the token the error refers to."""
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Writes the message, the offset and the SQL from that point on.
+
+        Args:
+            writer: The writer to write to.
+        """
+        writer.write("SQLInputError(", self.msg, " at offset ", self.offset)
+        if 0 <= self.offset < self.sql.byte_length():
+            writer.write(": ", StringSpan(self.sql)[byte = self.offset :])
+        writer.write(")")
 
 
 # @fieldwise_init
@@ -479,6 +494,15 @@ __union SlightError(Copyable, Writable):
             error: The error to wrap.
         """
         return Self.sqlite_error(error^)
+
+    @implicit
+    def __init__(out self, var error: SQLInputError):
+        """Wraps a `SQLInputError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        return Self.sql_input_error(error^)
 
     @implicit
     def __init__(out self, var error: MultipleStatementError):

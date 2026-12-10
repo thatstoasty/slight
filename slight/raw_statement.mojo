@@ -3,7 +3,7 @@ from slight.c.raw_bindings import FunctionUnavailableError
 from std.ffi import c_int, CStringSpan
 from slight.c.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
 from slight.api import sqlite_ffi
-from slight.sqlite_string import SqliteMallocString
+from slight.sqlite_buffer import SqliteMallocString
 from slight.result import SqliteResult
 from slight.error import SqliteError, decode_error
 from slight.enums import DataType, TextEncoding, StatementIsExplain
@@ -295,6 +295,33 @@ struct RawStatement(
             destructor_callback,
         )
 
+    def bind_pointer(
+        mut self,
+        index: UInt,
+        value: MutExternalPointer[NoneType],
+        type_name: CStringSpan[ImmStaticOrigin],
+        destructor_callback: ResultDestructorFn,
+    ) raises FunctionUnavailableError -> SqliteResult:
+        """Binds an application pointer to the specified parameter (`sqlite3_bind_pointer`).
+
+        SQL sees the parameter as NULL; only code that asks `sqlite3_value_pointer` for the
+        same `type_name` gets the pointer back.
+
+        Args:
+            index: The 1-based index of the parameter to bind.
+            value: The pointer.
+            type_name: The pointer's type tag. Must be a string literal; SQLite keeps it.
+            destructor_callback: Called by SQLite to release `value` when it is done with it.
+                It is called even if binding fails.
+
+        Returns:
+            The SQLite result code from binding the pointer.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_bind_pointer`.
+        """
+        return sqlite_ffi()[].bind_pointer(self.unsafe_ptr(), c_int(index), value, type_name, destructor_callback)
+
     def sql(self) -> Optional[StringSpan[origin_of(self)]]:
         """Returns the original SQL text of the prepared statement.
 
@@ -359,6 +386,63 @@ struct RawStatement(
             The SQLite result code.
         """
         return sqlite_ffi()[].clear_bindings(self.unsafe_ptr())
+
+    def _lookup_ptr(self) -> MutExternalPointer[sqlite3_stmt]:
+        """Returns the statement pointer for read-only lookups whose bindings take a mutable one.
+
+        Returns:
+            The statement pointer.
+        """
+        return self.unsafe_ptr().unsafe_mut_cast[True]().unsafe_origin_cast[MutUntrackedOrigin]()
+
+    def parameter_name(self, index: UInt) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+        """Returns the name of a parameter, including its prefix (e.g. `:id`).
+
+        Args:
+            index: The 1-based parameter index.
+
+        Returns:
+            The name, or None for a nameless `?` parameter or an index out of range.
+        """
+        return sqlite_ffi()[].bind_parameter_name(self._lookup_ptr(), c_int(index))
+
+    def column_decltype(self, idx: UInt) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+        """Returns the declared type of a result column, from its table's `CREATE TABLE`.
+
+        Args:
+            idx: The column index.
+
+        Returns:
+            The declared type, or None for an expression or an index out of range.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_column_decltype`.
+        """
+        return sqlite_ffi()[].column_decltype(self._lookup_ptr(), c_int(idx))
+
+    def column_source(
+        self, idx: UInt
+    ) raises FunctionUnavailableError -> Optional[
+        Tuple[CStringSpan[ImmUntrackedOrigin], CStringSpan[ImmUntrackedOrigin], CStringSpan[ImmUntrackedOrigin]]
+    ]:
+        """Returns the database, table, and column a result column is read from.
+
+        Args:
+            idx: The column index.
+
+        Returns:
+            The database, table, and column names, or None for an expression or an index out of range.
+
+        Raises:
+            FunctionUnavailableError: If libsqlite3 was built without `SQLITE_ENABLE_COLUMN_METADATA`.
+        """
+        var stmt = self._lookup_ptr()
+        var db = sqlite_ffi()[].column_database_name(stmt, c_int(idx))
+        var table = sqlite_ffi()[].column_table_name(stmt, c_int(idx))
+        var column = sqlite_ffi()[].column_origin_name(stmt, c_int(idx))
+        if not db or not table or not column:
+            return None
+        return (db.value(), table.value(), column.value())
 
     def column_name(self, idx: UInt) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Returns the name of the specified column.

@@ -382,6 +382,24 @@ def test_get_text_keeps_embedded_nul() raises:
     assert_equal(db.one_column[Int]("SELECT text_byte_length('a' || char(0) || 'b')"), 3)
 
 
+
+def _typed_args(mut ctx: Context) raises -> String:
+    var n = ctx.get[Int](0)
+    var s = ctx.get[String](1)
+    var maybe = ctx.get[Optional[Float64]](2)
+    return String(n * 2, s, maybe.or_else(-1.0))
+
+
+def test_context_get_typed() raises:
+    var db = Connection.open_in_memory()
+    db.create_scalar_function[_typed_args]("typed_args", 3)
+    var stmt = db.prepare("SELECT typed_args(21, 'x', NULL)")
+    assert_equal(stmt.one_column[String](), "42x-1.0")
+    with assert_raises(contains="expected INTEGER"):
+        var bad = db.prepare("SELECT typed_args(NULL, 'x', 1.5)")
+        _ = bad.one_column[String]()
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()
     # var suite = TestSuite()

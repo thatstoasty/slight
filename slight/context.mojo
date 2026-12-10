@@ -4,9 +4,13 @@ from std.ffi import c_int, c_char, CStringSpan
 from slight.c.types import MutExternalPointer, sqlite3_connection, sqlite3_context, sqlite3_value, ResultDestructorFn
 from slight.api import sqlite_ffi
 from slight.types import value_ref, value
+from std.builtin.rebind import downcast
 from slight.types.value_ref import ValueRef
+from slight.types.from_sql import FromSQL, FromSQLError
 from slight.enums import DataType, DestructorHint, TextEncoding
 from slight.types.to_sql import ToSQLOutput
+from slight.types.value import Value
+from slight.types.pointer import PointerRef, _value_pointer
 
 
 @fieldwise_init
@@ -128,6 +132,27 @@ struct Context(Boolable, Movable, Sized):
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
         return ValueRef[origin_of(self)](self._args[idx])
+
+    def get[T: Movable](self, i: Int) raises FromSQLError -> T:
+        """Returns argument `i` converted to `T`, like `Row.get[T]`.
+
+        Parameters:
+            T: The type to convert to; it must implement `FromSQL` (e.g. `Int`, `Float64`,
+               `String`, `Bool`, `Optional[...]`).
+
+        Args:
+            i: The argument index.
+
+        Returns:
+            The converted value.
+
+        Raises:
+            FromSQLError: If the value can't be converted to `T`, e.g. NULL into an `Int`.
+        """
+        comptime assert conforms_to(
+            T, FromSQL
+        ), t"T must implement `FromSQL`. {reflect[T].name()} does not implement `FromSQL`."
+        return downcast[T, FromSQL](self.get_raw(i))
 
     def get_int64(self, idx: Int) -> Int64:
         """Returns the `idx`th argument as an Int64.
@@ -377,24 +402,86 @@ struct Context(Boolable, Movable, Sized):
         Args:
             output: The `ToSQLOutput` produced by a `ToSQL` conversion.
         """
-        if output.isa[value.Value]():
-            match output[value.Value]:
-                case .null():
-                    self.result_null()
-                case .integer(value):
-                    self.result_int64(value)
-                case .real(value):
-                    self.result_double(value)
-                case .text(value):
-                    self.result_text(value.copy())
-                case .blob(value):
-                    if len(value) == 0:
-                        self.result_zero_blob(0)
-                    else:
-                        self.result_blob(Span(value))
-            return
+        match output:
+            case .owned(owned):
+                self.set_result_value(owned)
+            case .borrowed(borrowed):
+                self.set_result(borrowed)
+            case .pointer(pointer_ref):
+                self.result_pointer(pointer_ref)
 
-        self.set_result(output[ValueRef[origin_of(output)]])
+    def result_pointer(mut self, value: PointerRef):
+        """Set the function result to a Mojo value passed as a typed pointer.
+
+        A copy of the value is boxed and handed to SQLite, which frees it when done. SQL sees the
+        result as NULL; pass it to code that reads pointers of its type, e.g. `rarray(f(...))`.
+
+        Args:
+            value: The value, from `PointerRef.to`.
+        """
+        try:
+            # SQLite owns the box from here on.
+            sqlite_ffi()[].result_pointer(self.unsafe_ptr(), value._into_raw(), value.type_name, value._destructor)
+        except e:
+            self.result_error(String(e))
+
+    def get_pointer[
+        T: AnyType
+    ](self, idx: Int, type_name: CStringSpan[ImmStaticOrigin]) raises -> Optional[MutExternalPointer[T]]:
+        """Returns argument `idx` as a pointer to `T`, if it was passed as a pointer tagged `type_name`.
+
+        The pointee is owned by SQLite and valid only while the function runs.
+
+        Parameters:
+            T: The pointed-to type; it must be the type bound under `type_name`.
+
+        Args:
+            idx: The argument index.
+            type_name: The type tag, e.g. `"rarray".as_c_string_span()`.
+
+        Returns:
+            The pointer, or None if the argument isn't a pointer with that tag.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_value_pointer`.
+        """
+        return _value_pointer[T](self._args[idx], type_name)
+
+    def no_change(self) -> Bool:
+        """Returns whether xColumn may skip setting a result because the column is unchanged.
+
+        True inside a virtual table's xColumn while SQLite is fetching a column for an UPDATE
+        that doesn't change it. Leaving the result unset then is cheaper, and makes
+        `UpdateArgs.no_change()` True for that column in xUpdate.
+
+        Returns:
+            True if the column's value isn't needed.
+        """
+        try:
+            return sqlite_ffi()[].vtab_nochange(self._ctx).value != 0
+        except:
+            return False
+
+    def set_result_value(mut self, value: Value):
+        """Set the function result from an owned `Value`. SQLite copies the payload.
+
+        Args:
+            value: The result value.
+        """
+        match value:
+            case .null():
+                self.result_null()
+            case .integer(v):
+                self.result_int64(v)
+            case .real(v):
+                self.result_double(v)
+            case .text(v):
+                self.result_text(v.copy())
+            case .blob(v):
+                if len(v) == 0:
+                    self.result_zero_blob(0)
+                else:
+                    self.result_blob(Span(v))
 
     # ===------------------------------------------------------------------=== #
     # Aggregate Helpers

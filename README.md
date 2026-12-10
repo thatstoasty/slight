@@ -32,6 +32,8 @@
 - **Online Backup**: Copy a live database into another connection, all at once or incrementally
 - **Incremental BLOB I/O**: Read and write BLOB values in chunks without loading them fully into memory
 - **WAL Checkpointing**: Manually checkpoint a database in write-ahead-log mode
+- **Introspection and Low-level Controls**: Column declared types and sources, parameter names, connection options (`db_config`), transaction state, file controls, a WAL hook, on-demand collations, and auto-extensions
+- **Virtual Tables**: Implement virtual tables and table-valued functions in Mojo, with writable tables, a built-in CSV table, `generate_series`, `rarray` and `vtablog`
 
 ## Adding the `slight` package to your project
 
@@ -687,6 +689,111 @@ def main() raises:
 
 > **Note:** Returning `True` from a commit hook converts the commit into a rollback (SQLite semantics: a non-zero return aborts the commit). There can only be one hook of each kind per connection; registering a new one replaces the previous one. `UpdateOperation` is one of `insert`, `update`, or `delete`.
 
+### Pre-update Hook
+
+The pre-update hook fires just *before* each row is inserted, updated, or deleted, including in
+`WITHOUT ROWID` tables, and lets the callback read the row's values on both sides of the change
+through a `PreupdateCase`:
+
+```mojo
+from slight.connection import Connection
+from slight.hooks import PreupdateCase, UpdateOperation
+
+def audit(op: UpdateOperation, db_name: String, table_name: String, change: PreupdateCase) -> NoneType:
+    try:
+        if op == UpdateOperation.update:
+            print(table_name, "name:", change.old_value(1), "->", change.new_value(1))
+        elif op == UpdateOperation.insert:
+            print(table_name, "new row", change.new_rowid().value(), "depth", change.depth())
+    except e:
+        print("could not read the change:", e)
+    return NoneType()
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    db.register_preupdate_hook(audit)
+
+    _ = db.execute("INSERT INTO users (id, name) VALUES (1, 'alice')")
+    _ = db.execute("UPDATE users SET name = 'bob' WHERE id = 1")
+
+    db.clear_preupdate_hook()
+```
+
+`old_value(i)` is available for updates and deletes, `new_value(i)` for inserts and updates; the
+other raises. `depth()` is 0 for a direct change and greater inside triggers, and
+`blob_write_column()` identifies changes made through `Blob.write()` (which SQLite reports as
+deletes). The `PreupdateCase` is only valid while the callback runs, and the callback must not
+modify the database.
+
+> **Note:** The pre-update hook requires a libsqlite3 built with `SQLITE_ENABLE_PREUPDATE_HOOK`
+> (the conda-forge build that `pixi` installs has it); otherwise `register_preupdate_hook` raises
+> `FunctionUnavailableError`. SQLite's session extension uses the same hook internally, so a
+> connection can't record a session and run its own pre-update hook at the same time.
+
+### Sessions and ChangeSets
+
+The [session extension](https://www.sqlite.org/sessionintro.html) records the inserts, updates, and
+deletes made to a database so they can be replayed on another copy, undone, or merged. Record changes
+with a `Session`, then apply the resulting `ChangeSet` elsewhere with `Connection.apply()`:
+
+```mojo
+from slight.connection import Connection
+from slight.error import SlightError
+from slight.session import ChangeSetItem, ConflictAction, ConflictType
+
+def keep_existing(kind: ConflictType, item: ChangeSetItem) raises SlightError -> ConflictAction:
+    print("conflict:", kind)
+    return ConflictAction.omit
+
+def main() raises:
+    var schema = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)"
+    var primary = Connection.open_in_memory()
+    var replica = Connection.open_in_memory()
+    primary.execute_batch(schema)
+    replica.execute_batch(schema)
+
+    var session = primary.session()
+    session.attach()  # Record every table; pass a name to record just one.
+    _ = primary.execute("INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob')")
+    _ = primary.execute("UPDATE users SET name = 'carol' WHERE id = 2")
+    var changeset = session.changeset()
+    _ = session^
+
+    # Inspect the changes. Each one is copied out, so it can be kept after the loop.
+    for change in changeset:
+        print(change.code, change.table_name, change.new_values[1].value())
+
+    # Replay them, then undo them again.
+    replica.apply(changeset, keep_existing)
+    replica.apply(changeset.invert(), keep_existing)
+```
+
+- Only tables with a declared `PRIMARY KEY` are recorded, unless `session.set_rowid_tables(True)` is
+  called before attaching.
+- `for change in changeset` yields a `ChangeSetChange` (table, operation, primary key, and the old and
+  new values), copied so it stays valid after the loop. A `for` loop can't raise, so a corrupt
+  changeset just ends it early: to check, loop over a named iterator and call `raise_if_error()`
+  (`var it = changeset.iter(); for change in it: ...; it.raise_if_error()`). For no copying, step
+  with `while it.next():` and read `it.item()` in place; it's only valid until the next `next()`.
+- A session or call with nothing to output (no changes, or inverting an empty changeset) returns an
+  empty `ChangeSet`.
+- `session.patchset()` produces a smaller changeset that can't be inverted. `ChangeSet.concat()` and
+  `ChangeGroup` combine changesets, and `session.diff()` records the difference between a table and
+  its copy in another attached database.
+- The conflict handler decides what happens when a change doesn't match the target database: `omit`
+  skips the change, `replace` overwrites the existing row (for `data` and `conflict` conflicts only),
+  and `abort` rolls the whole apply back and raises. An error raised by the handler also aborts the
+  apply and is re-raised from `apply()`.
+- `ChangeSet.as_bytes()` and `ChangeSet(bytes)` let you save or send a changeset and load it again.
+- `apply()` accepts a `filter` to limit which tables are changed and `ApplyFlags` such as `INVERT`.
+
+> **Note:** Sessions require a libsqlite3 built with `SQLITE_ENABLE_SESSION` and
+> `SQLITE_ENABLE_PREUPDATE_HOOK` (the conda-forge build that `pixi` installs has both); otherwise
+> these APIs raise `FunctionUnavailableError`. Sessions use the connection's pre-update hook, so
+> `Connection.session()` raises while a pre-update hook is registered, and
+> `register_preupdate_hook()` raises while a session exists.
+
 ### Custom Collations
 
 Define custom string comparison functions for use with `COLLATE` in SQL:
@@ -994,6 +1101,24 @@ def main() raises:
 
 > **Note:** A `Backup` must be finished explicitly — the compiler enforces it, so forgetting `.finish()` is a compile error. Since `finish()` consumes the handle, wrap the copy loop in `try` / `finally` so it is released even if a step raises.
 
+`Backup.run_to_completion(pages_per_step, pause_ms, progress)` runs that loop for you. It sleeps between steps, retries while either database is busy or locked, and calls `progress` with a `Progress` (`remaining`, `page_count`) after each step; raising from `progress` stops the backup. To copy to or from a file instead of another connection, use `backup_to_file` and `restore_from_file`:
+
+```mojo
+from slight import Connection
+from slight.backup import Progress
+
+def report(p: Progress) raises:
+    print(p.page_count - p.remaining, "/", p.page_count)
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
+    db.backup_to_file("snapshot.db", progress=report)
+
+    var restored = Connection.open_in_memory()
+    restored.restore_from_file("snapshot.db")
+```
+
 ### Incremental BLOB I/O
 
 Use `blob_open` to get a handle for reading or writing a BLOB value in chunks, rather than loading the entire value into memory. This is useful for large BLOBs.
@@ -1081,6 +1206,218 @@ def main() raises:
 
 > **Note:** WAL mode requires a real file on disk; it does not apply to in-memory databases (`Connection.open_in_memory()`).
 
+### Introspection and Low-level Controls
+
+```mojo
+from slight import Connection, DbConfig, TransactionState, version
+from slight.hooks import Wal
+from slight.checkpoint import CheckpointMode
+
+def checkpoint_after_commit(mut wal: Wal) raises:
+    if wal.pages > 1000:
+        _ = wal.checkpoint(CheckpointMode.passive)
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    print(version())  # The libsqlite3 actually loaded, e.g. 3.55.0
+
+    # Connection options, including ones with no PRAGMA equivalent.
+    _ = db.set_db_config(DbConfig.ENABLE_FKEY, True)
+    _ = db.set_db_config(DbConfig.DEFENSIVE, True)
+
+    db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name VARCHAR(20))")
+    var stmt = db.prepare("SELECT name AS who, count(*) FROM users WHERE id = :id")
+    print(stmt.parameter_name(1).value())   # :id
+    print(stmt.column_decltype(0).value())  # VARCHAR(20)
+    print(stmt.column_source(0).value())    # ColumnSource(database=main, table=users, column=name)
+
+    print(db.transaction_state() == TransactionState.none)  # True
+    print(db.db_name(0).value(), db.is_readonly())          # main False
+
+    db.register_wal_hook(checkpoint_after_commit)  # Replaces automatic checkpointing.
+```
+
+Also on `Connection`:
+
+- `file(db_name)` returns file-level controls: `data_version()` (changes on every write, to
+  invalidate caches), `persist_wal`/`set_persist_wal`, `has_moved`, `set_chunk_size`,
+  `set_size_hint`, `reserve_bytes`/`set_reserve_bytes`, `powersafe_overwrite`/`set_powersafe_overwrite`,
+  `mmap_size`/`set_mmap_size`, and `size_limit`/`set_size_limit` for a `memdb` database.
+- `set_collation_needed(fn)` defines collations the first time a statement uses one;
+  the callback registers it with `CollationNeeded.create_collation`.
+- `release_memory()` and `cache_flush()`.
+- `set_transaction_behavior(TransactionBehavior.immediate)` changes what `transaction()` uses by default.
+- `set_errmsg(code, message)` sets the error a caller will see, and `set_client_data(name, value)` /
+  `unsafe_client_data[T](name)` / `remove_client_data(name)` store values on the connection that it
+  destroys when they're replaced or it closes.
+
+`Connection.open(path, vfs=String("unix-dotfile"))` picks a VFS. When a statement doesn't compile and
+SQLite knows where, preparing it raises `SlightError.sql_input_error` with the message, the SQL and
+the byte `offset` of the offending token, e.g. offset 7 for `SELECT nope FROM t`.
+
+`Context.get[T](i)` converts a function argument like `Row.get[T]` does, e.g. `ctx.get[Optional[Int]](0)`;
+`FilterArgs` and `UpdateArgs` in virtual tables have the same `get[T]`.
+
+`slight.load_extension.register_auto_extension(entry_point)` runs a C-ABI extension entry point
+on every connection opened afterwards in the process (`cancel_auto_extension` and
+`reset_auto_extension` undo it).
+
+### generate_series
+
+`slight.vtab.series` provides `generate_series`, the table-valued function from SQLite's `series.c`
+extension (the `sqlite3` shell has it built in, but the library does not):
+
+```mojo
+from slight.connection import Connection
+from slight.vtab.series import load_module
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    load_module(db)
+
+    var stmt = db.prepare("SELECT group_concat(value) FROM generate_series(10, 1, -3)")
+    print(stmt.one_column[String]())  # 10,7,4,1
+
+    # Pair it with another table, e.g. to expand counts into rows.
+    db.execute_batch("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (2), (3);")
+    var rows = db.prepare("SELECT t.n, s.value FROM t, generate_series(1, t.n) s")
+    for row in rows.query():
+        print(row.get[Int](0), row.get[Int](1))
+```
+
+The arguments are `start`, `stop` (default 4294967295) and `step` (default 1). A negative step counts
+down from `start`, a NULL argument yields no rows, and `ORDER BY value` is satisfied without a sort.
+
+### Array Parameters (rarray)
+
+SQLite can't bind a list to a single `?`. `slight.vtab.array` provides `rarray`, the counterpart of
+SQLite's `carray` extension: bind a `ValueArray` (a shared, reference-counted `List[Value]`) and read it
+back as rows, e.g. for `IN`:
+
+```mojo
+from slight.connection import Connection
+from slight.types import ValueArray, Value
+from slight.vtab.array import load_module
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    load_module(db)
+    db.execute_batch(
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);"
+        "INSERT INTO users VALUES (1, 'ann'), (2, 'bob'), (3, 'cat');"
+    )
+
+    var ids = ValueArray([Value.integer(1), Value.integer(3)])
+    var stmt = db.prepare("SELECT name FROM users WHERE id IN rarray(?1) ORDER BY id")
+    for row in stmt.query([ids]):
+        print(row.get[String](0))  # ann, cat
+```
+
+The array is passed by reference through SQLite's
+[pointer-passing interface](https://www.sqlite.org/bindptr.html), so its values aren't copied, and
+SQLite drops its reference when the parameter is rebound or cleared, or the statement is finalized.
+Outside `rarray(...)` a bound `ValueArray` reads as NULL. A scalar function can also return a `ValueArray` to
+feed `rarray(my_function(...))`.
+
+`ValueArray` is built on `PointerRef`, which any type can use to pass itself through SQL: return
+`PointerRef[origin_of(self)].to(self, "my_type".as_c_string_span())` from `to_sql`, and read it back
+with `FilterArgs.pointer[MyType](...)` in a virtual table or `Context.get_pointer[MyType](...)` in a
+function. A copy is boxed only when SQLite takes the pointer, so an output that is never bound can't
+leak.
+
+Writing your own virtual table? `slight.vtab` provides `IndexInfo` and `FilterArgs`, safe views over
+what SQLite passes to xBestIndex and xFilter. As in rusqlite 0.43, an xBestIndex callback returns
+`True` to accept the plan or `False` to reject it (for example when the arguments aren't available
+yet in that join order), and SQLite tries another. Pass `eponymous_only=True` to
+`Connection.create_module` for a module that should only be usable as a table-valued function. See
+[slight/vtab/series.mojo](slight/vtab/series.mojo) for a complete example.
+
+`IndexInfo.set_idx_str(s)` passes a string describing the plan to xFilter (as `idx_str`), and
+`set_scan_unique()` tells SQLite the plan returns at most one row. A table declared `WITHOUT ROWID`
+works too: its `UpdateArgs` carry primary keys where other tables have rowids.
+
+`IndexInfo` also exposes SQLite 3.38's planning helpers:
+
+- `distinct()` returns a `DistinctMode` (`ordered`, `grouped`, `distinct`, `distinct_ordered`) saying
+  how strictly a consumed `ORDER BY` has to be honoured.
+- `rhs_value(i)` returns a constraint's right-hand side when it's a constant known while planning.
+- `is_in_constraint(i)` and `set_in_constraint(i)` ask for a whole `IN (...)` list in one xFilter call
+  instead of one call per value. Give the constraint an argv index, then read the list in xFilter with
+  `FilterArgs.in_values(n)`:
+
+```mojo
+var values = args.in_values(0)
+while True:
+    var value = values.next()  # A ValueRef, or None after the last one.
+    if not value:
+        break
+    ...
+```
+
+### Writable Virtual Tables
+
+`Connection.create_update_module` registers a virtual table that supports INSERT, UPDATE and
+DELETE. It takes the same callbacks as `create_module`, plus one each for a delete, an insert
+(returning the new rowid) and an update, each given an `UpdateArgs` in SQLite's xUpdate layout.
+Optional callbacks cover `CREATE VIRTUAL TABLE` (`create_fn`, when it should differ from
+`connect_fn`), `DROP TABLE` (`destroy_fn`) and transactions (`begin_fn`, `sync_fn`, `commit_fn`,
+`rollback_fn`). Raising from a callback fails the statement with the raised message.
+
+```mojo
+def _update(vtab: MutExternalPointer[MyTable], args: UpdateArgs) raises:
+    # args[0] is the old rowid, args[1] the new one, args[2:] the columns.
+    var i = vtab[].find(args.int64(0))
+    if not args.no_change(2):  # A column the UPDATE leaves alone arrives flagged, not as its value.
+        vtab[].names[i] = String(args.get_ref(2).unsafe_as_string_span())
+    if args.on_conflict() == ConflictMode.replace:
+        ...
+
+db.create_update_module[
+    _connect, _best_index, _open, _filter, _next, _eof, _column, _rowid,
+    _delete, _insert, _update,
+    begin_fn=_begin, commit_fn=_commit, rollback_fn=_rollback,
+]("my_table")
+db.execute_batch("CREATE VIRTUAL TABLE t USING my_table")
+```
+
+In xColumn, `Context.no_change()` says SQLite only needs the column for an UPDATE that doesn't
+change it, so it can skip setting a value. Writable modules aren't eponymous: a table has to be
+created with `CREATE VIRTUAL TABLE` before use.
+
+`slight.vtab.vtablog` is a complete example, ported from SQLite's `vtablog.c`. It prints every call
+SQLite makes, which helps when working out how SQLite drives a virtual table:
+
+```mojo
+from slight.vtab import vtablog
+
+vtablog.load_module(db)
+db.execute_batch("CREATE VIRTUAL TABLE temp.log USING vtablog(schema='CREATE TABLE x(a, b, c)', rows=3)")
+db.execute_batch("UPDATE log SET b = 'new' WHERE a = 'a1'")
+# VTabLog::begin(tab=log) ... VTabLog::update(tab=log, on_conflict=abort, [1, 1, <no change>, new, c1]) ...
+```
+
+### Cached Statements
+
+`prepare_cached` works like `prepare`, but keeps the compiled statement around for reuse. When the
+statement is dropped it is reset, its bindings are cleared, and it goes back into a small
+least-recently-used cache on the connection, keyed by its SQL text. The next `prepare_cached` of the
+same SQL skips compiling it again, which pays off for SQL that runs in a loop:
+
+```mojo
+from slight.connection import Connection
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (value INTEGER)")
+    for i in range(100):
+        var stmt = db.prepare_cached("INSERT INTO t (value) VALUES (?1)")
+        _ = stmt.execute((i,))
+```
+
+The cache holds 16 statements by default; change that with `set_prepared_statement_cache_capacity`
+(0 disables caching) and empty it with `flush_prepared_statement_cache`. Call `stmt^.discard()` to
+finalize a cached statement instead of returning it to the cache.
+
 ### Statement Status Counters
 
 SQLite tracks per-statement counters describing how a prepared statement actually
@@ -1130,6 +1467,7 @@ for what each one measures.
 | TEXT | `String` |
 | INTEGER (0/1) | `Bool` |
 | BLOB | `List[Byte]` |
+| 16-byte BLOB or INTEGER | `Int128`, `UInt128` |
 | NULL | `None` |
 | NULLABLE COLUMN | `Optional[T]` where `T` refers to the sqlite to mojo type mappings above |
 
@@ -1143,8 +1481,30 @@ for what each one measures.
 | `String`, `StringLiteral`, `StringSpan` | TEXT |
 | `Bool` | INTEGER (0/1) |
 | `List[Byte]`, `Span[Byte]` | BLOB |
+| `Int128`, `UInt128` | BLOB (16 bytes) |
 | `None` | NULL |
 | `Optional[T]` | NULLABLE COLUMN refers to the sqlite to mojo type mappings above |
+
+#### 128-bit integers
+
+SQLite's INTEGER is 64 bits, so `Int128` and `UInt128` are always stored as a 16-byte BLOB, most
+significant byte first, with the sign bit flipped for `Int128` — even a small value like 5. SQLite
+compares BLOBs byte by byte, so `ORDER BY`, comparisons and indexes on the column follow numeric
+order. `Int128` uses the same bytes as rusqlite's `i128_blob` feature, so either library reads what
+the other wrote. Reading also accepts an INTEGER, widening it; bind an `Int64` instead if you want
+the column to hold INTEGERs.
+
+```mojo
+from slight import Connection
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE balances (amount BLOB)")
+    _ = db.execute("INSERT INTO balances VALUES (?)", (Int128.max,))
+    var stmt = db.prepare("SELECT amount FROM balances ORDER BY amount")
+    for row in stmt.query():
+        print(row.get[Int128](0))
+```
 
 #### Implementing `ToSQL` for your own types
 
@@ -1153,25 +1513,25 @@ for what each one measures.
 in memory (the bytes of a `String`, the elements of a `List[Byte]`, a scalar), so
 nothing is allocated. Return a `Value` when the representation has to be
 *computed* and therefore has nowhere to be borrowed from — a date formatted as
-ISO text, a UUID, an enum rendered as a string:
+ISO text, a UUID, an enum rendered as a string. Both convert to `ToSQLOutput`
+implicitly, so `to_sql` can return either one directly. `ToSQLOutput` is a union,
+so code that reads one uses `match output:` with `case .borrowed(value_ref):` and
+`case .owned(value):`:
 
 ```mojo
 from slight.connection import Connection
-from slight.types import value
+from slight.types import Value
 from slight.types.to_sql import ToSQL, ToSQLError, ToSQLOutput
 
 @fieldwise_init
-struct Date(Movable):
+struct Date(Movable, ToSQL):
     var year: Int
     var month: Int
     var day: Int
 
-__extension Date(ToSQL):
     def to_sql(ref self) raises ToSQLError -> ToSQLOutput[origin_of(self)]:
         # The ISO string exists nowhere in `self`, so it must be owned.
-        return ToSQLOutput[origin_of(self)](
-            value.Value.text(String(self.year, "-", self.month, "-", self.day))
-        )
+        return value.Value.text(String(self.year, "-", self.month, "-", self.day))
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -1226,6 +1586,5 @@ And took notes from:
 - The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.
-- Add a `prepare_cached` on `Connection` that caches and reuses compiled `Statement`s by SQL text (like `rusqlite`'s `CachedStatement`). Attempted this and hit a wall: `RawStatement` is `@explicit_destroy` (intentionally, since it wraps a `sqlite3_stmt*`), which rules out `Dict[String, RawStatement]` as a cache (the compiler crashes trying to bind `RawStatement` to `Dict`'s `V: Copyable & Deinitable` value-type constraint) and also rules out `List[RawStatement]` (a `List` of non-`ImplicitlyDeletable` elements must be explicitly destroyed via `destroy_with()`, which doesn't actually exist on `List` in the current stdlib). Revisit once there's a container type that supports non-implicitly-destructible values, or once `RawStatement` gains some other cache-friendly ownership story.
 - `Transaction.prepare`/`Savepoint.prepare` are intentionally not forwarded to the underlying `Connection.prepare` (unlike `execute`, `execute_batch`, `one_row`, `maybe_one_row`, `one_column`, `last_insert_row_id`, `changes`, which are). `Connection.prepare`'s return type is `Statement[origin_of(self)]`, and when called through `self.conn[]` inside a thin wrapper, the compiler treats the resulting origin as a distinct derived origin (`origin_of(conn_origin)`) rather than `Self.conn_origin` itself, so no return-type annotation I tried satisfied the borrow checker. Use `tx.prepare(...)` / `sp.prepare(...)` directly for now.
 - `Connection` and `Statement` now take `mut self` for anything that mutates the underlying handle (preparing, binding, stepping, registering callbacks) and plain `self` for read-only queries. This is why `prepare`, `execute`, and `query` need a `var db`/`var stmt` binding rather than a temporary.

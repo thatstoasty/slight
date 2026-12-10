@@ -5,6 +5,7 @@ from slight.api import sqlite_ffi
 from slight.c.types import (
     ImmExternalPointer,
     MutExternalPointer,
+    SQLITE_CONSTRAINT,
     SQLITE_ERROR,
     SQLITE_OK,
     SQLITE_READONLY,
@@ -43,6 +44,8 @@ from slight.c.types import (
     _sqlite3_index_info_sqlite3_index_constraint_usage,
 )
 from slight.context import Context
+from slight.vtab.update import UpdateArgs
+from slight.sqlite_buffer import _sqlite_buffer
 from slight.result import SqliteResult
 from slight.util import MoveDestructible
 
@@ -66,6 +69,8 @@ struct VTabBox[T: MoveDestructible](Movable):
     """The C-compatible sqlite3_vtab base (must remain at offset 0)."""
     var data: Self.T
     """User-provided virtual table state."""
+    var _db: MutExternalPointer[sqlite3_connection]
+    """The connection the table belongs to (for `sqlite3_vtab_on_conflict`)."""
 
 
 @fieldwise_init
@@ -239,8 +244,13 @@ comptime VTabBestIndexFn[T: MoveDestructible] = def(
 """User-provided xBestIndex callback.
 
 Called to determine the best index to use for a given query. The function
-should inspect and fill in fields of the `sqlite3_index_info` struct, then
-return `True` if the query order is already satisfied by the index.
+should inspect and fill in fields of the `sqlite3_index_info` struct (wrap it in
+an `IndexInfo` for a safe view) and return `True` to accept the plan.
+
+Return `False` to reject the plan (`SQLITE_CONSTRAINT`), e.g. when a constraint
+the table requires is present but not usable in it; SQLite then tries a
+different join order. Raising fails the query. To say the rows already come
+out in `ORDER BY` order, call `IndexInfo.set_order_by_consumed()`.
 
 Parameters:
     T: The user-provided virtual table state type.
@@ -316,6 +326,58 @@ Returns the rowid of the current cursor row.
 
 Parameters:
     C: The user-provided cursor state type.
+"""
+
+comptime VTabDestroyFn[T: MoveDestructible] = def(MutExternalPointer[T]) raises thin
+"""User-provided xDestroy callback for a writable module.
+
+Called on `DROP TABLE`, before the table state is dropped, to remove whatever `create_fn`
+made (files, shadow tables, ...). A plain disconnect only drops the state. Raising makes
+the `DROP TABLE` fail and keeps the table, though SQLite reports a generic error rather
+than the raised message.
+
+Parameters:
+    T: The user-provided virtual table state type.
+"""
+
+comptime VTabDeleteFn[T: MoveDestructible] = def(MutExternalPointer[T], UpdateArgs) raises thin
+"""User-provided xUpdate callback for a DELETE.
+
+`args` has one value, the rowid of the row to delete (`args.int64(0)`). Raising makes the
+statement fail with the error's message.
+
+Parameters:
+    T: The user-provided virtual table state type.
+"""
+
+comptime VTabInsertFn[T: MoveDestructible] = def(MutExternalPointer[T], UpdateArgs) raises thin -> Int64
+"""User-provided xUpdate callback for an INSERT.
+
+`args[1]` is the new rowid, or NULL to choose one; `args[2:]` are the column values.
+Returns the rowid of the inserted row (what `last_insert_rowid()` then reports).
+
+Parameters:
+    T: The user-provided virtual table state type.
+"""
+
+comptime VTabUpdateFn[T: MoveDestructible] = def(MutExternalPointer[T], UpdateArgs) raises thin
+"""User-provided xUpdate callback for an UPDATE.
+
+`args[0]` is the row's current rowid, `args[1]` its new rowid (the same unless the
+statement sets it), and `args[2:]` the column values; see `UpdateArgs.no_change()`.
+
+Parameters:
+    T: The user-provided virtual table state type.
+"""
+
+comptime VTabTransactionFn[T: MoveDestructible] = def(MutExternalPointer[T]) raises thin
+"""User-provided xBegin / xSync / xCommit / xRollback callback for a writable module.
+
+SQLite calls xBegin before the first change in a transaction, then either xSync and
+xCommit, or xRollback. Raising from xBegin or xSync fails the statement or the commit.
+
+Parameters:
+    T: The user-provided virtual table state type.
 """
 
 
@@ -465,13 +527,16 @@ def _vtab_xConnect[
         # Allocate VTabBox[T] on the heap.
         var vtab_base = sqlite3_vtab(pModule=None, nRef=c_int(0), zErrMsg=None)
         var box_ptr = unsafe_alloc[VTabBox[T]](count=1)  # TODO: Maybe use OwnedPointer here instead of VTabBox
-        box_ptr.unsafe_write(VTabBox[T](_base=vtab_base^, data=vtab_data^))
+        box_ptr.unsafe_write(VTabBox[T](_base=vtab_base^, data=vtab_data^, _db=db))
 
         # Write the vtab pointer back to SQLite.
         ppVTab[] = box_ptr.unsafe_bitcast[sqlite3_vtab]()
         return SQLITE_OK
     except e:
-        print("vtab xConnect error:", e)
+        # SQLite reports this message, e.g. "vtable constructor failed: <table>" becomes the error text.
+        var message = _sqlite_buffer(String(e))
+        if message:
+            pzErr[] = message.value()
         return SQLITE_ERROR
 
 
@@ -492,8 +557,8 @@ def _vtab_xBestIndex[
     var box_ptr = pVTab.unsafe_bitcast[VTabBox[T]]()
     try:
         var data_ptr = Pointer(to=box_ptr[].data).unsafe_origin_cast[MutUntrackedOrigin]()
-        _ = best_index_fn(data_ptr, pIdxInfo)
-        return SQLITE_OK
+        # False means the plan is unusable: SQLite then tries another one instead of failing.
+        return SQLITE_OK if best_index_fn(data_ptr, pIdxInfo) else SQLITE_CONSTRAINT
     except:
         return SQLITE_ERROR
 
@@ -696,6 +761,148 @@ def _vtab_xRowid[
         return SQLITE_ERROR
 
 
+def _set_vtab_error(pVTab: MutExternalPointer[sqlite3_vtab], message: String):
+    """Sets the error message SQLite reports for a failed vtab method.
+
+    Args:
+        pVTab: The table.
+        message: The message.
+    """
+    if pVTab[].zErrMsg:
+        sqlite_ffi()[].free(pVTab[].zErrMsg.value().unsafe_bitcast[NoneType]())
+    pVTab[].zErrMsg = _sqlite_buffer(message)
+
+
+def _vtab_xCreate[
+    T: MoveDestructible,
+    create_fn: VTabConnectFn[T],
+](
+    db: MutExternalPointer[sqlite3_connection],
+    pAux: MutExternalPointer[NoneType],
+    argc: c_int,
+    argv: MutExternalPointer[MutExternalPointer[c_char]],
+    ppVTab: MutExternalPointer[MutExternalPointer[sqlite3_vtab]],
+    pzErr: MutExternalPointer[MutExternalPointer[c_char]],
+) abi("C") -> c_int:
+    """xCreate trampoline for writable modules.
+
+    A separate function from xConnect even when `create_fn` is `connect_fn`: SQLite treats
+    a module whose xCreate and xConnect are the same function as eponymous.
+
+    Parameters:
+        T: The user-provided virtual table state type.
+        create_fn: The user-provided xCreate implementation.
+    """
+    return _vtab_xConnect[T, create_fn](db, pAux, argc, argv, ppVTab, pzErr)
+
+
+def _vtab_xDestroy[
+    T: MoveDestructible,
+    destroy_fn: VTabDestroyFn[T],
+](pVTab: MutExternalPointer[sqlite3_vtab],) abi("C") -> c_int:
+    """xDestroy trampoline: calls `destroy_fn`, then frees the table like xDisconnect.
+
+    If `destroy_fn` raises, the table stays connected and `DROP TABLE` fails.
+
+    Parameters:
+        T: The user-provided virtual table state type.
+        destroy_fn: The user-provided xDestroy implementation.
+    """
+    var box_ptr = pVTab.unsafe_bitcast[VTabBox[T]]()
+    try:
+        destroy_fn(Pointer(to=box_ptr[].data).unsafe_origin_cast[MutUntrackedOrigin]())
+    except e:
+        _set_vtab_error(pVTab, String(e))
+        return SQLITE_ERROR
+    return _vtab_xDisconnect[T](pVTab)
+
+
+def _vtab_xUpdate[
+    T: MoveDestructible,
+    //,
+    delete_fn: VTabDeleteFn[T],
+    insert_fn: VTabInsertFn[T],
+    update_fn: VTabUpdateFn[T],
+](
+    pVTab: MutExternalPointer[sqlite3_vtab],
+    nArg: c_int,
+    apArg: MutExternalPointer[MutExternalPointer[sqlite3_value]],
+    pRowid: MutExternalPointer[Int64],
+) abi("C") -> c_int:
+    """xUpdate trampoline: dispatches to the delete, insert or update callback.
+
+    Parameters:
+        T: The user-provided virtual table state type.
+        delete_fn: Called for a DELETE.
+        insert_fn: Called for an INSERT.
+        update_fn: Called for an UPDATE.
+    """
+    var box_ptr = pVTab.unsafe_bitcast[VTabBox[T]]()
+    var data_ptr = Pointer(to=box_ptr[].data).unsafe_origin_cast[MutUntrackedOrigin]()
+    var args = UpdateArgs(apArg, nArg, box_ptr[]._db)
+    try:
+        if nArg == 1:
+            delete_fn(data_ptr, args)
+        elif args.is_null(0):
+            pRowid[] = insert_fn(data_ptr, args)
+        else:
+            update_fn(data_ptr, args)
+        return SQLITE_OK
+    except e:
+        _set_vtab_error(pVTab, String(e))
+        return SQLITE_ERROR
+
+
+def _vtab_xTransaction[
+    T: MoveDestructible,
+    //,
+    transaction_fn: VTabTransactionFn[T],
+](pVTab: MutExternalPointer[sqlite3_vtab],) abi("C") -> c_int:
+    """xBegin / xSync / xCommit / xRollback trampoline.
+
+    Parameters:
+        T: The user-provided virtual table state type.
+        transaction_fn: The user-provided implementation.
+    """
+    var box_ptr = pVTab.unsafe_bitcast[VTabBox[T]]()
+    try:
+        transaction_fn(Pointer(to=box_ptr[].data).unsafe_origin_cast[MutUntrackedOrigin]())
+        return SQLITE_OK
+    except e:
+        _set_vtab_error(pVTab, String(e))
+        return SQLITE_ERROR
+
+
+def no_destroy[T: MoveDestructible](vtab: MutExternalPointer[T]) raises:
+    """A `VTabDestroyFn` that does nothing beyond dropping the table state: the default.
+
+    Parameters:
+        T: The virtual table state type.
+
+    Args:
+        vtab: The table state.
+
+    Raises:
+        Never; it raises only to match the callback type.
+    """
+    pass
+
+
+def no_transaction[T: MoveDestructible](vtab: MutExternalPointer[T]) raises:
+    """A `VTabTransactionFn` that does nothing: the default for each transaction callback.
+
+    Parameters:
+        T: The virtual table state type.
+
+    Args:
+        vtab: The table state.
+
+    Raises:
+        Never; it raises only to match the callback type.
+    """
+    pass
+
+
 # ===----------------------------------------------------------------------=== #
 # Module factory functions
 # ===----------------------------------------------------------------------=== #
@@ -713,12 +920,14 @@ def make_read_only_module[
     eof_fn: VTabEofFn[C],
     column_fn: VTabColumnFn[C],
     rowid_fn: VTabRowidFn[C],
+    eponymous_only: Bool = False,
 ]() -> Allocation[sqlite3_module]:
     """Allocate and return a heap-allocated `sqlite3_module` for a read-only virtual table.
 
     The same callback is used for both xCreate and xConnect, making this an
     eponymous-style module that can be used with `CREATE VIRTUAL TABLE` and as
-    a table-valued function.
+    a table-valued function. With `eponymous_only`, xCreate is left NULL, so the
+    module can only be used as a table-valued function (e.g. `generate_series`).
 
     The returned allocation must be passed to `Connection.create_module()`, which
     takes ownership of it. SQLite only borrows the module pointer, so the
@@ -736,15 +945,23 @@ def make_read_only_module[
         eof_fn: Called for xEof to check end-of-rows.
         column_fn: Called for xColumn to retrieve a column value.
         rowid_fn: Called for xRowid to retrieve the current rowid.
+        eponymous_only: Leave xCreate NULL so `CREATE VIRTUAL TABLE` is rejected.
 
     Returns:
         A heap-allocated `Allocation[sqlite3_module]`.
     """
+    var x_create = Optional[MutExternalPointer[VtabCreateCallbackFn]](None)
+    comptime if not eponymous_only:
+        # SQLite needs the function's address; a pointer whose address IS the code address
+        # is ABI-identical to a C function pointer.
+        var fn_val: VtabCreateCallbackFn = _vtab_xConnect[T, connect_fn]
+        var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
+        x_create = MutExternalPointer[VtabCreateCallbackFn](unsafe_from_address=addr)
     var module = alloc(Layout[sqlite3_module](length=1))
     module.unsafe_ptr().unsafe_write(
         sqlite3_module(
             iVersion=c_int(3),
-            xCreate=_vtab_xConnect[T, connect_fn],
+            xCreate=x_create,
             xConnect=_vtab_xConnect[T, connect_fn],
             xBestIndex=_vtab_xBestIndex[best_index_fn],
             xDisconnect=_vtab_xDisconnect[T],
@@ -761,6 +978,93 @@ def make_read_only_module[
             xSync=_vtab_stub_sync,
             xCommit=_vtab_stub_commit,
             xRollback=_vtab_stub_rollback,
+            xFindFunction=_vtab_stub_find_function,
+            xRename=_vtab_stub_rename,
+            xSavepoint=_vtab_stub_savepoint,
+            xRelease=_vtab_stub_release,
+            xRollbackTo=_vtab_stub_rollback_to,
+            xShadowName=_vtab_stub_shadow_name,
+            xIntegrity=_vtab_stub_integrity,
+        )
+    )
+    return module^
+
+
+def make_update_module[
+    T: MoveDestructible,
+    C: MoveDestructible,
+    //,
+    connect_fn: VTabConnectFn[T],
+    best_index_fn: VTabBestIndexFn[T],
+    open_fn: VTabOpenFn[T, C],
+    filter_fn: VTabFilterFn[C],
+    next_fn: VTabNextFn[C],
+    eof_fn: VTabEofFn[C],
+    column_fn: VTabColumnFn[C],
+    rowid_fn: VTabRowidFn[C],
+    delete_fn: VTabDeleteFn[T],
+    insert_fn: VTabInsertFn[T],
+    update_fn: VTabUpdateFn[T],
+    create_fn: VTabConnectFn[T] = connect_fn,
+    destroy_fn: VTabDestroyFn[T] = no_destroy[T],
+    begin_fn: VTabTransactionFn[T] = no_transaction[T],
+    sync_fn: VTabTransactionFn[T] = no_transaction[T],
+    commit_fn: VTabTransactionFn[T] = no_transaction[T],
+    rollback_fn: VTabTransactionFn[T] = no_transaction[T],
+]() -> Allocation[sqlite3_module]:
+    """Allocate and return a heap-allocated `sqlite3_module` for a writable virtual table.
+
+    Like `make_read_only_module`, plus xUpdate (split into `delete_fn`, `insert_fn` and
+    `update_fn`), xDestroy and the transaction callbacks. The table must be made with
+    `CREATE VIRTUAL TABLE`: a writable module is never eponymous.
+
+    Parameters:
+        T: The user-provided virtual table state type.
+        C: The user-provided cursor state type.
+        connect_fn: Called for xConnect, when an existing table is opened.
+        best_index_fn: Called for xBestIndex.
+        open_fn: Called for xOpen to create a cursor.
+        filter_fn: Called for xFilter to begin a scan.
+        next_fn: Called for xNext to advance the cursor.
+        eof_fn: Called for xEof to check end-of-rows.
+        column_fn: Called for xColumn to retrieve a column value.
+        rowid_fn: Called for xRowid to retrieve the current rowid.
+        delete_fn: Called for a DELETE.
+        insert_fn: Called for an INSERT.
+        update_fn: Called for an UPDATE.
+        create_fn: Called for xCreate, on `CREATE VIRTUAL TABLE`; `connect_fn` by default.
+        destroy_fn: Called for xDestroy, on `DROP TABLE`; does nothing by default.
+        begin_fn: Called for xBegin; does nothing by default.
+        sync_fn: Called for xSync; does nothing by default.
+        commit_fn: Called for xCommit; does nothing by default.
+        rollback_fn: Called for xRollback; does nothing by default.
+
+    Returns:
+        A heap-allocated `Allocation[sqlite3_module]`.
+    """
+    var fn_val: VtabCreateCallbackFn = _vtab_xCreate[T, create_fn]
+    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
+    var module = alloc(Layout[sqlite3_module](length=1))
+    module.unsafe_ptr().unsafe_write(
+        sqlite3_module(
+            iVersion=c_int(3),
+            xCreate=MutExternalPointer[VtabCreateCallbackFn](unsafe_from_address=addr),
+            xConnect=_vtab_xConnect[T, connect_fn],
+            xBestIndex=_vtab_xBestIndex[best_index_fn],
+            xDisconnect=_vtab_xDisconnect[T],
+            xDestroy=_vtab_xDestroy[T, destroy_fn],
+            xOpen=_vtab_xOpen[open_fn],
+            xClose=_vtab_xClose[C],
+            xFilter=_vtab_xFilter[filter_fn],
+            xNext=_vtab_xNext[next_fn],
+            xEof=_vtab_xEof[eof_fn],
+            xColumn=_vtab_xColumn[column_fn],
+            xRowid=_vtab_xRowid[rowid_fn],
+            xUpdate=_vtab_xUpdate[delete_fn, insert_fn, update_fn],
+            xBegin=_vtab_xTransaction[begin_fn],
+            xSync=_vtab_xTransaction[sync_fn],
+            xCommit=_vtab_xTransaction[commit_fn],
+            xRollback=_vtab_xTransaction[rollback_fn],
             xFindFunction=_vtab_stub_find_function,
             xRename=_vtab_stub_rename,
             xSavepoint=_vtab_stub_savepoint,

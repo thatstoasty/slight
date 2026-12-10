@@ -9,10 +9,28 @@ See the official documentation for more information:
 - https://www.sqlite.org/c3ref/backup_finish.html
 """
 
+from std.time import sleep
 from slight.c.types import MutExternalPointer, sqlite3_backup
 from slight.connection import Connection
 from slight.result import SqliteResult
 from slight.error import SqliteError
+
+
+@fieldwise_init
+struct Progress(Equatable, ImplicitlyCopyable, Writable):
+    """How far a backup has got, passed to a `BackupProgressFn`."""
+
+    var remaining: Int
+    """Pages still to copy."""
+    var page_count: Int
+    """Pages in the source database."""
+
+
+comptime BackupProgressFn = def(Progress) thin raises -> None
+"""Called after each step of `Backup.run_to_completion()` with the backup's progress.
+
+Raising stops the backup, which `run_to_completion` then re-raises.
+"""
 
 
 struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
@@ -115,6 +133,51 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
             recent call to `step()`.
         """
         return self.source[].db.backup_page_count(self.handle)
+
+    def progress(self) -> Progress:
+        """Returns the backup's progress as of the most recent `step()`.
+
+        Returns:
+            The pages remaining and the source's page count.
+        """
+        return Progress(self.remaining(), self.page_count())
+
+    def run_to_completion(
+        mut self,
+        pages_per_step: Int = 100,
+        pause_ms: Int = 250,
+        progress: Optional[BackupProgressFn] = None,
+    ) raises:
+        """Copies the whole database, `pages_per_step` pages at a time.
+
+        Between steps it sleeps for `pause_ms` milliseconds so other connections can use the
+        source database, and it waits and retries the same way while the source or destination
+        is busy or locked. A write to the source from another connection restarts the copy.
+        The backup still needs `finish()` afterwards.
+
+        Args:
+            pages_per_step: Pages to copy per step; -1 copies everything in one step.
+            pause_ms: Milliseconds to sleep between steps and before retrying.
+            progress: Called after each step that copied pages.
+
+        Raises:
+            SqliteError: If a step fails other than by the database being busy or locked.
+            Error: Whatever `progress` raises.
+        """
+        while True:
+            var rc = self.source[].db.backup_step(self.handle, pages_per_step)
+            var primary = rc.primary()
+            if rc == SqliteResult.DONE:
+                if progress:
+                    progress.value()(self.progress())
+                return
+            elif rc == SqliteResult.OK:
+                if progress:
+                    progress.value()(self.progress())
+            elif primary != SqliteResult.BUSY and primary != SqliteResult.LOCKED:
+                raise self.dest[].decode_error(rc)
+            if pause_ms > 0:
+                sleep(Float64(pause_ms) / 1000.0)
 
     def finish(deinit self) raises SqliteError:
         """Finishes the backup operation and releases the backup handle.

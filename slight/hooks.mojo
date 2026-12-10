@@ -1,27 +1,39 @@
-"""Commit, rollback, and update hooks.
+"""Commit, rollback, update, and pre-update hooks.
 
 This module provides the Mojo-facing callback types and C-ABI trampolines
 used to bridge user-defined Mojo functions to the SQLite
-`sqlite3_commit_hook()`, `sqlite3_rollback_hook()`, and `sqlite3_update_hook()`
-APIs.
+`sqlite3_commit_hook()`, `sqlite3_rollback_hook()`, `sqlite3_update_hook()`, and
+`sqlite3_preupdate_hook()` APIs.
 
 The primary entry points are `Connection.register_commit_hook()`,
-`Connection.register_rollback_hook()`, and `Connection.register_update_hook()`.
+`Connection.register_rollback_hook()`, `Connection.register_update_hook()`, and
+`Connection.register_preupdate_hook()`.
 
 See:
 - https://www.sqlite.org/c3ref/commit_hook.html
 - https://www.sqlite.org/c3ref/update_hook.html
+- https://www.sqlite.org/c3ref/preupdate_blobwrite.html
 """
 
 from std.ffi import c_char, c_int, CStringSpan
 from std.os import abort
 from std.memory import MutPointer
+from slight.api import sqlite_ffi
 from slight.c.types import (
     MutExternalPointer,
     CommitHookCallbackFn,
     RollbackHookCallbackFn,
     UpdateHookCallbackFn,
+    PreupdateHookCallbackFn,
+    WALHookCallbackFn,
+    sqlite3_connection,
+    sqlite3_value,
 )
+from slight.error import SlightError, SqliteError
+from slight.result import SqliteResult
+from slight.checkpoint import CheckpointMode
+from slight.statement import InvalidColumnIndexError
+from slight.types.value_ref import ValueRef
 
 
 # ── Update operation codes ─────────────────────────────────────────────
@@ -124,6 +136,191 @@ rowid of the affected row.
 """
 
 
+comptime PreupdateHookFn = def(UpdateOperation, String, String, PreupdateCase) thin -> NoneType
+"""User-provided pre-update hook callback type for `Connection.register_preupdate_hook()`.
+
+Invoked before each row is inserted, updated, or deleted, in rowid and
+WITHOUT ROWID tables alike. Receives the operation type, the database name,
+the table name, and a `PreupdateCase` for reading the row's values.
+"""
+
+
+# ── Pre-update case ─────────────────────────────────────────────────────
+
+
+struct PreupdateCase:
+    """The row change a pre-update hook is being called for.
+
+    Reads the row's column values as they are before the change (`old_value`) and as they
+    will be after it (`new_value`). It is only valid while the hook callback runs, so it is
+    passed by reference and can be neither copied nor moved out of the callback.
+    """
+
+    var db: MutExternalPointer[sqlite3_connection]
+    """The connection the change is happening on."""
+    var operation: UpdateOperation
+    """The kind of change: insert, update, or delete."""
+    var _old_key: Int64
+    """The rowid of the row before the change (`iKey1`)."""
+    var _new_key: Int64
+    """The rowid of the row after the change (`iKey2`)."""
+
+    def __init__(
+        out self,
+        db: MutExternalPointer[sqlite3_connection],
+        operation: UpdateOperation,
+        old_key: Int64,
+        new_key: Int64,
+    ):
+        """Creates the case passed to a pre-update hook callback.
+
+        Args:
+            db: The connection the change is happening on.
+            operation: The kind of change.
+            old_key: The rowid of the row before the change.
+            new_key: The rowid of the row after the change.
+        """
+        self.db = db
+        self.operation = operation
+        self._old_key = old_key
+        self._new_key = new_key
+
+    def column_count(self) -> Int:
+        """Returns the number of columns in the row being changed.
+
+        Returns:
+            The number of columns.
+        """
+        try:
+            return sqlite_ffi()[].preupdate_count(self.db)
+        except:
+            # Unreachable: `sqlite3_preupdate_count` ships with `sqlite3_preupdate_hook`,
+            # which must exist for this callback to run at all.
+            return 0
+
+    def depth(self) -> Int:
+        """Returns the trigger depth of the change.
+
+        Returns:
+            0 if the change was made directly by a statement, 1 if it was made by a trigger
+            that statement fired, 2 for a trigger fired by that trigger, and so on.
+        """
+        try:
+            return sqlite_ffi()[].preupdate_depth(self.db)
+        except:
+            # Unreachable: `sqlite3_preupdate_depth` ships with `sqlite3_preupdate_hook`.
+            return 0
+
+    def blob_write_column(self) -> Optional[Int]:
+        """Returns the column being written, if the change comes from an incremental BLOB write.
+
+        SQLite reports a `Blob.write()` to the hook as a delete, since the row's new values
+        are not available; use this to tell it apart from a real delete.
+
+        Returns:
+            The index of the column being written by `Blob.write()`, or `None` for any other
+            change (and when the loaded libsqlite3, older than 3.36, cannot tell).
+        """
+        try:
+            var col = sqlite_ffi()[].preupdate_blobwrite(self.db)
+            if col >= 0:
+                return col
+        except:
+            pass
+        return None
+
+    def old_rowid(self) -> Optional[Int64]:
+        """Returns the rowid of the row before the change.
+
+        For WITHOUT ROWID tables the value is meaningless.
+
+        Returns:
+            The rowid for an update or delete, or `None` for an insert.
+        """
+        if self.operation == UpdateOperation.insert:
+            return None
+        return self._old_key
+
+    def new_rowid(self) -> Optional[Int64]:
+        """Returns the rowid of the row after the change.
+
+        For WITHOUT ROWID tables the value is meaningless.
+
+        Returns:
+            The rowid for an insert or update, or `None` for a delete.
+        """
+        if self.operation == UpdateOperation.delete:
+            return None
+        return self._new_key
+
+    def old_value(self, col: Int) raises SlightError -> ValueRef[origin_of(self)]:
+        """Returns a column's value as it is before the change.
+
+        Args:
+            col: The column index (0-based).
+
+        Returns:
+            The value, valid until the callback returns.
+
+        Raises:
+            SqliteError: If the change is an insert, which has no old row.
+            InvalidColumnIndexError: If `col` is out of range.
+        """
+        return self._value[new=False](col)
+
+    def new_value(self, col: Int) raises SlightError -> ValueRef[origin_of(self)]:
+        """Returns a column's value as it will be after the change.
+
+        Args:
+            col: The column index (0-based).
+
+        Returns:
+            The value, valid until the callback returns.
+
+        Raises:
+            SqliteError: If the change is a delete, which has no new row.
+            InvalidColumnIndexError: If `col` is out of range.
+        """
+        return self._value[new=True](col)
+
+    def _value[new: Bool](self, col: Int) raises SlightError -> ValueRef[origin_of(self)]:
+        """Shared implementation of `old_value` and `new_value`.
+
+        Parameters:
+            new: Whether to read the new value rather than the old one.
+
+        Args:
+            col: The column index (0-based).
+
+        Returns:
+            The value.
+
+        Raises:
+            SqliteError: If SQLite rejects the call for this kind of change.
+            InvalidColumnIndexError: If `col` is out of range.
+        """
+        var count = self.column_count()
+        if col < 0 or col >= count:
+            raise InvalidColumnIndexError(col, count)
+
+        comptime name = "sqlite3_preupdate_new" if new else "sqlite3_preupdate_old"
+        var value = MutExternalPointer[sqlite3_value].unsafe_dangling()
+        var rc: SqliteResult
+        try:
+            comptime if new:
+                rc = sqlite_ffi()[].preupdate_new(self.db, Int32(col), Pointer(to=value))
+            else:
+                rc = sqlite_ffi()[].preupdate_old(self.db, Int32(col), Pointer(to=value))
+        except:
+            # Unreachable in practice: both functions ship with `sqlite3_preupdate_hook`.
+            raise SqliteError(SqliteResult.MISUSE, String(name, " is unavailable"))
+        if rc != SqliteResult.OK:
+            raise SqliteError(
+                rc, String(name, " is only valid for ", "inserts and updates" if new else "updates and deletes")
+            )
+        return ValueRef[origin_of(self)](value)
+
+
 # ── C-compatible callbacks ──────────────────────────────────────────────
 
 
@@ -200,6 +397,42 @@ def _update_hook_callback(
     )
 
 
+def _preupdate_hook_callback(
+    ctx: MutExternalPointer[NoneType],
+    db: MutExternalPointer[sqlite3_connection],
+    op: c_int,
+    db_name: MutExternalPointer[c_char],
+    table_name: MutExternalPointer[c_char],
+    old_key: Int64,
+    new_key: Int64,
+) abi("C"):
+    """C-compatible callback for `sqlite3_preupdate_hook`.
+
+    Reconstructs the user's `PreupdateHookFn` from the `ctx` void pointer,
+    decodes the database and table names, and invokes it with a
+    `PreupdateCase` for the change.
+
+    A cleared hook is unregistered with a NULL `xPreUpdate`, so SQLite never
+    invokes this trampoline once cleared; `ctx` is always a live callback.
+
+    Args:
+        ctx: Void pointer whose address value IS the `PreupdateHookFn` pointer.
+        db: The connection the change is happening on.
+        op: The operation code (SQLITE_INSERT, SQLITE_UPDATE, SQLITE_DELETE).
+        db_name: The database name (e.g. "main"), as a `const char*`.
+        table_name: The name of the affected table, as a `const char*`.
+        old_key: The rowid of the row before the change.
+        new_key: The rowid of the row after the change.
+    """
+    var fn_as_int = Int(ctx)
+    var callback = Pointer(to=fn_as_int).unsafe_bitcast[PreupdateHookFn]()[]
+    var db_str = String(CStringSpan(unsafe_from_ptr=db_name.unsafe_mut_cast[False]()))
+    var table_str = String(CStringSpan(unsafe_from_ptr=table_name.unsafe_mut_cast[False]()))
+    var operation = UpdateOperation(Int32(op))
+    var change = PreupdateCase(db, operation, old_key, new_key)
+    callback(operation, db_str, table_str, change)
+
+
 # ── Stable trampoline pointers ───────────────────────────────────────────
 #
 # `Pointer(to=some_def_value)` materializes a fresh temporary on each
@@ -240,3 +473,108 @@ def _update_hook_trampoline_ptr() -> MutExternalPointer[UpdateHookCallbackFn]:
     var fn_val: UpdateHookCallbackFn = _update_hook_callback
     var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
     return MutExternalPointer[UpdateHookCallbackFn](unsafe_from_address=addr)
+
+
+def _preupdate_hook_trampoline_ptr() -> MutExternalPointer[PreupdateHookCallbackFn]:
+    """Build a stable pointer to `_preupdate_hook_callback`.
+
+    Returns:
+        A pointer suitable for passing as `xPreUpdate` to `sqlite3_preupdate_hook`.
+    """
+    var fn_val: PreupdateHookCallbackFn = _preupdate_hook_callback
+    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
+    return MutExternalPointer[PreupdateHookCallbackFn](unsafe_from_address=addr)
+
+
+struct Wal:
+    """Passed to a `WalHookFn` after a commit in WAL mode."""
+
+    var _db: MutExternalPointer[sqlite3_connection]
+    """The connection that committed."""
+    var db_name: String
+    """The database that was written to, e.g. `main`."""
+    var pages: Int
+    """The number of pages now in the write-ahead log."""
+
+    def __init__(out self, db: MutExternalPointer[sqlite3_connection], var db_name: String, pages: Int):
+        """Creates the handle.
+
+        Args:
+            db: The connection.
+            db_name: The database name.
+            pages: The WAL size in pages.
+        """
+        self._db = db
+        self.db_name = db_name^
+        self.pages = pages
+
+    def checkpoint(mut self, mode: CheckpointMode = CheckpointMode.passive) raises SlightError -> Tuple[Int, Int]:
+        """Checkpoints this database, as `Connection.wal_checkpoint_v2` does.
+
+        Args:
+            mode: The checkpoint mode; `passive` (the default) never waits for other connections.
+
+        Returns:
+            `(log_frames, checkpointed_frames)`.
+
+        Raises:
+            SqliteError: If the checkpoint fails (e.g. `SQLITE_BUSY` for a blocking mode).
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_wal_checkpoint_v2`.
+        """
+        var log_frames: c_int = 0
+        var checkpointed: c_int = 0
+        var rc = sqlite_ffi()[].wal_checkpoint_v2(
+            self._db,
+            Optional(self.db_name.copy()),
+            c_int(mode.code()),
+            Pointer(to=log_frames),
+            Pointer(to=checkpointed),
+        )
+        if rc != SqliteResult.OK:
+            raise SqliteError(rc, String("wal checkpoint of ", self.db_name, " failed"))
+        return (Int(log_frames), Int(checkpointed))
+
+
+comptime WalHookFn = def(mut Wal) thin raises -> None
+"""Callback for `Connection.register_wal_hook()`, called after each commit in WAL mode.
+
+Raising makes the statement that committed report an error (the commit itself stands).
+"""
+
+
+def _wal_hook_callback(
+    ctx: MutExternalPointer[NoneType],
+    db: MutExternalPointer[sqlite3_connection],
+    db_name: MutExternalPointer[c_char],
+    pages: c_int,
+) abi("C") -> c_int:
+    """C-compatible callback for `sqlite3_wal_hook`.
+
+    Args:
+        ctx: Void pointer whose address value IS the `WalHookFn` pointer.
+        db: The connection.
+        db_name: The database name.
+        pages: The WAL size in pages.
+
+    Returns:
+        SQLITE_OK, or SQLITE_ERROR if the callback raised.
+    """
+    var fn_as_int = Int(ctx)
+    var callback = Pointer(to=fn_as_int).unsafe_bitcast[WalHookFn]()[]
+    var wal = Wal(db, String(CStringSpan(unsafe_from_ptr=db_name.unsafe_mut_cast[False]())), Int(pages))
+    try:
+        callback(wal)
+        return SqliteResult.OK.value
+    except:
+        return SqliteResult.ERROR.value
+
+
+def _wal_hook_trampoline_ptr() -> MutExternalPointer[WALHookCallbackFn]:
+    """Build a stable pointer to `_wal_hook_callback`.
+
+    Returns:
+        A pointer suitable for passing as `xCallback` to `sqlite3_wal_hook`.
+    """
+    var fn_val: WALHookCallbackFn = _wal_hook_callback
+    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
+    return MutExternalPointer[WALHookCallbackFn](unsafe_from_address=addr)

@@ -802,25 +802,22 @@ def test_unsigned_above_int64_max_is_rejected_when_binding() raises:
 def test_wide_integers_bind_when_in_int64_range() raises:
     var db = Connection.open_in_memory()
     comptime sql = "SELECT typeof(?1) || ':' || quote(?1)"
-    assert_equal(db.one_column[String](sql, (Scalar[DType.int128](-5),)), "integer:-5")
     assert_equal(db.one_column[String](sql, (Scalar[DType.int256](7),)), "integer:7")
-    assert_equal(db.one_column[String](sql, (Scalar[DType.uint128](8),)), "integer:8")
     assert_equal(db.one_column[String](sql, (Scalar[DType.uint256](9),)), "integer:9")
-    assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.int128](Int64.min),)), Int64.min)
+    assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.min),)), Int64.min)
     assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.max),)), Int64.max)
-    assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint128](Int64.max),)), Int64.max)
+    assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256](Int64.max),)), Int64.max)
+    # Int128 and UInt128 are always stored as 16-byte BLOBs instead; see test_int128.mojo.
 
 
 def test_wide_integers_outside_int64_are_rejected_when_binding() raises:
     var db = Connection.open_in_memory()
     with assert_raises(contains="IntegralValueOutOfRange"):
-        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int128](Int64.max) + 1,))
-    with assert_raises(contains="IntegralValueOutOfRange"):
-        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int128](Int64.min) - 1,))
+        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.max) + 1,))
     with assert_raises(contains="IntegralValueOutOfRange"):
         _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.min) - 1,))
     with assert_raises(contains="IntegralValueOutOfRange"):
-        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint128](Int64.max) + 1,))
+        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256](Int64.max) + 1,))
     with assert_raises(contains="IntegralValueOutOfRange"):
         _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256].max,))
 

@@ -69,7 +69,7 @@ def simple_best_index(
     index_info: MutExternalPointer[sqlite3_index_info],
 ) raises -> Bool:
     print("simple_best_index called!")
-    return False
+    return True
 
 
 def simple_open(vtab: MutExternalPointer[SimpleVTab]) raises -> SimpleCursor:

@@ -557,6 +557,14 @@ comptime SQLITE_DBCONFIG_STMT_SCANSTATUS: c_int = 1018
 """SQLITE Database Config Option: Enables or disables collection of sqlite3_stmt_scanstatus() statistics."""
 comptime SQLITE_DBCONFIG_REVERSE_SCANORDER: c_int = 1019
 """SQLITE Database Config Option: Makes table and index scans run in reverse order, to find order-dependent bugs."""
+comptime SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE: c_int = 1020
+"""SQLITE Database Config Option: Lets `ATTACH` create a database file that doesn't exist yet."""
+comptime SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE: c_int = 1021
+"""SQLITE Database Config Option: Lets `ATTACH` open a database read-write (off makes attached databases read-only)."""
+comptime SQLITE_DBCONFIG_ENABLE_COMMENTS: c_int = 1022
+"""SQLITE Database Config Option: Allows SQL comments in SQL text."""
+comptime SQLITE_DBCONFIG_FP_DIGITS: c_int = 1023
+"""SQLITE Database Config Option: The significant digits used when converting floating point values to text."""
 comptime SQLITE_DBCONFIG_MAX: c_int = 1023
 """SQLITE Database Config Option: The largest SQLITE_DBCONFIG option code defined by this SQLite version."""
 comptime SQLITE_DENY: c_int = 1
@@ -984,31 +992,31 @@ comptime SQLITE_SESSION_OBJCONFIG_SIZE: c_int = 1
 comptime SQLITE_SESSION_OBJCONFIG_ROWID: c_int = 2
 """SQLITE Session Object Config: Records changes to tables without an explicit PRIMARY KEY using their rowid."""
 comptime SQLITE_CHANGESETSTART_INVERT: c_int = 2
-"""SQLITE Changeset Start Flag: Iterate the changeset as if it had been inverted."""
+"""SQLITE ChangeSet Start Flag: Iterate the changeset as if it had been inverted."""
 comptime SQLITE_CHANGESETAPPLY_NOSAVEPOINT: c_int = 1
-"""SQLITE Changeset Apply Flag: Do not wrap the apply in a savepoint."""
+"""SQLITE ChangeSet Apply Flag: Do not wrap the apply in a savepoint."""
 comptime SQLITE_CHANGESETAPPLY_INVERT: c_int = 2
-"""SQLITE Changeset Apply Flag: Apply the inverse of the changeset."""
+"""SQLITE ChangeSet Apply Flag: Apply the inverse of the changeset."""
 comptime SQLITE_CHANGESETAPPLY_IGNORENOOP: c_int = 4
-"""SQLITE Changeset Apply Flag: Ignore changes that would have no effect."""
+"""SQLITE ChangeSet Apply Flag: Ignore changes that would have no effect."""
 comptime SQLITE_CHANGESETAPPLY_FKNOACTION: c_int = 8
-"""SQLITE Changeset Apply Flag: Treat all foreign key actions as NO ACTION while applying."""
+"""SQLITE ChangeSet Apply Flag: Treat all foreign key actions as NO ACTION while applying."""
 comptime SQLITE_CHANGESET_DATA: c_int = 1
-"""SQLITE Changeset Conflict Type: The row exists but its values do not match the change's expected original values."""
+"""SQLITE ChangeSet Conflict Type: The row exists but its values do not match the change's expected original values."""
 comptime SQLITE_CHANGESET_NOTFOUND: c_int = 2
-"""SQLITE Changeset Conflict Type: The row to update or delete does not exist."""
+"""SQLITE ChangeSet Conflict Type: The row to update or delete does not exist."""
 comptime SQLITE_CHANGESET_CONFLICT: c_int = 3
-"""SQLITE Changeset Conflict Type: An insert would create a row whose primary key already exists."""
+"""SQLITE ChangeSet Conflict Type: An insert would create a row whose primary key already exists."""
 comptime SQLITE_CHANGESET_CONSTRAINT: c_int = 4
-"""SQLITE Changeset Conflict Type: Applying the change would violate a constraint other than the primary key."""
+"""SQLITE ChangeSet Conflict Type: Applying the change would violate a constraint other than the primary key."""
 comptime SQLITE_CHANGESET_FOREIGN_KEY: c_int = 5
-"""SQLITE Changeset Conflict Type: Applying the changeset left foreign key constraint violations."""
+"""SQLITE ChangeSet Conflict Type: Applying the changeset left foreign key constraint violations."""
 comptime SQLITE_CHANGESET_OMIT: c_int = 0
-"""SQLITE Changeset Conflict Resolution: Skip the conflicting change."""
+"""SQLITE ChangeSet Conflict Resolution: Skip the conflicting change."""
 comptime SQLITE_CHANGESET_REPLACE: c_int = 1
-"""SQLITE Changeset Conflict Resolution: Replace the existing row with the change."""
+"""SQLITE ChangeSet Conflict Resolution: Replace the existing row with the change."""
 comptime SQLITE_CHANGESET_ABORT: c_int = 2
-"""SQLITE Changeset Conflict Resolution: Abort the apply and roll back any changes made so far."""
+"""SQLITE ChangeSet Conflict Resolution: Abort the apply and roll back any changes made so far."""
 comptime SQLITE_SESSION_CONFIG_STRMSIZE: c_int = 1
 """SQLITE Session Config: Sets the chunk size used by the streaming changeset APIs."""
 comptime FTS5_TOKENIZE_QUERY: c_int = 1
@@ -1162,6 +1170,35 @@ comptime UpdateHookCallbackFn = def(
     Int64,
 ) thin
 """Callback type for SQLite update hook callbacks."""
+comptime PreupdateHookCallbackFn = def(
+    MutExternalPointer[NoneType],
+    MutExternalPointer[sqlite3_connection],
+    c_int,
+    MutExternalPointer[c_char],
+    MutExternalPointer[c_char],
+    Int64,
+    Int64,
+) abi("C") thin
+"""Callback type for SQLite pre-update hook callbacks.
+
+Receives the user data pointer, the connection, the operation code, the database name, the
+table name, the rowid of the row before the change, and the rowid after the change.
+"""
+comptime SessionTableFilterCallbackFn = def(MutExternalPointer[NoneType], ImmExternalPointer[c_char]) abi(
+    "C"
+) thin -> c_int
+"""Callback type for session table filters and the table filter of `sqlite3changeset_apply_v2()`.
+
+Receives the context pointer and a table name; returns non-zero to include the table.
+"""
+comptime ChangeSetConflictCallbackFn = def(
+    MutExternalPointer[NoneType], c_int, MutExternalPointer[sqlite3_changeset_iter]
+) abi("C") thin -> c_int
+"""Callback type for the conflict handler of `sqlite3changeset_apply_v2()`.
+
+Receives the context pointer, an `SQLITE_CHANGESET_*` conflict type, and an iterator positioned
+on the conflicting change; returns `SQLITE_CHANGESET_OMIT`, `_REPLACE`, or `_ABORT`.
+"""
 comptime CommitHookCallbackFn = def(MutExternalPointer[NoneType]) abi("C") thin -> c_int
 """Callback type for SQLite commit hook callbacks."""
 comptime RollbackHookCallbackFn = def(MutExternalPointer[NoneType]) abi("C") thin
@@ -1449,8 +1486,12 @@ struct sqlite3_module(Movable):
 
     var iVersion: c_int
     """The version number of the virtual table module. This should be set to 0 for the initial version of the module. Future versions may add new methods to the module, and the version number can be used to indicate which version of the module is being used."""
-    var xCreate: VtabCreateCallbackFn
-    """Called to create a new virtual table. It should create a new instance of the virtual table and return SQLITE_OK on success or an appropriate error code on failure."""
+    var xCreate: Optional[MutExternalPointer[VtabCreateCallbackFn]]
+    """Called to create a new virtual table. It should create a new instance of the virtual table and return SQLITE_OK on success or an appropriate error code on failure.
+
+    Stored as a nullable pointer (an `Optional` of a function type is wider than a C function pointer):
+    NULL makes the module eponymous-only, usable as a table-valued function but not with
+    `CREATE VIRTUAL TABLE`."""
     var xConnect: VtabConnectCallbackFn
     """Called to connect to an existing virtual table. It should initialize a new instance of the virtual table and return SQLITE_OK on success or an appropriate error code on failure."""
     var xBestIndex: VtabBestIndexCallbackFn
@@ -1565,6 +1606,36 @@ struct sqlite3_vtab_cursor(Movable):
 
     var pVtab: Optional[MutExternalPointer[sqlite3_vtab]]
     """A pointer to the virtual table that this cursor is associated with. This is set by the xOpen method of the module and is used by SQLite to call the appropriate methods on the module when executing queries against the virtual table."""
+
+
+struct sqlite3_session(Movable):
+    """A Session Object.
+
+    Records changes made to the tables of a database so they can be packaged as a changeset or
+    patchset. Created by `sqlite3session_create()` and destroyed by `sqlite3session_delete()`.
+    """
+
+    pass
+
+
+struct sqlite3_changeset_iter(Movable):
+    """An Iterator Over A ChangeSet.
+
+    Created by `sqlite3changeset_start_v2()` and destroyed by `sqlite3changeset_finalize()`.
+    Also passed to the conflict handler of `sqlite3changeset_apply_v2()`, which must not finalize it.
+    """
+
+    pass
+
+
+struct sqlite3_changegroup(Movable):
+    """A ChangeGroup Object.
+
+    Combines several changesets into one. Created by `sqlite3changegroup_new()` and destroyed by
+    `sqlite3changegroup_delete()`.
+    """
+
+    pass
 
 
 struct sqlite3_blob(Movable):

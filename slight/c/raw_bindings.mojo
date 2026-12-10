@@ -20,6 +20,7 @@ from slight.c.types import (
     CollationCompareCallbackFn,
     CollationNeededCallbackFn,
     UpdateHookCallbackFn,
+    PreupdateHookCallbackFn,
     CommitHookCallbackFn,
     RollbackHookCallbackFn,
     CancelExtensionCallbackFn,
@@ -29,6 +30,11 @@ from slight.c.types import (
     MemoryAlarmCallbackFn,
     sqlite3_backup,
     sqlite3_blob,
+    sqlite3_changegroup,
+    sqlite3_changeset_iter,
+    sqlite3_session,
+    SessionTableFilterCallbackFn,
+    ChangeSetConflictCallbackFn,
     sqlite3_connection,
     sqlite3_context,
     sqlite3_file,
@@ -478,6 +484,76 @@ struct _sqlite3(Movable):
     """Cached `sqlite3_log`."""
     var _sqlite3_wal_hook: Optional[_DLCallable[Optional[MutExternalPointer[NoneType]], ImmUntrackedOrigin]]
     """Cached `sqlite3_wal_hook`."""
+    var _sqlite3_preupdate_hook: Optional[_DLCallable[Optional[MutExternalPointer[NoneType]], ImmUntrackedOrigin]]
+    """Cached `sqlite3_preupdate_hook`."""
+    var _sqlite3_preupdate_old: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_preupdate_old`."""
+    var _sqlite3_preupdate_new: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_preupdate_new`."""
+    var _sqlite3_preupdate_count: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_preupdate_count`."""
+    var _sqlite3_preupdate_depth: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_preupdate_depth`."""
+    var _sqlite3_preupdate_blobwrite: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_preupdate_blobwrite`."""
+    var _sqlite3session_create: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_create`."""
+    var _sqlite3session_delete: Optional[_DLCallable[NoneType, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_delete`."""
+    var _sqlite3session_attach: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_attach`."""
+    var _sqlite3session_enable: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_enable`."""
+    var _sqlite3session_indirect: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_indirect`."""
+    var _sqlite3session_isempty: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_isempty`."""
+    var _sqlite3session_changeset: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_changeset`."""
+    var _sqlite3session_patchset: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_patchset`."""
+    var _sqlite3session_diff: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_diff`."""
+    var _sqlite3session_table_filter: Optional[_DLCallable[NoneType, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_table_filter`."""
+    var _sqlite3session_object_config: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_object_config`."""
+    var _sqlite3session_changeset_size: Optional[_DLCallable[Int64, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_changeset_size`."""
+    var _sqlite3session_memory_used: Optional[_DLCallable[Int64, ImmUntrackedOrigin]]
+    """Cached `sqlite3session_memory_used`."""
+    var _sqlite3changeset_start_v2: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_start_v2`."""
+    var _sqlite3changeset_next: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_next`."""
+    var _sqlite3changeset_op: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_op`."""
+    var _sqlite3changeset_pk: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_pk`."""
+    var _sqlite3changeset_old: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_old`."""
+    var _sqlite3changeset_new: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_new`."""
+    var _sqlite3changeset_conflict: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_conflict`."""
+    var _sqlite3changeset_fk_conflicts: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_fk_conflicts`."""
+    var _sqlite3changeset_finalize: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_finalize`."""
+    var _sqlite3changeset_invert: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_invert`."""
+    var _sqlite3changeset_concat: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_concat`."""
+    var _sqlite3changegroup_new: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changegroup_new`."""
+    var _sqlite3changegroup_add: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changegroup_add`."""
+    var _sqlite3changegroup_output: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changegroup_output`."""
+    var _sqlite3changegroup_delete: Optional[_DLCallable[NoneType, ImmUntrackedOrigin]]
+    """Cached `sqlite3changegroup_delete`."""
+    var _sqlite3changeset_apply_v2: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3changeset_apply_v2`."""
     var _sqlite3_wal_autocheckpoint: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
     """Cached `sqlite3_wal_autocheckpoint`."""
     var _sqlite3_wal_checkpoint: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
@@ -494,6 +570,20 @@ struct _sqlite3(Movable):
     """Cached `sqlite3_vtab_collation`."""
     var _sqlite3_vtab_distinct: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
     """Cached `sqlite3_vtab_distinct`."""
+    var _sqlite3_set_errmsg: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_set_errmsg`."""
+    var _sqlite3_set_clientdata: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_set_clientdata`."""
+    var _sqlite3_get_clientdata: Optional[_DLCallable[Optional[MutExternalPointer[NoneType]], ImmUntrackedOrigin]]
+    """Cached `sqlite3_get_clientdata`."""
+    var _sqlite3_vtab_in: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_vtab_in`."""
+    var _sqlite3_vtab_in_first: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_vtab_in_first`."""
+    var _sqlite3_vtab_in_next: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_vtab_in_next`."""
+    var _sqlite3_vtab_rhs_value: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
+    """Cached `sqlite3_vtab_rhs_value`."""
     var _sqlite3_declare_vtab: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
     """Cached `sqlite3_declare_vtab`."""
     var _sqlite3_db_cacheflush: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
@@ -698,6 +788,43 @@ struct _sqlite3(Movable):
             self._sqlite3_blob_write = _try_resolve[c_int](self.lib, "sqlite3_blob_write")
             self._sqlite3_unlock_notify = _try_resolve[c_int](self.lib, "sqlite3_unlock_notify")
             self._sqlite3_wal_hook = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_wal_hook")
+            self._sqlite3_preupdate_hook = _try_resolve[Optional[MutExternalPointer[NoneType]]](
+                self.lib, "sqlite3_preupdate_hook"
+            )
+            self._sqlite3_preupdate_old = _try_resolve[c_int](self.lib, "sqlite3_preupdate_old")
+            self._sqlite3_preupdate_new = _try_resolve[c_int](self.lib, "sqlite3_preupdate_new")
+            self._sqlite3_preupdate_count = _try_resolve[c_int](self.lib, "sqlite3_preupdate_count")
+            self._sqlite3_preupdate_depth = _try_resolve[c_int](self.lib, "sqlite3_preupdate_depth")
+            self._sqlite3_preupdate_blobwrite = _try_resolve[c_int](self.lib, "sqlite3_preupdate_blobwrite")
+            self._sqlite3session_create = _try_resolve[c_int](self.lib, "sqlite3session_create")
+            self._sqlite3session_delete = _try_resolve[NoneType](self.lib, "sqlite3session_delete")
+            self._sqlite3session_attach = _try_resolve[c_int](self.lib, "sqlite3session_attach")
+            self._sqlite3session_enable = _try_resolve[c_int](self.lib, "sqlite3session_enable")
+            self._sqlite3session_indirect = _try_resolve[c_int](self.lib, "sqlite3session_indirect")
+            self._sqlite3session_isempty = _try_resolve[c_int](self.lib, "sqlite3session_isempty")
+            self._sqlite3session_changeset = _try_resolve[c_int](self.lib, "sqlite3session_changeset")
+            self._sqlite3session_patchset = _try_resolve[c_int](self.lib, "sqlite3session_patchset")
+            self._sqlite3session_diff = _try_resolve[c_int](self.lib, "sqlite3session_diff")
+            self._sqlite3session_table_filter = _try_resolve[NoneType](self.lib, "sqlite3session_table_filter")
+            self._sqlite3session_object_config = _try_resolve[c_int](self.lib, "sqlite3session_object_config")
+            self._sqlite3session_changeset_size = _try_resolve[Int64](self.lib, "sqlite3session_changeset_size")
+            self._sqlite3session_memory_used = _try_resolve[Int64](self.lib, "sqlite3session_memory_used")
+            self._sqlite3changeset_start_v2 = _try_resolve[c_int](self.lib, "sqlite3changeset_start_v2")
+            self._sqlite3changeset_next = _try_resolve[c_int](self.lib, "sqlite3changeset_next")
+            self._sqlite3changeset_op = _try_resolve[c_int](self.lib, "sqlite3changeset_op")
+            self._sqlite3changeset_pk = _try_resolve[c_int](self.lib, "sqlite3changeset_pk")
+            self._sqlite3changeset_old = _try_resolve[c_int](self.lib, "sqlite3changeset_old")
+            self._sqlite3changeset_new = _try_resolve[c_int](self.lib, "sqlite3changeset_new")
+            self._sqlite3changeset_conflict = _try_resolve[c_int](self.lib, "sqlite3changeset_conflict")
+            self._sqlite3changeset_fk_conflicts = _try_resolve[c_int](self.lib, "sqlite3changeset_fk_conflicts")
+            self._sqlite3changeset_finalize = _try_resolve[c_int](self.lib, "sqlite3changeset_finalize")
+            self._sqlite3changeset_invert = _try_resolve[c_int](self.lib, "sqlite3changeset_invert")
+            self._sqlite3changeset_concat = _try_resolve[c_int](self.lib, "sqlite3changeset_concat")
+            self._sqlite3changegroup_new = _try_resolve[c_int](self.lib, "sqlite3changegroup_new")
+            self._sqlite3changegroup_add = _try_resolve[c_int](self.lib, "sqlite3changegroup_add")
+            self._sqlite3changegroup_output = _try_resolve[c_int](self.lib, "sqlite3changegroup_output")
+            self._sqlite3changegroup_delete = _try_resolve[NoneType](self.lib, "sqlite3changegroup_delete")
+            self._sqlite3changeset_apply_v2 = _try_resolve[c_int](self.lib, "sqlite3changeset_apply_v2")
             self._sqlite3_wal_autocheckpoint = _try_resolve[c_int](self.lib, "sqlite3_wal_autocheckpoint")
             self._sqlite3_wal_checkpoint = _try_resolve[c_int](self.lib, "sqlite3_wal_checkpoint")
             self._sqlite3_wal_checkpoint_v2 = _try_resolve[c_int](self.lib, "sqlite3_wal_checkpoint_v2")
@@ -708,6 +835,15 @@ struct _sqlite3(Movable):
                 self.lib, "sqlite3_vtab_collation"
             )
             self._sqlite3_vtab_distinct = _try_resolve[c_int](self.lib, "sqlite3_vtab_distinct")
+            self._sqlite3_vtab_in = _try_resolve[c_int](self.lib, "sqlite3_vtab_in")
+            self._sqlite3_set_errmsg = _try_resolve[c_int](self.lib, "sqlite3_set_errmsg")
+            self._sqlite3_set_clientdata = _try_resolve[c_int](self.lib, "sqlite3_set_clientdata")
+            self._sqlite3_get_clientdata = _try_resolve[Optional[MutExternalPointer[NoneType]]](
+                self.lib, "sqlite3_get_clientdata"
+            )
+            self._sqlite3_vtab_in_first = _try_resolve[c_int](self.lib, "sqlite3_vtab_in_first")
+            self._sqlite3_vtab_in_next = _try_resolve[c_int](self.lib, "sqlite3_vtab_in_next")
+            self._sqlite3_vtab_rhs_value = _try_resolve[c_int](self.lib, "sqlite3_vtab_rhs_value")
             self._sqlite3_declare_vtab = _try_resolve[c_int](self.lib, "sqlite3_declare_vtab")
             self._sqlite3_db_cacheflush = _try_resolve[c_int](self.lib, "sqlite3_db_cacheflush")
             self._sqlite3_serialize = _try_resolve[Optional[MutExternalPointer[c_uchar]]](self.lib, "sqlite3_serialize")
@@ -800,6 +936,76 @@ struct _sqlite3(Movable):
             return Bool(self._sqlite3_unlock_notify)
         if name == "sqlite3_wal_hook":
             return Bool(self._sqlite3_wal_hook)
+        if name == "sqlite3_preupdate_hook":
+            return Bool(self._sqlite3_preupdate_hook)
+        if name == "sqlite3_preupdate_old":
+            return Bool(self._sqlite3_preupdate_old)
+        if name == "sqlite3_preupdate_new":
+            return Bool(self._sqlite3_preupdate_new)
+        if name == "sqlite3_preupdate_count":
+            return Bool(self._sqlite3_preupdate_count)
+        if name == "sqlite3_preupdate_depth":
+            return Bool(self._sqlite3_preupdate_depth)
+        if name == "sqlite3_preupdate_blobwrite":
+            return Bool(self._sqlite3_preupdate_blobwrite)
+        if name == "sqlite3session_create":
+            return Bool(self._sqlite3session_create)
+        if name == "sqlite3session_delete":
+            return Bool(self._sqlite3session_delete)
+        if name == "sqlite3session_attach":
+            return Bool(self._sqlite3session_attach)
+        if name == "sqlite3session_enable":
+            return Bool(self._sqlite3session_enable)
+        if name == "sqlite3session_indirect":
+            return Bool(self._sqlite3session_indirect)
+        if name == "sqlite3session_isempty":
+            return Bool(self._sqlite3session_isempty)
+        if name == "sqlite3session_changeset":
+            return Bool(self._sqlite3session_changeset)
+        if name == "sqlite3session_patchset":
+            return Bool(self._sqlite3session_patchset)
+        if name == "sqlite3session_diff":
+            return Bool(self._sqlite3session_diff)
+        if name == "sqlite3session_table_filter":
+            return Bool(self._sqlite3session_table_filter)
+        if name == "sqlite3session_object_config":
+            return Bool(self._sqlite3session_object_config)
+        if name == "sqlite3session_changeset_size":
+            return Bool(self._sqlite3session_changeset_size)
+        if name == "sqlite3session_memory_used":
+            return Bool(self._sqlite3session_memory_used)
+        if name == "sqlite3changeset_start_v2":
+            return Bool(self._sqlite3changeset_start_v2)
+        if name == "sqlite3changeset_next":
+            return Bool(self._sqlite3changeset_next)
+        if name == "sqlite3changeset_op":
+            return Bool(self._sqlite3changeset_op)
+        if name == "sqlite3changeset_pk":
+            return Bool(self._sqlite3changeset_pk)
+        if name == "sqlite3changeset_old":
+            return Bool(self._sqlite3changeset_old)
+        if name == "sqlite3changeset_new":
+            return Bool(self._sqlite3changeset_new)
+        if name == "sqlite3changeset_conflict":
+            return Bool(self._sqlite3changeset_conflict)
+        if name == "sqlite3changeset_fk_conflicts":
+            return Bool(self._sqlite3changeset_fk_conflicts)
+        if name == "sqlite3changeset_finalize":
+            return Bool(self._sqlite3changeset_finalize)
+        if name == "sqlite3changeset_invert":
+            return Bool(self._sqlite3changeset_invert)
+        if name == "sqlite3changeset_concat":
+            return Bool(self._sqlite3changeset_concat)
+        if name == "sqlite3changegroup_new":
+            return Bool(self._sqlite3changegroup_new)
+        if name == "sqlite3changegroup_add":
+            return Bool(self._sqlite3changegroup_add)
+        if name == "sqlite3changegroup_output":
+            return Bool(self._sqlite3changegroup_output)
+        if name == "sqlite3changegroup_delete":
+            return Bool(self._sqlite3changegroup_delete)
+        if name == "sqlite3changeset_apply_v2":
+            return Bool(self._sqlite3changeset_apply_v2)
         if name == "sqlite3_wal_autocheckpoint":
             return Bool(self._sqlite3_wal_autocheckpoint)
         if name == "sqlite3_wal_checkpoint":
@@ -816,6 +1022,20 @@ struct _sqlite3(Movable):
             return Bool(self._sqlite3_vtab_collation)
         if name == "sqlite3_vtab_distinct":
             return Bool(self._sqlite3_vtab_distinct)
+        if name == "sqlite3_set_errmsg":
+            return Bool(self._sqlite3_set_errmsg)
+        if name == "sqlite3_set_clientdata":
+            return Bool(self._sqlite3_set_clientdata)
+        if name == "sqlite3_get_clientdata":
+            return Bool(self._sqlite3_get_clientdata)
+        if name == "sqlite3_vtab_in":
+            return Bool(self._sqlite3_vtab_in)
+        if name == "sqlite3_vtab_in_first":
+            return Bool(self._sqlite3_vtab_in_first)
+        if name == "sqlite3_vtab_in_next":
+            return Bool(self._sqlite3_vtab_in_next)
+        if name == "sqlite3_vtab_rhs_value":
+            return Bool(self._sqlite3_vtab_rhs_value)
         if name == "sqlite3_declare_vtab":
             return Bool(self._sqlite3_declare_vtab)
         if name == "sqlite3_db_cacheflush":
@@ -1008,6 +1228,45 @@ struct _sqlite3(Movable):
             SQLITE_OK on success, or an error code on failure.
         """
         return self._sqlite3_db_config(db, op)
+
+    def sqlite3_db_config_int[
+        conn_origin: MutOrigin, //
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        op: c_int,
+        value: c_int,
+        result: MutExternalPointer[c_int],
+    ) -> c_int:
+        """Calls `sqlite3_db_config(db, op, value, result)` for an option taking `int, int*`.
+
+        Those are the on/off options such as `SQLITE_DBCONFIG_ENABLE_FKEY`, plus
+        `SQLITE_DBCONFIG_FP_DIGITS`. The two trailing arguments are variadic.
+
+        Args:
+            db: Database connection handle.
+            op: The `SQLITE_DBCONFIG_*` option.
+            value: The new value; negative leaves the option unchanged (a query).
+            result: Receives the option's value after the call.
+
+        Returns:
+            SQLITE_OK on success, or an error code (e.g. SQLITE_ERROR for an unknown option).
+        """
+        comptime if _VARIADIC_ARGS_ON_STACK:
+            return self._sqlite3_db_config(
+                db,
+                op,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                Int64(value),
+                result,
+            )
+        else:
+            return self._sqlite3_db_config(db, op, value, result)
 
     def sqlite3_extended_result_codes[
         conn_origin: MutOrigin, //
@@ -3212,14 +3471,12 @@ struct _sqlite3(Movable):
         )
 
     def sqlite3_collation_needed[
-        arg_origin: MutOrigin,
-        conn_origin: MutOrigin,
-        //,
+        conn_origin: MutOrigin, //
     ](
         self,
         db: MutPointer[sqlite3_connection, conn_origin],
-        pArg: MutOpaquePointer[arg_origin],
-        callback: CollationNeededCallbackFn,
+        pArg: Optional[MutExternalPointer[NoneType]],
+        callback: Optional[MutExternalPointer[CollationNeededCallbackFn]],
     ) -> c_int:
         """Collation Needed Callbacks.
 
@@ -3508,9 +3765,9 @@ struct _sqlite3(Movable):
         return self._sqlite3_db_readonly(db, zDbName)
 
     def sqlite3_txn_state[
-        origin: ImmOrigin, conn_origin: ImmOrigin, //
+        conn_origin: ImmOrigin, //
     ](
-        self, db: ImmPointer[sqlite3_connection, conn_origin], zSchema: ImmPointer[c_char, origin]
+        self, db: ImmPointer[sqlite3_connection, conn_origin], zSchema: Optional[ImmExternalPointer[c_char]]
     ) raises FunctionUnavailableError -> c_int:
         """Determine The Transaction State Of A Database.
 
@@ -3580,6 +3837,826 @@ struct _sqlite3(Movable):
             pArg: User data pointer passed to callback, or `None`.
         """
         self._sqlite3_update_hook(db, xCallback, pArg)
+
+    def sqlite3_preupdate_hook[
+        conn_origin: MutOrigin, //
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        xPreUpdate: Optional[MutExternalPointer[PreupdateHookCallbackFn]],
+        pArg: Optional[MutExternalPointer[NoneType]],
+    ) raises FunctionUnavailableError:
+        """The pre-update hook.
+
+        Registers a callback that is invoked before each row is inserted, updated, or deleted,
+        in rowid and WITHOUT ROWID tables alike. Only available when SQLite is compiled with
+        `SQLITE_ENABLE_PREUPDATE_HOOK`. Passing `None` for `xPreUpdate` unregisters the hook.
+
+        Args:
+            db: Database connection handle.
+            xPreUpdate: Callback invoked before each change, or `None` to clear.
+            pArg: User data pointer passed to the callback, or `None`.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_hook`.
+        """
+        if not self._sqlite3_preupdate_hook:
+            raise FunctionUnavailableError("sqlite3_preupdate_hook")
+        _ = self._sqlite3_preupdate_hook.value()(db, xPreUpdate, pArg)
+
+    def sqlite3_preupdate_old[
+        conn_origin: MutOrigin, value_origin: MutOrigin, //
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        iCol: c_int,
+        ppValue: MutPointer[MutExternalPointer[sqlite3_value], value_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Reads a column of the row as it was before the change, from inside a pre-update callback.
+
+        Only valid for SQLITE_UPDATE and SQLITE_DELETE changes.
+
+        Args:
+            db: Database connection handle.
+            iCol: The column index.
+            ppValue: OUT: The column value.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_old`.
+        """
+        if not self._sqlite3_preupdate_old:
+            raise FunctionUnavailableError("sqlite3_preupdate_old")
+        return self._sqlite3_preupdate_old.value()(db, iCol, ppValue)
+
+    def sqlite3_preupdate_new[
+        conn_origin: MutOrigin, value_origin: MutOrigin, //
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        iCol: c_int,
+        ppValue: MutPointer[MutExternalPointer[sqlite3_value], value_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Reads a column of the row as it will be after the change, from inside a pre-update callback.
+
+        Only valid for SQLITE_INSERT and SQLITE_UPDATE changes.
+
+        Args:
+            db: Database connection handle.
+            iCol: The column index.
+            ppValue: OUT: The column value.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_new`.
+        """
+        if not self._sqlite3_preupdate_new:
+            raise FunctionUnavailableError("sqlite3_preupdate_new")
+        return self._sqlite3_preupdate_new.value()(db, iCol, ppValue)
+
+    def sqlite3_preupdate_count[
+        conn_origin: MutOrigin, //
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
+        """Returns the number of columns in the row being changed, from inside a pre-update callback.
+
+        Args:
+            db: Database connection handle.
+
+        Returns:
+            The number of columns.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_count`.
+        """
+        if not self._sqlite3_preupdate_count:
+            raise FunctionUnavailableError("sqlite3_preupdate_count")
+        return self._sqlite3_preupdate_count.value()(db)
+
+    def sqlite3_preupdate_depth[
+        conn_origin: MutOrigin, //
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
+        """Returns the trigger depth of the change, from inside a pre-update callback.
+
+        0 for a change made directly by a statement, 1 for a change made by a trigger it fired,
+        and so on.
+
+        Args:
+            db: Database connection handle.
+
+        Returns:
+            The trigger depth.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_depth`.
+        """
+        if not self._sqlite3_preupdate_depth:
+            raise FunctionUnavailableError("sqlite3_preupdate_depth")
+        return self._sqlite3_preupdate_depth.value()(db)
+
+    def sqlite3_preupdate_blobwrite[
+        conn_origin: MutOrigin, //
+    ](self, db: MutPointer[sqlite3_connection, conn_origin]) raises FunctionUnavailableError -> c_int:
+        """Returns the column being written by `sqlite3_blob_write()`, from inside a pre-update callback.
+
+        Args:
+            db: Database connection handle.
+
+        Returns:
+            The index of the column being written, or -1 if the change was not made through
+            `sqlite3_blob_write()`.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_blobwrite`.
+        """
+        if not self._sqlite3_preupdate_blobwrite:
+            raise FunctionUnavailableError("sqlite3_preupdate_blobwrite")
+        return self._sqlite3_preupdate_blobwrite.value()(db)
+
+    def sqlite3session_create[
+        conn_origin: MutOrigin, zDb_origin: ImmOrigin, ppSession_origin: MutOrigin, //
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        zDb: ImmPointer[c_char, zDb_origin],
+        ppSession: MutPointer[Optional[MutExternalPointer[sqlite3_session]], ppSession_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Create a new session object attached to database `zDb` of a connection.
+
+        Args:
+            db: Database connection.
+            zDb: Name of the attached database, e.g. `main`.
+            ppSession: OUT: The new session object.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_create`.
+        """
+        if not self._sqlite3session_create:
+            raise FunctionUnavailableError("sqlite3session_create")
+        return self._sqlite3session_create.value()(db, zDb, ppSession)
+
+    def sqlite3session_delete(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+    ) raises FunctionUnavailableError:
+        """Delete a session object.
+
+        Args:
+            pSession: The session object.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_delete`.
+        """
+        if not self._sqlite3session_delete:
+            raise FunctionUnavailableError("sqlite3session_delete")
+        _ = self._sqlite3session_delete.value()(pSession)
+
+    def sqlite3session_attach(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        zTab: Optional[ImmExternalPointer[c_char]],
+    ) raises FunctionUnavailableError -> c_int:
+        """Attach a table to a session, or every table when `zTab` is NULL.
+
+        Args:
+            pSession: The session object.
+            zTab: Table name, or NULL for all tables.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_attach`.
+        """
+        if not self._sqlite3session_attach:
+            raise FunctionUnavailableError("sqlite3session_attach")
+        return self._sqlite3session_attach.value()(pSession, zTab)
+
+    def sqlite3session_enable(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        bEnable: c_int,
+    ) raises FunctionUnavailableError -> c_int:
+        """Enable or disable a session (negative `bEnable` queries).
+
+        Args:
+            pSession: The session object.
+            bEnable: 1 to enable, 0 to disable, negative to query.
+
+        Returns:
+            The session's enabled state after the call.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_enable`.
+        """
+        if not self._sqlite3session_enable:
+            raise FunctionUnavailableError("sqlite3session_enable")
+        return self._sqlite3session_enable.value()(pSession, bEnable)
+
+    def sqlite3session_indirect(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        bIndirect: c_int,
+    ) raises FunctionUnavailableError -> c_int:
+        """Set or query a session's indirect flag (negative `bIndirect` queries).
+
+        Args:
+            pSession: The session object.
+            bIndirect: 1 to set, 0 to clear, negative to query.
+
+        Returns:
+            The session's indirect flag after the call.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_indirect`.
+        """
+        if not self._sqlite3session_indirect:
+            raise FunctionUnavailableError("sqlite3session_indirect")
+        return self._sqlite3session_indirect.value()(pSession, bIndirect)
+
+    def sqlite3session_isempty(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+    ) raises FunctionUnavailableError -> c_int:
+        """Test whether a session has recorded any changes.
+
+        Args:
+            pSession: The session object.
+
+        Returns:
+            Non-zero if the session has recorded no changes.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_isempty`.
+        """
+        if not self._sqlite3session_isempty:
+            raise FunctionUnavailableError("sqlite3session_isempty")
+        return self._sqlite3session_isempty.value()(pSession)
+
+    def sqlite3session_changeset[
+        pnChangeSet_origin: MutOrigin, ppChangeSet_origin: MutOrigin, //
+    ](
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        pnChangeSet: MutPointer[c_int, pnChangeSet_origin],
+        ppChangeSet: MutPointer[Optional[MutExternalPointer[NoneType]], ppChangeSet_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Generate a changeset from a session.
+
+        Args:
+            pSession: The session object.
+            pnChangeSet: OUT: Size of the changeset in bytes.
+            ppChangeSet: OUT: The changeset, allocated with `sqlite3_malloc`.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_changeset`.
+        """
+        if not self._sqlite3session_changeset:
+            raise FunctionUnavailableError("sqlite3session_changeset")
+        return self._sqlite3session_changeset.value()(pSession, pnChangeSet, ppChangeSet)
+
+    def sqlite3session_patchset[
+        pnPatchset_origin: MutOrigin, ppPatchset_origin: MutOrigin, //
+    ](
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        pnPatchset: MutPointer[c_int, pnPatchset_origin],
+        ppPatchset: MutPointer[Optional[MutExternalPointer[NoneType]], ppPatchset_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Generate a patchset from a session.
+
+        Args:
+            pSession: The session object.
+            pnPatchset: OUT: Size of the patchset in bytes.
+            ppPatchset: OUT: The patchset, allocated with `sqlite3_malloc`.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_patchset`.
+        """
+        if not self._sqlite3session_patchset:
+            raise FunctionUnavailableError("sqlite3session_patchset")
+        return self._sqlite3session_patchset.value()(pSession, pnPatchset, ppPatchset)
+
+    def sqlite3session_diff[
+        zFromDb_origin: ImmOrigin, zTbl_origin: ImmOrigin, pzErrMsg_origin: MutOrigin, //
+    ](
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        zFromDb: ImmPointer[c_char, zFromDb_origin],
+        zTbl: ImmPointer[c_char, zTbl_origin],
+        pzErrMsg: MutPointer[Optional[MutExternalPointer[c_char]], pzErrMsg_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Load the differences between a table and the same table in another attached database into a session.
+
+        Args:
+            pSession: The session object.
+            zFromDb: Name of the database to compare against.
+            zTbl: Name of the table.
+            pzErrMsg: OUT: Error message allocated with `sqlite3_malloc`, if any.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_diff`.
+        """
+        if not self._sqlite3session_diff:
+            raise FunctionUnavailableError("sqlite3session_diff")
+        return self._sqlite3session_diff.value()(pSession, zFromDb, zTbl, pzErrMsg)
+
+    def sqlite3session_table_filter(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        xFilter: Optional[MutExternalPointer[SessionTableFilterCallbackFn]],
+        pCtx: Optional[MutExternalPointer[NoneType]],
+    ) raises FunctionUnavailableError:
+        """Set a table filter on a session.
+
+        Args:
+            pSession: The session object.
+            xFilter: Filter callback, or NULL to clear.
+            pCtx: Context pointer passed to the filter.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_table_filter`.
+        """
+        if not self._sqlite3session_table_filter:
+            raise FunctionUnavailableError("sqlite3session_table_filter")
+        _ = self._sqlite3session_table_filter.value()(pSession, xFilter, pCtx)
+
+    def sqlite3session_object_config[
+        pArg_origin: MutOrigin, //
+    ](
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+        op: c_int,
+        pArg: MutPointer[c_int, pArg_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Configure a session object.
+
+        Args:
+            pSession: The session object.
+            op: An `SQLITE_SESSION_OBJCONFIG_*` option.
+            pArg: IN/OUT: The value to set (negative queries); receives the current value.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_object_config`.
+        """
+        if not self._sqlite3session_object_config:
+            raise FunctionUnavailableError("sqlite3session_object_config")
+        return self._sqlite3session_object_config.value()(pSession, op, pArg)
+
+    def sqlite3session_changeset_size(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+    ) raises FunctionUnavailableError -> Int64:
+        """Return the size of the changeset a session would produce.
+
+        Args:
+            pSession: The session object.
+
+        Returns:
+            The size in bytes, or 0 if size tracking is disabled.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_changeset_size`.
+        """
+        if not self._sqlite3session_changeset_size:
+            raise FunctionUnavailableError("sqlite3session_changeset_size")
+        return self._sqlite3session_changeset_size.value()(pSession)
+
+    def sqlite3session_memory_used(
+        self,
+        pSession: MutExternalPointer[sqlite3_session],
+    ) raises FunctionUnavailableError -> Int64:
+        """Return the heap memory used by a session.
+
+        Args:
+            pSession: The session object.
+
+        Returns:
+            The number of bytes used.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_memory_used`.
+        """
+        if not self._sqlite3session_memory_used:
+            raise FunctionUnavailableError("sqlite3session_memory_used")
+        return self._sqlite3session_memory_used.value()(pSession)
+
+    def sqlite3changeset_start_v2[
+        pp_origin: MutOrigin, changeset_origin: MutOrigin, //
+    ](
+        self,
+        pp: MutPointer[Optional[MutExternalPointer[sqlite3_changeset_iter]], pp_origin],
+        nChangeSet: c_int,
+        pChangeSet: MutPointer[NoneType, changeset_origin],
+        flags: c_int,
+    ) raises FunctionUnavailableError -> c_int:
+        """Create an iterator over a changeset.
+
+        Args:
+            pp: OUT: The new iterator.
+            nChangeSet: Size of the changeset in bytes.
+            pChangeSet: The changeset.
+            flags: `SQLITE_CHANGESETSTART_*` flags.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_start_v2`.
+        """
+        if not self._sqlite3changeset_start_v2:
+            raise FunctionUnavailableError("sqlite3changeset_start_v2")
+        return self._sqlite3changeset_start_v2.value()(pp, nChangeSet, pChangeSet, flags)
+
+    def sqlite3changeset_next(
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+    ) raises FunctionUnavailableError -> c_int:
+        """Advance a changeset iterator.
+
+        Args:
+            pIter: The changeset iterator.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_next`.
+        """
+        if not self._sqlite3changeset_next:
+            raise FunctionUnavailableError("sqlite3changeset_next")
+        return self._sqlite3changeset_next.value()(pIter)
+
+    def sqlite3changeset_op[
+        pzTab_origin: MutOrigin, pnCol_origin: MutOrigin, pOp_origin: MutOrigin, pbIndirect_origin: MutOrigin, //
+    ](
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+        pzTab: MutPointer[Optional[MutExternalPointer[c_char]], pzTab_origin],
+        pnCol: MutPointer[c_int, pnCol_origin],
+        pOp: MutPointer[c_int, pOp_origin],
+        pbIndirect: MutPointer[c_int, pbIndirect_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Read the current change's table, column count, operation, and indirect flag.
+
+        Args:
+            pIter: The changeset iterator.
+            pzTab: OUT: Table name.
+            pnCol: OUT: Number of columns.
+            pOp: OUT: SQLITE_INSERT, SQLITE_UPDATE, or SQLITE_DELETE.
+            pbIndirect: OUT: Non-zero for an indirect change.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_op`.
+        """
+        if not self._sqlite3changeset_op:
+            raise FunctionUnavailableError("sqlite3changeset_op")
+        return self._sqlite3changeset_op.value()(pIter, pzTab, pnCol, pOp, pbIndirect)
+
+    def sqlite3changeset_pk[
+        pabPK_origin: MutOrigin, pnCol_origin: MutOrigin, //
+    ](
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+        pabPK: MutPointer[Optional[MutExternalPointer[c_uchar]], pabPK_origin],
+        pnCol: MutPointer[c_int, pnCol_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Read which columns of the current change's table form its primary key.
+
+        Args:
+            pIter: The changeset iterator.
+            pabPK: OUT: One flag per column, non-zero for primary key columns.
+            pnCol: OUT: Number of columns.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_pk`.
+        """
+        if not self._sqlite3changeset_pk:
+            raise FunctionUnavailableError("sqlite3changeset_pk")
+        return self._sqlite3changeset_pk.value()(pIter, pabPK, pnCol)
+
+    def sqlite3changeset_old[
+        ppValue_origin: MutOrigin, //
+    ](
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+        iVal: c_int,
+        ppValue: MutPointer[Optional[MutExternalPointer[sqlite3_value]], ppValue_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Read a column value of the row before the change.
+
+        Args:
+            pIter: The changeset iterator.
+            iVal: Column index.
+            ppValue: OUT: The value, or NULL if it is not part of the change.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_old`.
+        """
+        if not self._sqlite3changeset_old:
+            raise FunctionUnavailableError("sqlite3changeset_old")
+        return self._sqlite3changeset_old.value()(pIter, iVal, ppValue)
+
+    def sqlite3changeset_new[
+        ppValue_origin: MutOrigin, //
+    ](
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+        iVal: c_int,
+        ppValue: MutPointer[Optional[MutExternalPointer[sqlite3_value]], ppValue_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Read a column value of the row after the change.
+
+        Args:
+            pIter: The changeset iterator.
+            iVal: Column index.
+            ppValue: OUT: The value, or NULL if it is not part of the change.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_new`.
+        """
+        if not self._sqlite3changeset_new:
+            raise FunctionUnavailableError("sqlite3changeset_new")
+        return self._sqlite3changeset_new.value()(pIter, iVal, ppValue)
+
+    def sqlite3changeset_conflict[
+        ppValue_origin: MutOrigin, //
+    ](
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+        iVal: c_int,
+        ppValue: MutPointer[Optional[MutExternalPointer[sqlite3_value]], ppValue_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Read a column value of the conflicting row in the database, from inside a conflict handler.
+
+        Args:
+            pIter: The changeset iterator.
+            iVal: Column index.
+            ppValue: OUT: The value, or NULL if it is not part of the change.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_conflict`.
+        """
+        if not self._sqlite3changeset_conflict:
+            raise FunctionUnavailableError("sqlite3changeset_conflict")
+        return self._sqlite3changeset_conflict.value()(pIter, iVal, ppValue)
+
+    def sqlite3changeset_fk_conflicts[
+        pnOut_origin: MutOrigin, //
+    ](
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+        pnOut: MutPointer[c_int, pnOut_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Read the number of foreign key violations, from inside a SQLITE_CHANGESET_FOREIGN_KEY conflict handler.
+
+        Args:
+            pIter: The changeset iterator.
+            pnOut: OUT: Number of violations.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_fk_conflicts`.
+        """
+        if not self._sqlite3changeset_fk_conflicts:
+            raise FunctionUnavailableError("sqlite3changeset_fk_conflicts")
+        return self._sqlite3changeset_fk_conflicts.value()(pIter, pnOut)
+
+    def sqlite3changeset_finalize(
+        self,
+        pIter: MutExternalPointer[sqlite3_changeset_iter],
+    ) raises FunctionUnavailableError -> c_int:
+        """Finalize a changeset iterator.
+
+        Args:
+            pIter: The changeset iterator.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_finalize`.
+        """
+        if not self._sqlite3changeset_finalize:
+            raise FunctionUnavailableError("sqlite3changeset_finalize")
+        return self._sqlite3changeset_finalize.value()(pIter)
+
+    def sqlite3changeset_invert[
+        pIn_origin: ImmOrigin, pnOut_origin: MutOrigin, ppOut_origin: MutOrigin, //
+    ](
+        self,
+        nIn: c_int,
+        pIn: ImmPointer[NoneType, pIn_origin],
+        pnOut: MutPointer[c_int, pnOut_origin],
+        ppOut: MutPointer[Optional[MutExternalPointer[NoneType]], ppOut_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Invert a changeset.
+
+        Args:
+            nIn: Size of the input changeset in bytes.
+            pIn: The input changeset.
+            pnOut: OUT: Size of the inverted changeset.
+            ppOut: OUT: The inverted changeset, allocated with `sqlite3_malloc`.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_invert`.
+        """
+        if not self._sqlite3changeset_invert:
+            raise FunctionUnavailableError("sqlite3changeset_invert")
+        return self._sqlite3changeset_invert.value()(nIn, pIn, pnOut, ppOut)
+
+    def sqlite3changeset_concat[
+        pA_origin: MutOrigin, pB_origin: MutOrigin, pnOut_origin: MutOrigin, ppOut_origin: MutOrigin, //
+    ](
+        self,
+        nA: c_int,
+        pA: MutPointer[NoneType, pA_origin],
+        nB: c_int,
+        pB: MutPointer[NoneType, pB_origin],
+        pnOut: MutPointer[c_int, pnOut_origin],
+        ppOut: MutPointer[Optional[MutExternalPointer[NoneType]], ppOut_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Concatenate two changesets.
+
+        Args:
+            nA: Size of the first changeset.
+            pA: The first changeset.
+            nB: Size of the second changeset.
+            pB: The second changeset.
+            pnOut: OUT: Size of the result.
+            ppOut: OUT: The result, allocated with `sqlite3_malloc`.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_concat`.
+        """
+        if not self._sqlite3changeset_concat:
+            raise FunctionUnavailableError("sqlite3changeset_concat")
+        return self._sqlite3changeset_concat.value()(nA, pA, nB, pB, pnOut, ppOut)
+
+    def sqlite3changegroup_new[
+        pp_origin: MutOrigin, //
+    ](
+        self,
+        pp: MutPointer[Optional[MutExternalPointer[sqlite3_changegroup]], pp_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Create a new changegroup.
+
+        Args:
+            pp: OUT: The new changegroup.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_new`.
+        """
+        if not self._sqlite3changegroup_new:
+            raise FunctionUnavailableError("sqlite3changegroup_new")
+        return self._sqlite3changegroup_new.value()(pp)
+
+    def sqlite3changegroup_add(
+        self,
+        pGrp: MutExternalPointer[sqlite3_changegroup],
+        nData: c_int,
+        pData: MutExternalPointer[NoneType],
+    ) raises FunctionUnavailableError -> c_int:
+        """Add a changeset to a changegroup.
+
+        Args:
+            pGrp: The changegroup.
+            nData: Size of the changeset in bytes.
+            pData: The changeset.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_add`.
+        """
+        if not self._sqlite3changegroup_add:
+            raise FunctionUnavailableError("sqlite3changegroup_add")
+        return self._sqlite3changegroup_add.value()(pGrp, nData, pData)
+
+    def sqlite3changegroup_output[
+        pnData_origin: MutOrigin, ppData_origin: MutOrigin, //
+    ](
+        self,
+        pGrp: MutExternalPointer[sqlite3_changegroup],
+        pnData: MutPointer[c_int, pnData_origin],
+        ppData: MutPointer[Optional[MutExternalPointer[NoneType]], ppData_origin],
+    ) raises FunctionUnavailableError -> c_int:
+        """Produce a changeset from a changegroup.
+
+        Args:
+            pGrp: The changegroup.
+            pnData: OUT: Size of the changeset.
+            ppData: OUT: The changeset, allocated with `sqlite3_malloc`.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_output`.
+        """
+        if not self._sqlite3changegroup_output:
+            raise FunctionUnavailableError("sqlite3changegroup_output")
+        return self._sqlite3changegroup_output.value()(pGrp, pnData, ppData)
+
+    def sqlite3changegroup_delete(
+        self,
+        pGrp: MutExternalPointer[sqlite3_changegroup],
+    ) raises FunctionUnavailableError:
+        """Delete a changegroup.
+
+        Args:
+            pGrp: The changegroup.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_delete`.
+        """
+        if not self._sqlite3changegroup_delete:
+            raise FunctionUnavailableError("sqlite3changegroup_delete")
+        _ = self._sqlite3changegroup_delete.value()(pGrp)
+
+    def sqlite3changeset_apply_v2[
+        conn_origin: MutOrigin, //
+    ](
+        self,
+        db: MutPointer[sqlite3_connection, conn_origin],
+        nChangeSet: c_int,
+        pChangeSet: MutExternalPointer[NoneType],
+        xFilter: Optional[MutExternalPointer[SessionTableFilterCallbackFn]],
+        xConflict: Optional[MutExternalPointer[ChangeSetConflictCallbackFn]],
+        pCtx: Optional[MutExternalPointer[NoneType]],
+        ppRebase: Optional[MutExternalPointer[NoneType]],
+        pnRebase: Optional[MutExternalPointer[NoneType]],
+        flags: c_int,
+    ) raises FunctionUnavailableError -> c_int:
+        """Apply a changeset to a database.
+
+        Args:
+            db: Database connection.
+            nChangeSet: Size of the changeset in bytes.
+            pChangeSet: The changeset.
+            xFilter: Table filter callback, or NULL for all tables.
+            xConflict: Conflict handler.
+            pCtx: Context pointer passed to both callbacks.
+            ppRebase: OUT: Rebase buffer, or NULL to not collect one.
+            pnRebase: OUT: Rebase buffer size, or NULL.
+            flags: `SQLITE_CHANGESETAPPLY_*` flags.
+
+        Returns:
+            SQLITE_OK on success, or an error code on failure.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_apply_v2`.
+        """
+        if not self._sqlite3changeset_apply_v2:
+            raise FunctionUnavailableError("sqlite3changeset_apply_v2")
+        return self._sqlite3changeset_apply_v2.value()(
+            db, nChangeSet, pChangeSet, xFilter, xConflict, pCtx, ppRebase, pnRebase, flags
+        )
 
     def sqlite3_commit_hook[
         conn_origin: MutOrigin, //
@@ -3667,9 +4744,7 @@ struct _sqlite3(Movable):
         """
         return self._sqlite3_db_release_memory(db)
 
-    def sqlite3_cancel_auto_extension[
-        origin: MutOrigin, //
-    ](self, xEntryPoint: MutPointer[CancelExtensionCallbackFn, origin]) -> c_int:
+    def sqlite3_cancel_auto_extension(self, xEntryPoint: ExtensionEntrypointCallbackFn) -> c_int:
         """Cancel An Auto-Extension.
 
         This routine unregisters an extension entry point that was previously
@@ -4114,12 +5189,12 @@ struct _sqlite3(Movable):
             self._sqlite3_log(iErrCode, zFormat, zArg)
 
     def sqlite3_wal_hook[
-        arg_origin: MutOrigin, conn_origin: MutOrigin, //
+        conn_origin: MutOrigin, //
     ](
         self,
         db: MutPointer[sqlite3_connection, conn_origin],
-        xCallback: WALHookCallbackFn,
-        pArg: MutOpaquePointer[arg_origin],
+        xCallback: Optional[MutExternalPointer[WALHookCallbackFn]],
+        pArg: Optional[MutExternalPointer[NoneType]],
     ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
         """Write-Ahead Log Commit Hook.
 
@@ -4396,6 +5471,164 @@ struct _sqlite3(Movable):
         if not self._sqlite3_vtab_distinct:
             raise FunctionUnavailableError("sqlite3_vtab_distinct")
         return self._sqlite3_vtab_distinct.value()(pIdxInfo)
+
+    def sqlite3_set_errmsg(
+        self,
+        db: MutExternalPointer[sqlite3_connection],
+        errcode: c_int,
+        zErrMsg: Optional[ImmExternalPointer[c_char]],
+    ) raises FunctionUnavailableError -> c_int:
+        """Set The Error Code And Message Of A Connection (SQLite 3.51+).
+
+        Args:
+            db: Database connection handle.
+            errcode: The result code to report.
+            zErrMsg: The message, copied by SQLite; NULL for the default message of `errcode`.
+
+        Returns:
+            SQLITE_OK, or SQLITE_MISUSE for a bad handle.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_errmsg`.
+        """
+        if not self._sqlite3_set_errmsg:
+            raise FunctionUnavailableError("sqlite3_set_errmsg")
+        return self._sqlite3_set_errmsg.value()(db, errcode, zErrMsg)
+
+    def sqlite3_set_clientdata(
+        self,
+        db: MutExternalPointer[sqlite3_connection],
+        zName: ImmExternalPointer[c_char],
+        pData: Optional[MutExternalPointer[NoneType]],
+        xDestructor: Optional[ResultDestructorFn],
+    ) raises FunctionUnavailableError -> c_int:
+        """Attach Client Data To A Connection (SQLite 3.44+).
+
+        Replaces any data stored under `zName`, calling its destructor.
+
+        Args:
+            db: Database connection handle.
+            zName: The key.
+            pData: The data, or NULL to remove the entry.
+            xDestructor: Called on `pData` when it's replaced or the connection closes.
+
+        Returns:
+            SQLITE_OK, or SQLITE_NOMEM.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_clientdata`.
+        """
+        if not self._sqlite3_set_clientdata:
+            raise FunctionUnavailableError("sqlite3_set_clientdata")
+        return self._sqlite3_set_clientdata.value()(db, zName, pData, xDestructor)
+
+    def sqlite3_get_clientdata(
+        self, db: MutExternalPointer[sqlite3_connection], zName: ImmExternalPointer[c_char]
+    ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
+        """Retrieve Client Data From A Connection (SQLite 3.44+).
+
+        Args:
+            db: Database connection handle.
+            zName: The key.
+
+        Returns:
+            The data stored under `zName`, or NULL.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_get_clientdata`.
+        """
+        if not self._sqlite3_get_clientdata:
+            raise FunctionUnavailableError("sqlite3_get_clientdata")
+        return self._sqlite3_get_clientdata.value()(db, zName)
+
+    def sqlite3_vtab_in(
+        self, pIdxInfo: MutExternalPointer[sqlite3_index_info], iCons: c_int, bHandle: c_int
+    ) raises FunctionUnavailableError -> c_int:
+        """Identify And Handle IN Constraints In xBestIndex (SQLite 3.38+).
+
+        Returns non-zero if constraint `iCons` is an `IN` operator that can be processed all at once.
+        With `bHandle` 1 the virtual table asks for the whole right-hand side list in xFilter
+        (read with `sqlite3_vtab_in_first`/`_next`); 0 asks for one value at a time; -1 only asks.
+
+        Args:
+            pIdxInfo: Virtual table index information structure.
+            iCons: The constraint index.
+            bHandle: 1 to handle the IN all at once, 0 not to, -1 to only ask.
+
+        Returns:
+            Non-zero if the constraint is an IN that can be handled all at once.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_in`.
+        """
+        if not self._sqlite3_vtab_in:
+            raise FunctionUnavailableError("sqlite3_vtab_in")
+        return self._sqlite3_vtab_in.value()(pIdxInfo, iCons, bHandle)
+
+    def sqlite3_vtab_in_first(
+        self,
+        pVal: MutExternalPointer[sqlite3_value],
+        ppOut: MutExternalPointer[Optional[MutExternalPointer[sqlite3_value]]],
+    ) raises FunctionUnavailableError -> c_int:
+        """Find The First Value Of An IN Constraint's Right-Hand Side (SQLite 3.38+).
+
+        Args:
+            pVal: The xFilter argument for an IN constraint handled all at once.
+            ppOut: Receives the first value, or NULL if the list is empty.
+
+        Returns:
+            SQLITE_OK, SQLITE_DONE if there are no values, or an error code.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_in_first`.
+        """
+        if not self._sqlite3_vtab_in_first:
+            raise FunctionUnavailableError("sqlite3_vtab_in_first")
+        return self._sqlite3_vtab_in_first.value()(pVal, ppOut)
+
+    def sqlite3_vtab_in_next(
+        self,
+        pVal: MutExternalPointer[sqlite3_value],
+        ppOut: MutExternalPointer[Optional[MutExternalPointer[sqlite3_value]]],
+    ) raises FunctionUnavailableError -> c_int:
+        """Find The Next Value Of An IN Constraint's Right-Hand Side (SQLite 3.38+).
+
+        Args:
+            pVal: The xFilter argument for an IN constraint handled all at once.
+            ppOut: Receives the next value, or NULL at the end.
+
+        Returns:
+            SQLITE_OK, SQLITE_DONE at the end, or an error code.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_in_next`.
+        """
+        if not self._sqlite3_vtab_in_next:
+            raise FunctionUnavailableError("sqlite3_vtab_in_next")
+        return self._sqlite3_vtab_in_next.value()(pVal, ppOut)
+
+    def sqlite3_vtab_rhs_value(
+        self,
+        pIdxInfo: MutExternalPointer[sqlite3_index_info],
+        iCons: c_int,
+        ppVal: MutExternalPointer[Optional[MutExternalPointer[sqlite3_value]]],
+    ) raises FunctionUnavailableError -> c_int:
+        """Constraint Values In xBestIndex (SQLite 3.38+).
+
+        Args:
+            pIdxInfo: Virtual table index information structure.
+            iCons: The constraint index.
+            ppVal: Receives the right-hand side value, if it is known while planning.
+
+        Returns:
+            SQLITE_OK if the value is available, SQLITE_NOTFOUND if not, or an error code.
+
+        Raises:
+            FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_rhs_value`.
+        """
+        if not self._sqlite3_vtab_rhs_value:
+            raise FunctionUnavailableError("sqlite3_vtab_rhs_value")
+        return self._sqlite3_vtab_rhs_value.value()(pIdxInfo, iCons, ppVal)
 
     def sqlite3_declare_vtab[
         sql_origin: ImmOrigin, conn_origin: MutOrigin, //

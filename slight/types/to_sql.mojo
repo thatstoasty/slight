@@ -6,19 +6,23 @@ into SQLite-compatible values for binding to prepared statements.
 from slight.types import value
 from slight.types.value_ref import ValueRef
 from slight.types.value import Value
-from std.utils.variant import Variant
+from slight.types.array import ValueArray, ARRAY_POINTER_TYPE
+from slight.types.pointer import PointerRef
+from slight.types.int128 import INT128_SIGN_BIT, to_be_bytes
+from slight.error import IntegralValueOutOfRangeError
 from std.sys import size_of
 
 
-@fieldwise_init
-struct ToSQLError(Copyable, Writable):
-    """Error available for the implementors of the [`ToSql`](crate::types::ToSql) trait."""
+__union ToSQLError(Copyable, Writable):
+    """Error available for the implementors of the `ToSql` trait."""
 
-    var error: Error
+    case out_of_range()
+    """Error when an integral value does not fit in a SQLite INTEGER (Int64)."""
+    case error(Error)
     """The underlying error explaining why the value could not be converted."""
 
 
-struct ToSQLOutput[origin: ImmOrigin](Movable):
+__union ToSQLOutput[origin: ImmOrigin](Movable):
     """What a `ToSQL` implementation returns: either a borrow or an owned value.
 
     Return a `ValueRef` when the SQL representation already exists in memory —
@@ -30,13 +34,25 @@ struct ToSQLOutput[origin: ImmOrigin](Movable):
     enum rendered as a string. Returning a `ValueRef` view of a local temporary
     in those cases would dangle, and the compiler rejects it.
 
+    Both convert implicitly, so `to_sql` can return either one directly. To read
+    an output, `match` on it: `case .borrowed(value_ref):`, `case .owned(value):`
+    or `case .pointer(pointer_ref):`.
+
+    The third case, `pointer`, passes a Mojo value through SQLite's pointer-passing
+    interface (see `PointerRef`), e.g. a `ValueArray` for the `rarray` table-valued
+    function. It is not an ordinary SQL value: SQL sees it as NULL, and only code
+    asking for its type tag can read it.
+
     Parameters:
         origin: The origin of the borrowed value, when borrowing.
     """
 
-    comptime _type = Variant[ValueRef[Self.origin], Value]
-    var value: Self._type
-    """The borrowed-or-owned payload."""
+    case borrowed(ValueRef[Self.origin])
+    """A value borrowed from memory that outlives the output."""
+    case owned(Value)
+    """A value computed by `to_sql`, which owns its buffers."""
+    case pointer(PointerRef[Self.origin])
+    """A borrowed Mojo value, passed as a typed pointer."""
 
     @implicit
     def __init__(out self, value: ValueRef[Self.origin]):
@@ -45,7 +61,7 @@ struct ToSQLOutput[origin: ImmOrigin](Movable):
         Args:
             value: The borrowed value.
         """
-        self.value = value
+        self = Self.borrowed(value)
 
     @implicit
     def __init__(out self, var value: Value):
@@ -54,29 +70,16 @@ struct ToSQLOutput[origin: ImmOrigin](Movable):
         Args:
             value: The owned value.
         """
-        self.value = value^
+        self = Self.owned(value^)
 
-    def isa[T: Movable](self) -> Bool:
-        """Check which arm this output holds.
+    @implicit
+    def __init__(out self, value: PointerRef[Self.origin]):
+        """Initialize from a borrowed value to pass as a pointer.
 
-        Parameters:
-            T: The arm to test for.
-
-        Returns:
-            True if the output holds a `T`.
+        Args:
+            value: The pointer reference.
         """
-        return self.value.isa[T]()
-
-    def __getitem_param__[T: Movable](self) -> ref[origin_of(self.value)._get_owned_interior["value"]] T:
-        """Access the payload as a `T`.
-
-        Parameters:
-            T: The arm to read.
-
-        Returns:
-            A reference to the payload.
-        """
-        return self.value[T]
+        self = Self.pointer(value)
 
 
 trait ToSQL(Movable):
@@ -125,11 +128,23 @@ __extension Optional(ToSQL):
         # `self` (the payload lives inside it), while an owned inner value
         # passes straight through instead of being dropped.
         var inner = self.value().to_sql()
-        if inner.isa[Value]():
-            return inner[Value].copy()
+        match inner:
+            case .owned(value):
+                return value.copy()
+            case .borrowed(value_ref):
+                return value_ref.unsafe_origin_cast[origin_of(self)]()
+            case .pointer(pointer_ref):
+                return pointer_ref.unsafe_origin_cast[origin_of(self)]()
 
-        comptime inner_origin = origin_of(self.value())
-        return inner[ValueRef[inner_origin]].unsafe_origin_cast[origin_of(self)]()
+
+__extension ValueArray(ToSQL):
+    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
+        """Bind the array as a pointer for `rarray(?)`. The values are shared, not copied.
+
+        Returns:
+            A pointer output tagged `rarray`.
+        """
+        return PointerRef[origin_of(self)].to(self, ARRAY_POINTER_TYPE)
 
 
 __extension Bool(ToSQL):
@@ -151,15 +166,18 @@ __extension SIMD(ToSQL):
         losslessly to `Float64` and bound as REAL. `float4_e2m1fn`, `float6_e2m3fn`,
         `float6_e3m2fn` and `float8_e3m4` are rejected at compile time because Mojo
         can't convert them to `Float64` on CPU yet. Note that SQLite stores a NaN
-        REAL as NULL. Integral dtypes and `bool` are bound as INTEGER, which SQLite
-        stores as a signed 64-bit value.
+        REAL as NULL. Other integral dtypes and `bool` are bound as INTEGER, which SQLite
+        stores as a signed 64-bit value. `Int128` and `UInt128` are always bound as a
+        16-byte BLOB that sorts in numeric order, in rusqlite's `i128_blob` format (see
+        `slight.types.int128`).
 
         Returns:
-            A ValueRef containing the SQLite-compatible value.
+            A ValueRef containing the SQLite-compatible value, or an owned BLOB for
+            `Int128` and `UInt128`.
 
         Raises:
-            ToSQLError: If an integer wider than 64 bits, or an unsigned
-                64-bit integer, does not fit in an Int64.
+            ToSQLError: If an `Int256`, `UInt256`, or unsigned 64-bit integer does not
+                fit in an Int64.
         """
         comptime assert Self.length == 1, "Only SIMD vectors of size 1 can be converted to SQL parameters"
 
@@ -177,18 +195,20 @@ __extension SIMD(ToSQL):
                 )
             case .bool | .int8 | .int16 | .int32 | .int64 | .int | .uint8 | .uint16 | .uint32:
                 return ValueRef[origin_of(self)].integer(Int64(v))
-            case .uint | .uint64 | .uint128 | .uint256:
+            case .int128:
+                return Value.blob(to_be_bytes(v.cast[DType.uint128]() ^ INT128_SIGN_BIT))
+            case .uint128:
+                return Value.blob(to_be_bytes(v.cast[DType.uint128]()))
+            case .uint | .uint64 | .uint256:
                 # `uint` is 64-bit on 64-bit targets. A value above Int64.max would wrap negative.
                 comptime if size_of[Self]() >= size_of[Int64]():
                     if v > Scalar[Self.dtype](Int64.max):
-                        raise ToSQLError(
-                            Error(t"IntegralValueOutOfRange: {v} does not fit in a SQLite INTEGER (Int64)")
-                        )
+                        raise ToSQLError.out_of_range()
                 return ValueRef[origin_of(self)].integer(Int64(v))
-            case .int128 | .int256:
+            case .int256:
                 # `Int64(v)` would silently truncate values outside the Int64 range.
                 if v > Scalar[Self.dtype](Int64.max) or v < Scalar[Self.dtype](Int64.min):
-                    raise ToSQLError(Error(t"IntegralValueOutOfRange: {v} does not fit in a SQLite INTEGER (Int64)"))
+                    raise ToSQLError.out_of_range()
                 return ValueRef[origin_of(self)].integer(Int64(v))
             case _:
                 comptime assert False, String("Unsupported SIMD dtype for ToSQL: ", Self.dtype)

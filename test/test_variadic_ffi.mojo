@@ -129,7 +129,7 @@ def config_best_index(
     vtab: MutExternalPointer[ConfigVTab],
     index_info: MutExternalPointer[sqlite3_index_info],
 ) raises -> Bool:
-    return False
+    return True
 
 
 def config_open(vtab: MutExternalPointer[ConfigVTab]) raises -> ConfigCursor:

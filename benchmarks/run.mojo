@@ -10,7 +10,7 @@ from slight.vtab.csvtab import load_module
 
 from functions.bench_csvtab import CSVTabBenchContext, bench_csvtab_full_scan, bench_csvtab_count, bench_csvtab_filter, bench_csvtab_create_and_drop
 from functions.bench_execute import bench_connect_overhead, bench_execute_single_insert, bench_execute_batch
-from functions.bench_statement import bench_prepare, bench_bind_positional, bench_bind_named, bench_reset_and_rebind
+from functions.bench_statement import bench_prepare, bench_prepare_cached, bench_bind_positional, bench_bind_positional_cached, bench_bind_named, bench_reset_and_rebind
 from functions.bench_query import bench_query_raw_rows, bench_query_mapped, bench_query_typed_reflection, bench_one_row
 from functions.bench_transaction import bench_transaction_commit, bench_transaction_rollback, bench_savepoint_nested
 from functions.bench_functions import bench_udf_registration, bench_scalar_udf, bench_aggregate_udf, bench_window_udf
@@ -359,7 +359,9 @@ def main() raises:
     with Connection.open_in_memory() as conn:
         conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
         run(bench, bench_prepare, "statement_prepare", conn)
+        run(bench, bench_prepare_cached, "statement_prepare_cached", conn)
         run(bench, bench_bind_positional, "statement_bind_positional", conn)
+        run(bench, bench_bind_positional_cached, "statement_bind_positional_cached", conn)
         run(bench, bench_bind_named, "statement_bind_named", conn)
         run(bench, bench_reset_and_rebind, "statement_reset_and_rebind", conn)
 

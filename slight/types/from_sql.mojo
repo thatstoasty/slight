@@ -1,10 +1,12 @@
 """`FromSQL` trait: SQLite → Mojo type conversion for reading columns."""
 from slight.enums import DataType
 from slight.types.value_ref import ValueRef
+from slight.types.int128 import INT128_BLOB_SIZE, INT128_SIGN_BIT, from_be_bytes
 from std.builtin.rebind import downcast
 from std.sys import size_of
 
 
+@fieldwise_init
 struct InvalidBlobSizeError(Copyable, Writable):
     """A BLOB value's length does not match the fixed size of the requested Mojo type."""
 
@@ -141,9 +143,13 @@ __extension SIMD(FromSQL):
         Args:
             value: The SQL value to construct the type from.
 
+        `Int128` and `UInt128` read the 16-byte BLOB they're stored as (see `slight.types.int128`),
+        or widen an INTEGER.
+
         Raises:
             FromSQLError.invalid_type: If the value cannot be converted to the type.
             FromSQLError.out_of_range: If the value cannot be stored in the provided type.
+            FromSQLError.invalid_blob_size: If an `Int128` or `UInt128` BLOB isn't 16 bytes.
         """
         comptime assert Self.length == 1, "Only SIMD vectors of size 1 can be constructed from SQL parameters"
         comptime float_types = [DType.float16, DType.float32, DType.float64]
@@ -153,31 +159,37 @@ __extension SIMD(FromSQL):
             DType.int16,
             DType.int32,
             DType.int64,
+            DType.int128,
             DType.uint,
             DType.uint8,
             DType.uint16,
             DType.uint32,
             DType.uint64,
+            DType.uint128,
         ]
-        comptime assert Self.dtype in int_types or Self.dtype in float_types, String(
+        comptime assert Self.dtype in int_types or Self.dtype in float_types, (
             t"To construct a SIMD type from a ValueRef, it must be one of the int or float dtypes. Received:"
             t" {Self.dtype}"
         )
 
-        comptime if Self.dtype in (DType.float16, DType.float32, DType.float64):
+        comptime if Self.dtype in float_types:
             self = Scalar[Self.dtype](value.as_float64())
-        elif Self.dtype in (
-            DType.int,
-            DType.int8,
-            DType.int16,
-            DType.int32,
-            DType.int64,
-            DType.uint,
-            DType.uint8,
-            DType.uint16,
-            DType.uint32,
-            DType.uint64,
-        ):
+        elif Self.dtype in int_types:
+            comptime if Self.dtype == DType.int128 or Self.dtype == DType.uint128:
+                var data_type = value.data_type()
+                if data_type == DataType.blob:
+                    var bytes = value.unsafe_as_blob()
+                    if len(bytes) != INT128_BLOB_SIZE:
+                        raise FromSQLError.invalid_blob_size(
+                            InvalidBlobSizeError(expected_size=UInt(INT128_BLOB_SIZE), blob_size=UInt(len(bytes)))
+                        )
+                    var bits = from_be_bytes(bytes)
+                    comptime if Self.dtype == DType.int128:
+                        bits ^= INT128_SIGN_BIT
+                    self = Scalar[Self.dtype](bits.cast[Self.dtype]())
+                    return
+                if data_type != DataType.integer:
+                    raise FromSQLError.invalid_type(InvalidTypeError(data_type, "BLOB or INTEGER"))
             var v = value.as_int64()
             # Reject values that don't fit instead of silently wrapping (e.g. 300 as UInt8 -> 44).
             comptime if Self.dtype.is_unsigned():

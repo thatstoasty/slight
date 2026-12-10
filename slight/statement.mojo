@@ -4,16 +4,18 @@ from std.utils import Variant
 from std.ffi import c_char, CStringSpan
 from slight.c.raw_bindings import sqlite3_stmt, FunctionUnavailableError
 from slight.c.types import MutExternalPointer, ResultDestructorFn
-from slight.sqlite_string import SqliteMallocString, _sqlite_str_to_string
+from slight.sqlite_buffer import SqliteMallocString, _sqlite_str_to_string
 from slight.connection import Connection
 from slight.params import List, Params
 from slight.raw_statement import RawStatement
 from slight.trace import StatementStatus
 from slight.result import SqliteResult
 from slight.cursor import Cursor
+from slight.column import ColumnSource
 from slight.row import MappedRows, Row, Rows, TypedRows, RowTransformFn
 from slight.types.from_sql import FromSQL
 from slight.types.to_sql import ToSQL, ToSQLOutput, ToSQLError
+from slight.types.pointer import PointerRef
 from slight.types import value, value_ref
 from slight.types.value_ref import ValueRef
 from slight.util import as_byte, MoveDestructible
@@ -177,27 +179,52 @@ struct Statement[conn: MutOrigin](Movable):
     """A pointer to the SQLite connection that created this statement."""
     var stmt: RawStatement
     """The raw SQLite statement wrapper."""
+    var cache_key: Optional[String]
+    """The key this statement is cached under, if it came from `Connection.prepare_cached()`.
 
-    def __init__(out self, connection: Pointer[Connection, Self.conn], var stmt: RawStatement):
+    When set, dropping the statement returns it to the connection's statement cache
+    instead of finalizing it.
+    """
+
+    def __init__(
+        out self,
+        connection: Pointer[Connection, Self.conn],
+        var stmt: RawStatement,
+        var cache_key: Optional[String] = None,
+    ):
         """Initializes a new Statement with the given connection and raw statement pointer.
 
         Args:
             connection: A pointer to the SQLite connection.
             stmt: The prepared SQLite statement.
+            cache_key: The statement cache key, if the statement came from `Connection.prepare_cached()`.
         """
         self.connection = connection
         self.stmt = stmt^
+        self.cache_key = cache_key^
 
     def __deinit__(deinit self):
-        """Destructor that automatically finalizes the statement.
+        """Destructor that finalizes the statement, or returns it to the connection's
+        statement cache if it came from `Connection.prepare_cached()`.
 
         Note: This currently absorbs any errors that occur during finalization.
         If you want to handle errors, call `finalize()` explicitly before the statement goes out of scope.
         """
-        try:
-            self^.finalize()
-        except:
-            pass
+        if self.cache_key:
+            # The statement holds a mutable borrow of the connection for its whole lifetime,
+            # so writing to the connection's cache through it does not alias any other access.
+            self.connection[].cache.put(self.cache_key.take(), self.stmt^)
+            return
+        _ = self.stmt^.finalize()
+
+    def discard(deinit self):
+        """Finalizes the statement without returning it to the statement cache.
+
+        For a statement from `Connection.prepare_cached()`, use this when the statement
+        will not be needed again, so it does not take up a cache slot. For any other
+        statement it is the same as dropping it.
+        """
+        _ = self.stmt^.finalize()
 
     def __repr__(self) -> String:
         """Returns a string representation of the statement for debugging purposes.
@@ -448,35 +475,53 @@ struct Statement[conn: MutOrigin](Movable):
             T, ToSQL
         ), t"`parameter` must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
         var output = parameter.to_sql()
+        match output:
+            case .owned(owned):
+                # The value was computed by `to_sql` and owns its buffers. Binding
+                # is transient, so SQLite copies before `owned` is dropped here.
+                match owned:
+                    case .null():
+                        self.bind_null(index)
+                    case .text(value):
+                        self.bind_text(index, value)
+                    case .integer(value):
+                        self.bind_int64(index, value)
+                    case .real(value):
+                        self.bind_double(index, value)
+                    case .blob(value):
+                        self.bind_blob(index, Span(value))
+            case .pointer(pointer_ref):
+                self.bind_pointer(index, pointer_ref)
+            case .borrowed(borrowed):
+                match borrowed:
+                    case .null():
+                        self.bind_null(index)
+                    case .text(value):
+                        self.bind_text(index, value)
+                    case .integer(value):
+                        self.bind_int64(index, value)
+                    case .real(value):
+                        self.bind_double(index, value)
+                    case .blob(value):
+                        self.bind_blob(index, value)
 
-        if output.isa[value.Value]():
-            # The value was computed by `to_sql` and owns its buffers. Binding
-            # is transient, so SQLite copies before `owned` is dropped here.
-            match output[value.Value]:
-                case .null():
-                    self.bind_null(index)
-                case .text(value):
-                    self.bind_text(index, value)
-                case .integer(value):
-                    self.bind_int64(index, value)
-                case .real(value):
-                    self.bind_double(index, value)
-                case .blob(value):
-                    self.bind_blob(index, Span(value))
-            return
+    def bind_pointer(mut self, index: UInt, value: PointerRef) raises SlightError:
+        """Binds a Mojo value as a typed pointer (SQLite's pointer-passing interface).
 
-        comptime param_origin = origin_of(parameter)
-        match output[ValueRef[param_origin]]:
-            case .null():
-                self.bind_null(index)
-            case .text(value):
-                self.bind_text(index, value)
-            case .integer(value):
-                self.bind_int64(index, value)
-            case .real(value):
-                self.bind_double(index, value)
-            case .blob(value):
-                self.bind_blob(index, value)
+        A copy of the value is boxed and handed to SQLite, which frees it when the parameter is
+        rebound or cleared, or the statement is finalized. SQL sees the parameter as NULL.
+
+        Args:
+            index: The 1-based index of the parameter to bind.
+            value: The value to bind, from `PointerRef.to`.
+
+        Raises:
+            SqliteError: If the sqlite function execution fails.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_bind_pointer`.
+        """
+        # SQLite owns the box from here on, and frees it even when binding fails.
+        var result = self.stmt.bind_pointer(index, value._into_raw(), value.type_name, value._destructor)
+        self.connection[].raise_if_error(result)
 
     def bind_parameter_count(self) -> Int32:
         """Returns the number of parameters in the prepared statement.
@@ -762,6 +807,82 @@ struct Statement[conn: MutOrigin](Movable):
             InvalidColumnIndexError: If the column index is out of bounds.
         """
         return String(self._column_name_span(idx))
+
+    def column_decltype(self, idx: UInt) raises SlightError -> Optional[String]:
+        """Returns the declared type of a result column, as written in its table's `CREATE TABLE`.
+
+        For example `VARCHAR(20)` for a column declared that way. Expressions (e.g. `count(*)`) and
+        columns of views over expressions have no declared type.
+
+        Args:
+            idx: The column index (0-based).
+
+        Returns:
+            The declared type, or None if the column has none.
+
+        Raises:
+            InvalidColumnIndexError: If the column index is out of bounds.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_column_decltype`.
+        """
+        self._check_column_index(idx)
+        var decl = self.stmt.column_decltype(idx)
+        if not decl:
+            return None
+        return String(StringSpan(unsafe_from_utf8=decl.value()))
+
+    def column_source(self, idx: UInt) raises SlightError -> Optional[ColumnSource]:
+        """Returns the database, table, and column a result column is read from.
+
+        Requires a libsqlite3 built with `SQLITE_ENABLE_COLUMN_METADATA` (pixi's conda build is).
+
+        Args:
+            idx: The column index (0-based).
+
+        Returns:
+            Where the column comes from, or None for an expression such as `count(*)`.
+
+        Raises:
+            InvalidColumnIndexError: If the column index is out of bounds.
+            FunctionUnavailableError: If libsqlite3 was built without column metadata support.
+        """
+        self._check_column_index(idx)
+        var source = self.stmt.column_source(idx)
+        if not source:
+            return None
+        ref s = source.value()
+        return ColumnSource(
+            database=String(StringSpan(unsafe_from_utf8=s[0])),
+            table=String(StringSpan(unsafe_from_utf8=s[1])),
+            column=String(StringSpan(unsafe_from_utf8=s[2])),
+        )
+
+    def _check_column_index(self, idx: UInt) raises InvalidColumnIndexError:
+        """Raises if `idx` is not a result column of this statement.
+
+        Args:
+            idx: The column index (0-based).
+
+        Raises:
+            InvalidColumnIndexError: If the column index is out of bounds.
+        """
+        if idx >= self.column_count():
+            raise InvalidColumnIndexError(Int(idx), Int(self.column_count()))
+
+    def parameter_name(self, index: UInt) -> Optional[String]:
+        """Returns the name of a parameter, including its prefix: `:id`, `@id`, `$id` or `?3`.
+
+        The reverse of `parameter_index`.
+
+        Args:
+            index: The 1-based parameter index.
+
+        Returns:
+            The name, or None for a nameless `?` parameter or an index out of range.
+        """
+        var name = self.stmt.parameter_name(index)
+        if not name:
+            return None
+        return String(StringSpan(unsafe_from_utf8=name.value()))
 
     def _column_name_span(self, idx: UInt) raises InvalidColumnIndexError -> StringSpan[origin_of(self)]:
         """Borrows the name of the column at `idx` from SQLite.

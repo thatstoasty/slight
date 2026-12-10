@@ -13,6 +13,26 @@ Requires Mojo 1.2.0.
 
 ### Changed
 
+- **Breaking:** `Int128` and `UInt128` are always bound as a 16-byte BLOB that sorts in numeric order
+  (rusqlite's `i128_blob` format), even when the value fits in an `Int64`. They used to bind as
+  INTEGER, and raise `ToSQLError.out_of_range` when the value didn't fit. Bind an `Int64` to store
+  an INTEGER.
+- Preparing SQL that fails at a known position (e.g. a syntax error or unknown column) now raises
+  `SlightError.sql_input_error(SQLInputError)` with the offset, instead of `sqlite_error`.
+  `SQLInputError.error` is now the `SqliteError` and `offset` an `Int`. `execute_batch` still
+  raises a plain `SqliteError`.
+- A failed open now includes SQLite's reason in the error, e.g. `no such vfs: x`.
+- An error raised by a virtual table's xCreate/xConnect callback is now reported as the statement's
+  error message instead of being printed to stdout.
+- **Breaking:** `ToSQLOutput` has a third case, `pointer(PointerRef)`, so a `match` over it needs a
+  `case .pointer(...)` arm (or `case _`).
+- **Breaking:** a `VTabBestIndexFn`'s `Bool` result now says whether the plan is usable, as in
+  rusqlite 0.43: `True` accepts it, and `False` rejects it with `SQLITE_CONSTRAINT` so SQLite tries
+  another plan. It used to be ignored (and was documented as "order already satisfied"), so callbacks
+  that returned `False` must now return `True`, or every query on the table fails. To report a
+  consumed `ORDER BY`, call `IndexInfo.set_order_by_consumed()`.
+- **Breaking:** `sqlite3_module.xCreate` is now `Optional[MutExternalPointer[VtabCreateCallbackFn]]`
+  (NULL for eponymous-only modules). This only affects code that builds a `sqlite3_module` by hand.
 - **Breaking:** Requires exactly Mojo 1.2.0 (`mojo = "=1.2.0"`), up from `>=1.1.0,<1.2.0`.
 - **Breaking:** `ValueRef` is now an `enum` with the cases `null`, `integer(Int64)`, `real(Float64)`,
   `text(StringSpan)` and `blob(Span[Byte])`. The `Null`, `Integer`, `Real`, `Text` and `Blob` wrapper
@@ -56,6 +76,9 @@ Requires Mojo 1.2.0.
 
 ### Added
 
+- `Int128` and `UInt128` can be read: from the 16-byte BLOB they're stored as, or from an INTEGER
+  (`UInt128` rejects negative values).
+- `InvalidBlobSizeError` can now be constructed (`@fieldwise_init`), for `FromSQL` implementations.
 - `Connection.error_code()` and `Connection.extended_error_code()` for the most recent failure.
 - Constants for every SQLite extended result code on `SqliteResult` (e.g. `CONSTRAINT_UNIQUE`,
   `IOERR_READ`, `BUSY_TIMEOUT`), plus `SqliteResult.name()` and `SqliteResult.primary()`.
@@ -66,9 +89,72 @@ Requires Mojo 1.2.0.
 - `DataType.code()`, `TextEncoding.code()`, `CheckpointMode.code()`, `UpdateOperation.code()` and
   `Limit.code()`.
 - `Statement` has a readable representation, e.g. `Statement(SELECT 1)`.
+- `Connection.prepare_cached()`, which reuses compiled statements from a per-connection LRU cache
+  (16 entries by default), plus `set_prepared_statement_cache_capacity()`,
+  `flush_prepared_statement_cache()`, `prepared_statement_cache_len()` and `Statement.discard()`.
+  The connection finalizes its cached statements when it closes.
+- `Connection.register_preupdate_hook()` and `clear_preupdate_hook()`. The callback receives a
+  `PreupdateCase` with `old_value()`, `new_value()`, `old_rowid()`, `new_rowid()`, `column_count()`,
+  `depth()` and `blob_write_column()`. Requires a libsqlite3 built with `SQLITE_ENABLE_PREUPDATE_HOOK`.
+- The session extension (`slight.session`): `Connection.session()` returns a `Session` that records
+  changes and produces a `ChangeSet` or patchset; `ChangeSet` supports `iter()`, `invert()`,
+  `concat()` and round-tripping through bytes, and conforms to `Iterable`: `for change in changeset`
+  yields an owned `ChangeSetChange` (`ChangeSetIter` also has `raise_if_error()` for loop errors); `ChangeGroup` merges changesets; and
+  `Connection.apply()` applies them with a conflict handler, an optional table filter and
+  `ApplyFlags`. `Connection.session()` and `register_preupdate_hook()` refuse to run at the same time,
+  since both use the connection's pre-update hook. Requires a libsqlite3 built with
+  `SQLITE_ENABLE_SESSION`.
+- `generate_series` (`slight.vtab.series.load_module`), matching the behaviour of SQLite's `series.c`.
+- Pointer passing (https://www.sqlite.org/bindptr.html): `slight.types.PointerRef` passes a Mojo value
+  through SQL as a typed pointer, via `to_sql`, `Statement.bind_pointer` or `Context.result_pointer`,
+  and `FilterArgs.pointer` / `Context.get_pointer` read it back. Also `RawStatement.bind_pointer`.
+- `rarray` (`slight.vtab.array.load_module`) and `slight.types.ValueArray`: bind a list of `Value`s as one
+  parameter, by reference, and read it back as rows (e.g. `WHERE id IN rarray(?1)`).
+- Writable virtual tables: `Connection.create_update_module` (and `slight.vtab.make_update_module`) with
+  delete, insert and update callbacks taking an `UpdateArgs` (`no_change()`, `on_conflict()` returning a
+  `ConflictMode`), plus optional xCreate, xDestroy and transaction callbacks. `Context.no_change()` lets
+  xColumn skip columns an UPDATE leaves alone. Errors raised by xUpdate, xDestroy and the transaction
+  callbacks are reported with their message.
+- `vtablog` (`slight.vtab.vtablog.load_module`), a port of SQLite's `vtablog.c` that logs every call,
+  including DISTINCT modes, constraint values and whole `IN` lists.
+- `IndexInfo.distinct()` (returning a `DistinctMode`), `IndexInfo.rhs_value`, `is_in_constraint` and
+  `set_in_constraint`, and `FilterArgs.in_values()` (an `InValues` reader), with new bindings for
+  `sqlite3_vtab_in`, `sqlite3_vtab_in_first`, `sqlite3_vtab_in_next` and `sqlite3_vtab_rhs_value`.
+- `Connection.open` and `open_in_memory` take a `vfs` name.
+- `Backup.run_to_completion` (with pauses, busy/locked retries and a `BackupProgressFn` getting a
+  `Progress`), `Backup.progress()`, and `Connection.backup_to_file` / `restore_from_file`.
+- `get[T]` on `Context`, `FilterArgs` and `UpdateArgs`, converting an argument through `FromSQL`.
+- `IndexInfo.set_idx_str` / `idx_str` and `IndexInfo.set_scan_unique`; `UpdateArgs` documents how
+  `WITHOUT ROWID` tables pass primary keys.
+- `Connection.set_transaction_behavior`, `Connection.set_errmsg` (SQLite 3.51+), and client data:
+  `set_client_data`, `unsafe_client_data`, `remove_client_data` (SQLite 3.44+).
+- `Context.set_result_value` sets a function result from an owned `Value`.
+- `Statement.parameter_name`, `Statement.column_decltype` and `Statement.column_source` (the database,
+  table and column a result column is read from).
+- `Connection.db_config` / `set_db_config` with `DbConfig` (foreign keys, defensive mode, trusted
+  schema, double-quoted strings, …), via a new variadic `sqlite3_db_config` binding.
+- `Connection.transaction_state`, `is_readonly`, `db_name`, `release_memory` and `cache_flush`;
+  `slight.version()` and `version_number()` report the loaded libsqlite3.
+- `Connection.register_wal_hook` / `clear_wal_hook`, with a `Wal` handle that can checkpoint.
+- `Connection.set_collation_needed` / `clear_collation_needed` to define collations on demand.
+- `Connection.file()` returns a `DatabaseFile` for `sqlite3_file_control` operations (data
+  version, persistent WAL, chunk size, size hint, reserve bytes, has-moved, power-safe overwrite,
+  mmap size, and the size limit of a `memdb` database).
+- `register_auto_extension`, `cancel_auto_extension` and `reset_auto_extension` in
+  `slight.load_extension`.
+- Virtual table helpers in `slight.vtab`: `IndexInfo` (with `IndexConstraint`, `IndexConstraintOp`,
+  `IndexOrderBy`) and `FilterArgs` wrap the raw xBestIndex and xFilter arguments. `create_module` and
+  `make_read_only_module` take `eponymous_only=True` for table-valued-function-only modules.
 
 ### Fixed
 
+- Low-level bindings that could not be used as declared: `txn_state` reported an unknown database
+  as a write transaction (it now returns `None`) and couldn't ask about all databases;
+  `file_control` had an origin parameter that could never be inferred; `wal_hook` and
+  `collation_needed` couldn't be cleared (they now take nullable pointers);
+  `cancel_auto_extension` took a pointer to a function instead of the function, and
+  `reset_auto_extension` returned a result SQLite never sets; `column_database_name`,
+  `column_table_name` and `column_origin_name` took an optional statement pointer.
 - Aggregate and window functions: `init_fn` was never called, because SQLite hands back zeroed memory
   rather than NULL on the first `xStep`. The accumulator is now created by `init_fn`, stored on the Mojo heap
   and destroyed in `xFinal`, so non-trivial accumulators (`String`, `List`, ...) work per group and no

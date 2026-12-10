@@ -71,7 +71,7 @@ def fake_best_index(
     index_info: MutExternalPointer[sqlite3_index_info],
 ) raises -> Bool:
     print("fake_best_index called!")
-    return False
+    return True
 
 
 def fake_open(vtab: MutExternalPointer[FakeState]) raises -> FakeCursor:

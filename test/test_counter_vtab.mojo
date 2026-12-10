@@ -72,7 +72,7 @@ def counter_best_index(
     index_info: MutExternalPointer[sqlite3_index_info],
 ) raises -> Bool:
     print("counter_best_index called!")
-    return False
+    return True
 
 
 def counter_open(vtab: MutExternalPointer[CounterVTab]) raises -> CounterCursor:

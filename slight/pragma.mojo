@@ -6,7 +6,6 @@ as well as helper methods for common pragma operations.
 
 from slight.c.types import SQLITE_MISUSE
 from slight.types.to_sql import ToSQL
-from slight.types import value, value_ref
 from slight.error import SlightError
 
 
@@ -123,26 +122,18 @@ struct Sql(Movable, Writable):
             T, ToSQL
         ), t"`value` must conform to `ToSQL` trait. {reflect[T].name()} does not conform to `ToSQL`."
         var output = val.to_sql()
-
-        comptime value_origin = origin_of(val)
-        if output.isa[value.Value]():
-            match output[value.Value]:
-                case .integer(value):
-                    self.push_int(Int(value))
-                case .real(value):
-                    self.push_real(value)
-                case .text(value):
-                    self.push_string_literal(value)
-                case _:
-                    raise InvalidPragmaValueError()
-            return
-
-        match output[value_ref.ValueRef[value_origin]]:
-            case .integer(value):
+        match output:
+            case .owned(.integer(value)):
                 self.push_int(Int(value))
-            case .real(value):
+            case .owned(.real(value)):
                 self.push_real(value)
-            case .text(value):
+            case .owned(.text(value)):
+                self.push_string_literal(value)
+            case .borrowed(.integer(value)):
+                self.push_int(Int(value))
+            case .borrowed(.real(value)):
+                self.push_real(value)
+            case .borrowed(.text(value)):
                 self.push_string_literal(value)
             case _:
                 raise InvalidPragmaValueError()

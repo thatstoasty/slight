@@ -582,14 +582,14 @@ def csv_best_index(
         index_info: The SQLite index-information structure to fill in.
 
     Returns:
-        ``False`` — output order does not match any index.
+        ``True`` — the full-scan plan is always usable.
 
     Raises:
         Nothing: required by ``VTabBestIndexFn``'s signature, but this
         implementation never raises.
     """
     index_info[].estimatedCost = 1_000_000.0
-    return False
+    return True
 
 
 # ===----------------------------------------------------------------------=== #
