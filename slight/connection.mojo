@@ -17,7 +17,7 @@ from slight.progress import ProgressHandlerFn
 from slight.authorizer import AuthorizerFn
 from slight.column import ColumnMetadata
 from slight.context import Context
-from slight.cursor import Cursor
+from slight.experimental import Cursor
 from slight.flags import OpenFlag, PrepFlag
 from slight.functions import FunctionFlags
 from slight.inner_connection import InnerConnection
@@ -26,7 +26,7 @@ from slight.params import Params
 from slight.pragma import Sql
 from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
-from slight.row import Int, Row, RowTransformFn  # RowIndex extension for Int
+from slight.row import Int, Row, RowTransformFn, RowTransformError  # RowIndex extension for Int
 from slight.statement import Statement
 from slight.transaction import Savepoint, Transaction, TransactionBehavior, TransactionState
 from slight.types.pointer import _box_value, _free_moved_box
@@ -281,14 +281,14 @@ struct Connection(Movable):
         """
         return self.db.decode_error(code)
 
-    def close(deinit self):
+    def close(deinit self) -> SqliteResult:
         """Closes the SQLite connection, consuming the wrapper.
 
         Cached statements are finalized first, since SQLite refuses to close a
         connection that still has unfinalized statements.
         """
         self.cache^.finalize()
-        _ = self.db^.close()
+        return self.db^.close()
 
     def is_autocommit(self) -> Bool:
         """Returns whether the connection is in auto-commit mode.
@@ -346,7 +346,7 @@ struct Connection(Movable):
         """
         return self.db.total_changes()
 
-    def _prepare_raw(mut self, sql: String, flags: PrepFlag) raises SlightError -> RawStatement:
+    def _prepare_raw(mut self, mut sql: String, flags: PrepFlag) raises SlightError -> RawStatement:
         """Compiles exactly one SQL statement.
 
         Args:
@@ -364,33 +364,34 @@ struct Connection(Movable):
         """
         var prepared: Tuple[Optional[MutExternalPointer[sqlite3_stmt]], UInt]
         try:
-            prepared = self.db.prepare(sql.copy(), flags)
+            prepared = self.db.prepare(sql, flags)
         except e:
-            var offset = self.db.error_offset()
-            if offset:
-                raise SQLInputError(e.copy(), e.message.or_else(String(e.code)), sql.copy(), offset.value())
-            raise e^
-        var stmt = prepared[0]
-        var tail = prepared[1]
-        if not stmt:
+            guard case .some(offset) = self.db.error_offset() else:
+                raise e^
+            raise SQLInputError(e.copy(), e.message.or_else(String(e.code)), sql.copy(), offset)
+
+        var maybe_stmt = prepared[0]
+        guard case .some(stmt) = maybe_stmt else:
             raise NoStatementError()
 
         # If there is trailing SQL after the first statement that contains a valid SQL statement, raise an error.
         # Neither statement has an owner yet, so finalize them by hand on every error path.
+        var tail = prepared[1]
         if tail > 0:
             var tail_stmt: Optional[MutExternalPointer[sqlite3_stmt]]
             try:
-                tail_stmt = self.db.prepare(String(sql[byte = Int(tail) :]))[0]
+                var tail_sql = String(sql[byte = Int(tail) :])
+                tail_stmt = self.db.prepare(tail_sql, flags)[0]
             except e:
-                _ = sqlite_ffi()[].finalize(stmt.value())
+                _ = sqlite_ffi()[].finalize(stmt)
                 raise e^
 
             if tail_stmt:
                 _ = sqlite_ffi()[].finalize(tail_stmt.value())
-                _ = sqlite_ffi()[].finalize(stmt.value())
+                _ = sqlite_ffi()[].finalize(stmt)
                 raise MultipleStatementError()
 
-        return RawStatement(stmt.take())
+        return RawStatement(stmt)
 
     def prepare(
         mut self, sql: String, flags: PrepFlag = PrepFlag.NONE
@@ -409,7 +410,8 @@ struct Connection(Movable):
             NoStatementError: If multiple statements are found in the SQL string.
             MultipleStatementError: If multiple statements are found in the SQL string.
         """
-        return Statement[origin_of(self)](Pointer(to=self), self._prepare_raw(sql, flags))
+        var sql_copy = sql.copy()
+        return Statement[origin_of(self)](Pointer(to=self), self._prepare_raw(sql_copy, flags))
 
     def prepare_cached(mut self, sql: String) raises SlightError -> Statement[origin_of(self)]:
         """Prepares a SQL statement, reusing a previously compiled one for the same SQL if available.
@@ -530,7 +532,7 @@ struct Connection(Movable):
         finally:
             _ = stmt^.finalize()
 
-    def execute_batch(mut self, sql: Some[Writable]) raises SqliteError:
+    def execute_batch[*Ts: Writable](mut self, *sql: *Ts) raises SqliteError:
         """Executes a batch of SQL statements.
 
         Args:
@@ -539,19 +541,19 @@ struct Connection(Movable):
         Raises:
             SqliteError: If the underlying SQLite call fails while preparing the statement.
         """
-        var current_sql = String(sql)
+        var current_sql = String(*sql)
         while current_sql.byte_length() > 0:
-            # Is it possible to copy the sql string less here? I don't want to keep allocating strings.
-            var stmt, tail = self.db.prepare(current_sql.copy(), PrepFlag.NONE)
+            var stmt, tail = self.db.prepare(current_sql, PrepFlag.NONE)
             if stmt:
-                var s = Statement[origin_of(self)](Pointer(to=self), RawStatement(stmt.take()))
+                var s = Statement(Pointer(to=self), RawStatement(stmt.take()))
                 if s.step():
                     pass  # some pragmas return results
 
             if tail == 0 or Int(tail) >= current_sql.byte_length():
                 break
 
-            current_sql = String(StringSpan(current_sql)[byte = Int(tail) :])
+            var sql_tail = String(current_sql[byte = Int(tail) :])
+            current_sql = sql_tail^
 
     def path(self) -> Optional[Path]:
         """Returns the file path of the database.
@@ -573,9 +575,9 @@ struct Connection(Movable):
         Raises:
             SqliteError: If the loaded libsqlite3 doesn't know the option.
         """
-        var result = self.db.db_config(option, c_int(-1))
-        self.raise_if_error(result[0])
-        return result[1]
+        var result, is_enabled = self.db.db_config(option, c_int(-1))
+        self.raise_if_error(result)
+        return is_enabled
 
     def set_db_config(mut self, option: DbConfig, enabled: Bool) raises SlightError -> Bool:
         """Turns an on/off connection option on or off.
@@ -593,9 +595,9 @@ struct Connection(Movable):
         Raises:
             SqliteError: If the loaded libsqlite3 doesn't know the option.
         """
-        var result = self.db.db_config(option, c_int(1) if enabled else c_int(0))
-        self.raise_if_error(result[0])
-        return result[1]
+        var result, is_enabled = self.db.db_config(option, c_int(1) if enabled else c_int(0))
+        self.raise_if_error(result)
+        return is_enabled
 
     def transaction_state(self, var db_name: Optional[String] = None) raises SlightError -> TransactionState:
         """Returns whether a database has no transaction, a read transaction, or a write transaction open.
@@ -611,13 +613,9 @@ struct Connection(Movable):
             SqliteError: If `db_name` is not an attached database.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_txn_state`.
         """
-        var name = db_name.copy()
-        var state = self.db.transaction_state(db_name^)
-        if not state:
-            raise SqliteError(SqliteResult.ERROR, String("unknown database: ", name.value()))
-        return state.value()
+        return self.db.transaction_state(db_name)
 
-    def is_readonly(self, var db_name: String = "main") raises SlightError -> Bool:
+    def is_read_only(self, var db_name: String = "main") raises -> Bool:
         """Returns whether an attached database was opened read-only.
 
         Args:
@@ -627,14 +625,11 @@ struct Connection(Movable):
             True if the database is read-only.
 
         Raises:
-            SqliteError: If `db_name` is not an attached database.
+            Error: If `db_name` is not an attached database.
         """
-        try:
-            return self.db.is_database_read_only(db_name^)
-        except e:
-            raise SqliteError(SqliteResult.ERROR, String(e))
+        return self.db.is_database_read_only(db_name)
 
-    def db_name(mut self, index: Int) -> Optional[String]:
+    def db_name(mut self, index: UInt) -> Optional[String]:
         """Returns the name of an attached database: 0 is `main`, 1 is `temp`, then each `ATTACH`.
 
         Args:
@@ -711,19 +706,20 @@ struct Connection(Movable):
 
     def one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](mut self, var sql: String, params: P = ()) raises SlightError -> T:
+    ](mut self, var sql: String, var transform: F, params: P = ()) raises SlightError -> T:
         """Executes a SQL query and returns a single row.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -739,26 +735,27 @@ struct Connection(Movable):
             t" or a list of parameters."
         )
         var stmt = self.prepare(sql)
-        var rows = stmt.query[transform](params)
+        var rows = stmt.query(transform^, params)
         if not rows._advance():
             raise QueryReturnedNoRowsError()
         return rows._current()
 
     def maybe_one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](mut self, var sql: String, params: P = ()) raises SlightError -> Optional[T]:
+    ](mut self, var sql: String, var transform: F, params: P = ()) raises SlightError -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -774,7 +771,7 @@ struct Connection(Movable):
             t" or a list of parameters."
         )
         var stmt = self.prepare(sql)
-        var rows = stmt.query[transform](params)
+        var rows = stmt.query(transform^, params)
         return rows.next()
 
     def column_exists(
@@ -934,8 +931,9 @@ struct Connection(Movable):
             A new Transaction object.
 
         Raises:
-            SlightError: If the underlying SQLite call fails.
-
+            SqliteError: If the finish operation fails.
+            TransactionClosedUnexpectedlyError: If the delete behavior is set to PANIC, the Transaction is deinitialized, and it's not already finished.
+        
         #### Example:
 
         ```mojo
@@ -948,7 +946,7 @@ struct Connection(Movable):
             tx.commit()
         ```
         """
-        return Transaction[origin_of(self)](Pointer(to=self), behavior.or_else(self._transaction_behavior))
+        return Transaction(Pointer(to=self), behavior.or_else(self._transaction_behavior))
 
     def set_transaction_behavior(mut self, behavior: TransactionBehavior):
         """Sets the behavior `transaction()` uses when it isn't given one.
@@ -1077,9 +1075,9 @@ struct Connection(Movable):
 
     def pragma_query_value[
         T: Movable,
+        F: RowTransformFn[T],
         //,
-        transform: def(Row) raises thin -> T,
-    ](mut self, pragma: String, schema: Optional[String] = None) raises SlightError -> T:
+    ](mut self, pragma: String, var transform: F, schema: Optional[String] = None) raises SlightError -> T:
         """Query the current value of a pragma.
 
         Some pragmas will return multiple rows/values which cannot be retrieved
@@ -1090,17 +1088,21 @@ struct Connection(Movable):
 
         Parameters:
             T: The return type.
-            transform: A function to transform the row into the desired type.
+            F: The type of the transform function.
 
         Args:
             pragma: The name of the pragma.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             schema: Optional schema name (e.g., "main", "temp").
 
         Returns:
             The value returned by the pragma.
 
         Raises:
-            SlightError: If the underlying SQLite call fails.
+            SqliteError: If the query fails or no rows are returned.
+            QueryReturnedMoreThanOneRowError: If the query returned more than one row.
+            QueryReturnedNoRowsError: If the query returned no rows.
+            InvalidPragmaKeywordError: If the pragma name is invalid.
 
         #### Example:
 
@@ -1118,25 +1120,27 @@ struct Connection(Movable):
         """
         var query = Sql()
         query.push_pragma(pragma, schema)
-        return self.one_row[transform](String(query))
+        return self.one_row(String(query), transform^)
 
     def pragma_query[
-        callback: def(Row) raises thin
-    ](mut self, schema: Optional[String], pragma: String) raises SlightError:
+        F: RowTransformFn[NoneType], //
+    ](mut self, schema: Optional[String], pragma: String, var callback: F) raises SlightError:
         """Query the current rows/values of a pragma.
 
         Prefer [PRAGMA function](https://sqlite.org/pragma.html#pragfunc) introduced in SQLite 3.20:
         `SELECT * FROM pragma_collation_list;`
 
         Parameters:
-            callback: A function to process each row.
+            F: The type of the callback.
 
         Args:
             schema: Optional schema name (e.g., "main", "temp").
             pragma: The name of the pragma.
+            callback: A function (or capturing closure) called with each row.
 
         Raises:
             SqliteError: If any underlying SQLite calls fail.
+            RowTransformError: If `callback` raises.
             InvalidPragmaKeywordError: If an invalid pragma keyword is provided.
             NoStatementError: If multiple statements are found in the SQL string.
             MultipleStatementError: If multiple statements are found in the SQL string.
@@ -1152,24 +1156,23 @@ struct Connection(Movable):
 
         def main() raises:
             var db = Connection.open_in_memory()
-            db.pragma_query[print_collation](None, "collation_list")
+            db.pragma_query(None, "collation_list", print_collation)
         ```
         """
         var query = Sql()
         query.push_pragma(pragma, schema)
         var stmt = self.prepare(String(query))
         var rows = stmt.query(())
-
-        try:
-            for row in rows:
+        for row in rows:
+            try:
                 callback(row)
-        except e:
-            raise SlightError.row_transform_error(e^)
+            except e:
+                raise SlightError(RowTransformError(e^))
         rows.raise_if_error()
 
     def pragma[
-        T: AnyType, //, callback: def(Row) raises thin
-    ](mut self, pragma: StringSpan, value: T, schema: Optional[String] = None,) raises SlightError:
+        T: AnyType, F: RowTransformFn[NoneType], //
+    ](mut self, pragma: StringSpan, value: T, var callback: F, schema: Optional[String] = None) raises SlightError:
         """Query the current value(s) of a pragma associated with a value.
 
         This method can be used with query-only pragmas which need an argument
@@ -1181,15 +1184,17 @@ struct Connection(Movable):
 
         Parameters:
             T: The type of the value argument. Must conform to `ToSQL`.
-            callback: A function to process each row.
+            F: The type of the callback.
 
         Args:
             pragma: The name of the pragma.
             value: The value argument for the pragma.
+            callback: A function (or capturing closure) called with each row.
             schema: Optional schema name (e.g., "main", "temp").
 
         Raises:
             SqliteError: If any underlying SQLite calls fail.
+            RowTransformError: If `callback` raises.
             InvalidPragmaKeywordError: If an invalid pragma keyword is provided.
             InvalidPragmaValueError: If an invalid pragma value is provided.
             NoStatementError: If multiple statements are found in the SQL string.
@@ -1206,7 +1211,7 @@ struct Connection(Movable):
 
         def main() raises:
             var db = Connection.open_in_memory()
-            db.pragma[print_column]("table_info", "sqlite_master")
+            db.pragma("table_info", "sqlite_master", print_column)
         ```
         """
         comptime assert conforms_to(
@@ -1222,11 +1227,11 @@ struct Connection(Movable):
         var stmt = self.prepare(String(sql))
         var rows = stmt.query(())
 
-        try:
-            for row in rows:
+        for row in rows:
+            try:
                 callback(row)
-        except e:
-            raise SlightError.row_transform_error(e^)
+            except e:
+                raise SlightError(RowTransformError(e^))
         rows.raise_if_error()
 
     def pragma_update[
@@ -1270,20 +1275,23 @@ struct Connection(Movable):
         self.execute_batch(String(sql))
 
     def pragma_update_and_check[
-        T: Movable, V: AnyType, //, transform: def(Row) raises thin -> T
-    ](mut self, pragma: StringSpan, value: V, schema: Optional[String] = None) raises SlightError -> T:
+        T: Movable, F: RowTransformFn[T], V: AnyType, //
+    ](
+        mut self, pragma: StringSpan, value: V, var transform: F, schema: Optional[String] = None
+    ) raises SlightError -> T:
         """Set a new value to a pragma and return the updated value.
 
         Only a few pragmas automatically return the updated value.
 
         Parameters:
             T: The return type.
+            F: The type of the transform function.
             V: The type of the value argument. Must conform to the `ToSQL` trait.
-            transform: A function to transform the row into the desired type.
 
         Args:
             pragma: The name of the pragma.
             value: The new value for the pragma. Must conform to `ToSQL`.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             schema: Optional schema name (e.g., "main", "temp").
 
         Returns:
@@ -1321,7 +1329,7 @@ struct Connection(Movable):
         # The argument may be either in parentheses or separated by an equal sign
         sql.push_equal_sign()
         sql.push_value(value)
-        return self.one_row[transform](String(sql))
+        return self.one_row(String(sql), transform^)
 
     # TODO: V should be constrained to ToSQL.
     def create_scalar_function[

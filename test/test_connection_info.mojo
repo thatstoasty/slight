@@ -103,10 +103,10 @@ def test_attached_databases() raises:
     assert_equal(db.db_name(2).value(), "aux")
     assert_true(db.db_name(3) is None)
     assert_true(db.db_name(-1) is None)
-    assert_false(db.is_readonly())
-    assert_false(db.is_readonly("aux"))
+    assert_false(db.is_read_only())
+    assert_false(db.is_read_only("aux"))
     with assert_raises():
-        _ = db.is_readonly("nope")
+        _ = db.is_read_only("nope")
 
 
 def test_memory_management() raises:

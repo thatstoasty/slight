@@ -5,7 +5,7 @@ All notable changes to `slight` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the version is below 1.0.0, minor releases may contain breaking changes;
-these are marked **Breaking** below.
+these are listed under **Breaking** in each release.
 
 ## [0.4.0] - Unreleased
 
@@ -13,10 +13,6 @@ Requires Mojo 1.2.0.
 
 ### Changed
 
-- **Breaking:** `Int128` and `UInt128` are always bound as a 16-byte BLOB that sorts in numeric order
-  (rusqlite's `i128_blob` format), even when the value fits in an `Int64`. They used to bind as
-  INTEGER, and raise `ToSQLError.out_of_range` when the value didn't fit. Bind an `Int64` to store
-  an INTEGER.
 - Preparing SQL that fails at a known position (e.g. a syntax error or unknown column) now raises
   `SlightError.sql_input_error(SQLInputError)` with the offset, instead of `sqlite_error`.
   `SQLInputError.error` is now the `SqliteError` and `offset` an `Int`. `execute_batch` still
@@ -24,44 +20,6 @@ Requires Mojo 1.2.0.
 - A failed open now includes SQLite's reason in the error, e.g. `no such vfs: x`.
 - An error raised by a virtual table's xCreate/xConnect callback is now reported as the statement's
   error message instead of being printed to stdout.
-- **Breaking:** `ToSQLOutput` has a third case, `pointer(PointerRef)`, so a `match` over it needs a
-  `case .pointer(...)` arm (or `case _`).
-- **Breaking:** a `VTabBestIndexFn`'s `Bool` result now says whether the plan is usable, as in
-  rusqlite 0.43: `True` accepts it, and `False` rejects it with `SQLITE_CONSTRAINT` so SQLite tries
-  another plan. It used to be ignored (and was documented as "order already satisfied"), so callbacks
-  that returned `False` must now return `True`, or every query on the table fails. To report a
-  consumed `ORDER BY`, call `IndexInfo.set_order_by_consumed()`.
-- **Breaking:** `sqlite3_module.xCreate` is now `Optional[MutExternalPointer[VtabCreateCallbackFn]]`
-  (NULL for eponymous-only modules). This only affects code that builds a `sqlite3_module` by hand.
-- **Breaking:** Requires exactly Mojo 1.2.0 (`mojo = "=1.2.0"`), up from `>=1.1.0,<1.2.0`.
-- **Breaking:** `ValueRef` is now an `enum` with the cases `null`, `integer(Int64)`, `real(Float64)`,
-  `text(StringSpan)` and `blob(Span[Byte])`. The `Null`, `Integer`, `Real`, `Text` and `Blob` wrapper
-  structs, the `SQLRefType` trait, `isa[T]()` and `value[T]` access are removed, and `slight.types` no
-  longer exports the wrapper structs. Inspect a value with `match`, `is_null()` or the existing
-  `as_int64()`, `as_float64()` and `unsafe_as_*()` accessors, and build one with e.g.
-  `ValueRef[origin].integer(42)`.
-- **Breaking:** `Value` is now an `enum` with the same five cases, owning a `String` / `List[Byte]`
-  payload. Its wrapper structs and the `SQLType` trait are removed. Use `Value.text(...)`, `Value.integer(...)`
-  etc., and `Value()` for NULL (`Value.null` is a compile-time value and can't be used at runtime because
-  `Value` is not implicitly copyable).
-- **Breaking:** `DataType`, `TextEncoding`, `CheckpointMode`, `DestructorHint`, `UpdateOperation`, `Limit` and
-  `TransactionBehavior` are now `enum`s with lowercase case names, e.g. `DataType.integer`,
-  `Limit.sql_length`, `CheckpointMode.full`, `TransactionBehavior.immediate`, `UpdateOperation.insert`.
-  - The raw SQLite code moved from the `.value` field to a `code()` method.
-  - `DataType(code)` and `UpdateOperation(code)` convert a raw code and abort on a value SQLite never
-    produces. `Limit` can no longer be built from an arbitrary integer.
-  - `DestructorHint.static_destructor()` / `transient_destructor()` are now
-    `DestructorHint.static.destructor()` / `DestructorHint.transient.destructor()`.
-  - These types are no longer `TrivialRegisterPassable` (enums can't be); they are `ImplicitlyCopyable`.
-- **Breaking:** Reworked row iteration so errors raised while stepping are no longer lost:
-  - `Rows` is no longer an `Iterator` itself. Use the raising `next()`, which returns `Optional[Row]`, or a
-    `for` loop. Because a `for` loop can't raise, a stepping error ends the loop and is stored; call
-    `raise_if_error()` on a named `Rows` afterwards. `MappedRows` and `TypedRows` work the same way.
-  - `map()` and `as_type()` now consume the `Rows`, and `collect()` now raises.
-  - Destroying a `Rows` resets its statement, so stopping early (`break`, `one_row()`, `exists()`) no longer
-    leaves the statement mid-query holding a read lock. `query()` and `execute()` also reset before binding,
-    so a statement can always be reused.
-  - `Row` is now `ImplicitlyCopyable`.
 - Error messages are more informative:
   - SQLite errors include the extended code name, e.g.
     `sqlite3 Error (19, SQLITE_CONSTRAINT_UNIQUE): UNIQUE constraint failed: t.x`. Errors from stepping a
@@ -74,6 +32,94 @@ Requires Mojo 1.2.0.
   used instead of at load, so a `libsqlite3` without them still loads. Calling a missing one raises an
   error instead of aborting.
 
+#### Breaking
+
+- Requires Mojo `>=1.2.0,<1.3.0`, up from `>=1.1.0,<1.2.0`.
+- Errors are typed. Most functions now raise `SlightError` instead of a plain `Error`: a
+  union with one case per kind of failure, e.g. `sqlite_error(SqliteError)`,
+  `query_returned_no_rows(QueryReturnedNoRowsError)`, `invalid_column_index(InvalidColumnIndexError)`,
+  `from_sql_error(FromSQLError)`, `to_sql_error(ToSQLError)`, `bind_parameter(BindParameterError)` and
+  `function_unavailable(FunctionUnavailableError)`. `match` on it to handle a specific case; it is still
+  `Writable`. Some lower-level calls raise the specific type directly, e.g. `SqliteError`.
+  `InvalidColumnError` is replaced by `InvalidColumnIndexError` and `InvalidColumnNameError`, and the
+  helpers `error_msg` and `error_from_sqlite_code` are removed.
+- The conversion traits raise typed errors:
+  - `ToSQL.to_sql` is now `to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError
+    -> ToSQLOutput[ref_origin]`. `ToSQLError` has the cases `out_of_range()` and `error(Error)`.
+  - `FromSQL.__init__(out self, value: ValueRef)` raises `FromSQLError`, with the cases
+    `invalid_type(InvalidTypeError)`, `out_of_range(Int64)`, `utf8_error(Error)`,
+    `invalid_blob_size(InvalidBlobSizeError)` and `other(Error)` for custom implementations.
+- Renamed `SQLite3Result` to `SqliteResult`, `ToSqlOutput` to `ToSQLOutput`,
+  `SQLiteMallocString` to `SqliteMallocString` (and the `slight.sqlite_string` module to
+  `slight.sqlite_buffer`), and `ValueRef.unsafe_as_string_slice` / `unsafe_as_string_slice_or_null` to
+  `unsafe_as_string_span` / `unsafe_as_string_span_or_null`.
+- Removed `Statement.reset_status()`, `Statement.unsafe_column_blob()` and
+  `unsafe_column_text()` (and the same on `RawStatement`), `Sql.as_string_slice()`, the
+  `ImmExternalStringSlice` / `MutExternalStringSlice` aliases, and the `ptr_copy`, `str_slice_to_path`
+  and `str_slice_to_string` helpers.
+- `Connection.serialize()` returns the SQLite-allocated `SqliteMallocBuffer[c_uchar]`
+  instead of copying into a `List[Byte]`, and `deserialize()` takes a `Span[Byte]` instead of an owned
+  `List[Byte]`.
+- `Statement.is_explain()` returns a `StatementIsExplain` enum instead of an `Int32`, and
+  raises `FunctionUnavailableError` if the loaded libsqlite3 lacks it.
+- Row transform functions and pragma callbacks are now passed as arguments instead of
+  compile-time parameters, so capturing closures work as well as plain functions:
+  - `RowTransformFn[T]` is now a function signature trait (no `thin`) instead of a function pointer
+    type, and `BoundRowTransformFn` is removed. Any `def f(row: Row) raises -> T` conforms, including
+    a nested closure that captures state, e.g. `def f(row: Row) raises {mut seen} -> T`.
+  - The transform goes before the optional `params`: `stmt.query(f)`, `stmt.one_row(f, params)`,
+    `rows.map(f)`, `db.one_row(sql, f, params)` and `db.maybe_one_row(sql, f, params)` (likewise on
+    `Statement`, `Transaction` and `Savepoint`), `db.pragma_query_value(pragma, f, schema)` and
+    `db.pragma_update_and_check(pragma, value, f, schema)`. These used to be written
+    `db.one_row[f](sql, params)`.
+  - `pragma_query(schema, pragma, callback)` and `pragma(pragma, value, callback, schema)` take a
+    `RowTransformFn[NoneType]` callback the same way, instead of `[callback]`.
+  - `MappedRows` is now `MappedRows[conn, statement, T, F]` and stores the function in a `transform`
+    field, rather than taking it as a parameter.
+  - An error raised by a transform or callback is wrapped as
+    `SlightError.row_transform_error(RowTransformError)`.
+- `Int128` and `UInt128` are always bound as a 16-byte BLOB that sorts in numeric order
+  (rusqlite's `i128_blob` format), even when the value fits in an `Int64`. They used to bind as
+  INTEGER, and raise `ToSQLError.out_of_range` when the value didn't fit. Bind an `Int64` to store
+  an INTEGER.
+- `ToSQLOutput` has a third case, `pointer(PointerRef)`, so a `match` over it needs a
+  `case .pointer(...)` arm (or `case _`).
+- A `VTabBestIndexFn`'s `Bool` result now says whether the plan is usable, as in
+  rusqlite 0.43: `True` accepts it, and `False` rejects it with `SQLITE_CONSTRAINT` so SQLite tries
+  another plan. It used to be ignored (and was documented as "order already satisfied"), so callbacks
+  that returned `False` must now return `True`, or every query on the table fails. To report a
+  consumed `ORDER BY`, call `IndexInfo.set_order_by_consumed()`.
+- `sqlite3_module.xCreate` is now `Optional[MutExternalPointer[VtabCreateCallbackFn]]`
+  (NULL for eponymous-only modules). This only affects code that builds a `sqlite3_module` by hand.
+- `ValueRef` is now an `enum` with the cases `null`, `integer(Int64)`, `real(Float64)`,
+  `text(StringSpan)` and `blob(Span[Byte])`. The `Null`, `Integer`, `Real`, `Text` and `Blob` wrapper
+  structs, the `SQLRefType` trait, `isa[T]()` and `value[T]` access are removed, and `slight.types` no
+  longer exports the wrapper structs. Inspect a value with `match`, `is_null()` or the existing
+  `as_int64()`, `as_float64()` and `unsafe_as_*()` accessors, and build one with e.g.
+  `ValueRef[origin].integer(42)`.
+- `Value` is now an `enum` with the same five cases, owning a `String` / `List[Byte]`
+  payload. Its wrapper structs and the `SQLType` trait are removed. Use `Value.text(...)`, `Value.integer(...)`
+  etc., and `Value()` for NULL (`Value.null` is a compile-time value and can't be used at runtime because
+  `Value` is not implicitly copyable).
+- `DataType`, `TextEncoding`, `CheckpointMode`, `DestructorHint`, `UpdateOperation`, `Limit`,
+  `TransactionBehavior` and `TransactionState` are now `enum`s with lowercase case names, e.g. `DataType.integer`,
+  `Limit.sql_length`, `CheckpointMode.full`, `TransactionBehavior.immediate`, `UpdateOperation.insert`.
+  - The raw SQLite code moved from the `.value` field to a `code()` method.
+  - `DataType(code)` and `UpdateOperation(code)` convert a raw code and abort on a value SQLite never
+    produces. `Limit` can no longer be built from an arbitrary integer.
+  - `DestructorHint.static_destructor()` / `transient_destructor()` are now
+    `DestructorHint.static.destructor()` / `DestructorHint.transient.destructor()`.
+  - These types are no longer `TrivialRegisterPassable` (enums can't be); they are `ImplicitlyCopyable`.
+- Reworked row iteration so errors raised while stepping are no longer lost:
+  - `Rows` is no longer an `Iterator` itself. Use the raising `next()`, which returns `Optional[Row]`, or a
+    `for` loop. Because a `for` loop can't raise, a stepping error ends the loop and is stored; call
+    `raise_if_error()` on a named `Rows` afterwards. `MappedRows` and `TypedRows` work the same way.
+  - `map()` and `as_type()` now consume the `Rows`, and `collect()` now raises.
+  - Destroying a `Rows` resets its statement, so stopping early (`break`, `one_row()`, `exists()`) no longer
+    leaves the statement mid-query holding a read lock. `query()` and `execute()` also reset before binding,
+    so a statement can always be reused.
+  - `Row` is now `ImplicitlyCopyable`.
+
 ### Added
 
 - `Int128` and `UInt128` can be read: from the 16-byte BLOB they're stored as, or from an INTEGER
@@ -85,7 +131,7 @@ Requires Mojo 1.2.0.
 - `sqlite_ffi()[].has_function(name)` and `require_function(name)` to check for optional C functions.
 - `Rows.next()`, `Rows.raise_if_error()` and `Rows.reset()`, with matching methods on `MappedRows` and
   `TypedRows`.
-- `ValueRef.type_name()`, `ValueRef.is_null()` and `ValueRef.unsafe_origin_cast()`.
+- `ValueRef.type_name()`, `ValueRef.data_type()`, `ValueRef.is_null()` and `ValueRef.unsafe_origin_cast()`.
 - `DataType.code()`, `TextEncoding.code()`, `CheckpointMode.code()`, `UpdateOperation.code()` and
   `Limit.code()`.
 - `Statement` has a readable representation, e.g. `Statement(SELECT 1)`.
@@ -133,13 +179,20 @@ Requires Mojo 1.2.0.
   table and column a result column is read from).
 - `Connection.db_config` / `set_db_config` with `DbConfig` (foreign keys, defensive mode, trusted
   schema, double-quoted strings, …), via a new variadic `sqlite3_db_config` binding.
-- `Connection.transaction_state`, `is_readonly`, `db_name`, `release_memory` and `cache_flush`;
+- `Connection.transaction_state`, `is_read_only`, `db_name`, `release_memory` and `cache_flush`;
   `slight.version()` and `version_number()` report the loaded libsqlite3.
 - `Connection.register_wal_hook` / `clear_wal_hook`, with a `Wal` handle that can checkpoint.
 - `Connection.set_collation_needed` / `clear_collation_needed` to define collations on demand.
 - `Connection.file()` returns a `DatabaseFile` for `sqlite3_file_control` operations (data
   version, persistent WAL, chunk size, size hint, reserve bytes, has-moved, power-safe overwrite,
   mmap size, and the size limit of a `memdb` database).
+- `Connection.unsafe_serialize_no_copy()`, a view of SQLite's own buffer for a database loaded with
+  `deserialize()`, without copying it.
+- `slight.trace.config_log` / `clear_config_log` set the process-wide SQLite error log callback
+  (`SQLITE_CONFIG_LOG`).
+- An experimental `Cursor` (`slight.experimental`, also exported from `slight`), from
+  `Connection.cursor(sql, params)` or `Statement.cursor(params)`: it owns the running query, so the
+  compiler rejects row data used after the cursor has moved on.
 - `register_auto_extension`, `cancel_auto_extension` and `reset_auto_extension` in
   `slight.load_extension`.
 - Virtual table helpers in `slight.vtab`: `IndexInfo` (with `IndexConstraint`, `IndexConstraintOp`,
@@ -175,7 +228,9 @@ Requires Mojo 1.2.0.
 
 ### Changed
 
-- **Breaking:** Requires Mojo `>=1.1.0,<1.2.0`, and updated for the Mojo 1.1.0 standard library
+#### Breaking
+
+- Requires Mojo `>=1.1.0,<1.2.0`, and updated for the Mojo 1.1.0 standard library
   (`CStringSpan` is now `CStringSpan`).
 
 [0.4.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD

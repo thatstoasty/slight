@@ -29,7 +29,7 @@ def main() raises:
     def get_result(row: Row) raises -> Float64:
         return row.get[Float64](0)
 
-    print("Result:", conn.one_row[get_result]("SELECT halve(10.0)"))
+    print("Result:", conn.one_row("SELECT halve(10.0)", get_result))
 
     conn.create_scalar_function[halve_user_data](
         "halve_user_data",
@@ -37,11 +37,11 @@ def main() raises:
         user_data=5.5
     )
 
-    print("Result:", conn.one_row[get_result]("SELECT halve_user_data(10.0)"))
+    print("Result:", conn.one_row("SELECT halve_user_data(10.0)", get_result))
 
     conn.create_scalar_function[mojo_sqrt](
         "mojo_sqrt",
         n_arg=1,
     )
 
-    print("Result:", conn.one_row[get_result]("SELECT mojo_sqrt(15.0)"))
+    print("Result:", conn.one_row("SELECT mojo_sqrt(15.0)", get_result))

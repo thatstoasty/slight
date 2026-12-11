@@ -46,9 +46,7 @@ def _finalize_entry(var entry: _CacheEntry):
     entry^.finalize()
 
 
-struct StatementCache(
-    not Deinitable else "StatementCache must be explicitly destroyed. Use finalize().", Sized
-):
+struct StatementCache(not Deinitable else "StatementCache must be explicitly destroyed. Use finalize().", Sized):
     """A least-recently-used cache of prepared statements, keyed by SQL text.
 
     Statements are taken out of the cache while in use and put back when the

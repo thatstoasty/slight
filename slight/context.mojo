@@ -1,6 +1,7 @@
 """SQLite Function Evaluation Context."""
+from std.memory import ImmOpaquePointer, MutOpaquePointer
 from slight.c.raw_bindings import FunctionUnavailableError
-from std.ffi import c_int, c_char, CStringSpan
+from std.ffi import c_int, CStringSpan
 from slight.c.types import MutExternalPointer, sqlite3_connection, sqlite3_context, sqlite3_value, ResultDestructorFn
 from slight.api import sqlite_ffi
 from slight.types import value_ref, value

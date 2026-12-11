@@ -13,6 +13,7 @@ from slight.bind import BindIndexError
 from slight.transaction import TransactionClosedUnexpectedlyError, SavepointClosedUnexpectedlyError
 from slight.pragma import InvalidPragmaValueError, InvalidPragmaKeywordError
 from slight.c.raw_bindings import FunctionUnavailableError
+from slight.row import RowTransformError
 
 
 def _get_detailed_error_code[
@@ -468,7 +469,7 @@ __union SlightError(Copyable, Writable):
     case bind_index(BindIndexError)
     """Error when a named parameter is not present in the statement."""
 
-    case row_transform_error(Error)
+    case row_transform_error(RowTransformError)
     """Failure during row transformation."""
 
     case transaction_closed_unexpectedly(TransactionClosedUnexpectedlyError)
@@ -665,3 +666,12 @@ __union SlightError(Copyable, Writable):
             error: The column conversion error.
         """
         return Self.column_conversion(error^)
+
+    @implicit
+    def __init__(out self, var error: RowTransformError):
+        """Wraps a row transformation error.
+
+        Args:
+            error: The row transformation error.
+        """
+        return Self.row_transform_error(error^)

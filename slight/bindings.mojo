@@ -1,6 +1,6 @@
 """SQLite Bindings for Slight."""
 from std.ffi import c_char, c_int, c_uchar, c_uint, CStringSpan
-from std.memory import MutOpaquePointer, MutPointer
+from std.memory import MutOpaquePointer, ImmOpaquePointer, MutPointer
 from std.pathlib import Path
 from slight.c.raw_bindings import _sqlite3, FunctionUnavailableError, _NULL_PTR, _NULL_C_STRING
 from slight.sqlite_buffer import SqliteMallocString
@@ -51,7 +51,7 @@ from slight.c.types import (
     SQLITE_TXN_WRITE,
 )
 from slight.result import SqliteResult
-from slight.enums import DataType, DestructorHint, TextEncoding, StatementIsExplain, StatementReadOnly
+from slight.enums import DataType, DestructorHint, TextEncoding, StatementIsExplain, DatabaseReadOnly
 from slight.transaction import TransactionState
 from slight.flags import OpenFlag, PrepFlag
 
@@ -2570,7 +2570,7 @@ struct sqlite3(Movable):
 
     def db_readonly[
         conn_origin: ImmOrigin, //
-    ](self, db: ImmPointer[sqlite3_connection, conn_origin], mut zDbName: String) -> StatementReadOnly:
+    ](self, db: ImmPointer[sqlite3_connection, conn_origin], mut zDbName: String) -> DatabaseReadOnly:
         """Determine If A Database Is Read-Only.
 
         This routine returns 1 if the database is read-only, 0 if it is read-write,
@@ -2581,23 +2581,23 @@ struct sqlite3(Movable):
             zDbName: Database name (e.g., "main", "temp").
 
         Returns:
-            StatementReadOnly.read_only if read-only, StatementReadOnly.read_write if read-write, StatementReadOnly.does_not_exist if unknown.
+            DatabaseReadOnly.read_only if read-only, DatabaseReadOnly.read_write if read-write, DatabaseReadOnly.does_not_exist if unknown.
         """
         var state = self.lib.sqlite3_db_readonly(db, zDbName.as_c_string_span().ptr())
         if state == 0:
-            return StatementReadOnly.read_write
+            return DatabaseReadOnly.read_write
         elif state == 1:
-            return StatementReadOnly.read_only
+            return DatabaseReadOnly.read_only
         else:
             # TODO: Sqlite should only return -1 here, but I'm not going to handle the scenario where it doesn't
             # The chances that sqlite sends an invalid value is low.
-            return StatementReadOnly.does_not_exist
+            return DatabaseReadOnly.does_not_exist
 
     def txn_state[
         conn_origin: ImmOrigin, //
     ](
         self, db: ImmPointer[sqlite3_connection, conn_origin], mut zSchema: Optional[String]
-    ) raises FunctionUnavailableError -> Optional[TransactionState]:
+    ) raises FunctionUnavailableError -> TransactionState:
         """Determine The Transaction State Of A Database.
 
         Args:
@@ -2611,17 +2611,18 @@ struct sqlite3(Movable):
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_txn_state`.
         """
-        var schema = _NULL_C_STRING
+        var state: c_int
         if zSchema:
-            schema = ImmExternalPointer[c_char](unsafe_from_address=Int(zSchema.value().as_c_string_span().ptr()))
-        var state = self.lib.sqlite3_txn_state(db, schema)
-        if state == SQLITE_TXN_NONE:
-            return TransactionState.none
-        elif state == SQLITE_TXN_READ:
+            state = self.lib.sqlite3_txn_state(db, _NULL_C_STRING)
+        else:
+            state = self.lib.sqlite3_txn_state(db, zSchema.value().as_c_string_span().ptr())
+
+        if state == SQLITE_TXN_READ:
             return TransactionState.read
         elif state == SQLITE_TXN_WRITE:
             return TransactionState.write
-        return None
+        else:
+            return TransactionState.none
 
     def next_stmt[
         conn_origin: ImmOrigin, //

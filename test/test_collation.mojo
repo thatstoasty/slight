@@ -70,7 +70,7 @@ def test_remove_collation() raises:
     _ = db.execute("INSERT INTO t (x) VALUES (?1)", ("a",))
 
     # Sanity: works while registered.
-    _ = db.one_row[_get_text]("SELECT x FROM t ORDER BY x COLLATE REVERSE")
+    _ = db.one_row("SELECT x FROM t ORDER BY x COLLATE REVERSE", _get_text)
 
     db.remove_collation("REVERSE")
 

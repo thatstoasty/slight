@@ -54,18 +54,18 @@ def main() raises:
     # prepare the statement for us internally. Connections cannot return row iterators, because
     # results are tied to the lifetime of the statement, so we have to use one_row for single rows and stmt.query for multiple rows.
     var stmt = db.prepare("SELECT * FROM COMPANY LIMIT 1;")
-    print("Employee:", db.one_row[transform_row]("SELECT * FROM COMPANY LIMIT 1;"))
+    print("Employee:", db.one_row("SELECT * FROM COMPANY LIMIT 1;", transform_row))
 
     # query returns an iterator which transforms rows into Employee structs.
     stmt = db.prepare("SELECT * FROM COMPANY;")
     print("\nAll employees mapped by transform function:")
-    for row in stmt.query[transform_row]():
+    for row in stmt.query(transform_row):
         print(row)
     
     # Alternatively, we can call `.map` on the Rows iterator returned by `query`.
     # This will return a `MappedRows` iterator which applies the transform function on each row.
     stmt.reset()
-    for row in stmt.query().map[transform_row]():
+    for row in stmt.query().map(transform_row):
         print(row)
     
     # Finally, we can use `as_type` to directly map rows to Employee structs.

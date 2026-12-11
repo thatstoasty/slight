@@ -10,7 +10,7 @@ from slight.params import List, Params
 from slight.raw_statement import RawStatement
 from slight.trace import StatementStatus
 from slight.result import SqliteResult
-from slight.cursor import Cursor
+from slight.experimental import Cursor
 from slight.column import ColumnSource
 from slight.row import MappedRows, Row, Rows, TypedRows, RowTransformFn
 from slight.types.from_sql import FromSQL
@@ -561,10 +561,10 @@ struct Statement[conn: MutOrigin](Movable):
 
     def query[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](mut self, params: P = ()) raises SlightError -> MappedRows[transform[Self.conn, origin_of(self)]]:
+    ](mut self, var transform: F, params: P = ()) raises SlightError -> MappedRows[Self.conn, origin_of(self), T, F]:
         """Executes the query and returns a mapped iterator that transforms each row.
 
         This method applies a transformation function to each row returned by the query,
@@ -572,10 +572,11 @@ struct Statement[conn: MutOrigin](Movable):
 
         Parameters:
             T: The type that each row will be transformed into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function that takes a Row and returns a value of type T.
 
         Args:
+            transform: A function (or capturing closure) that takes a `Row` and returns a `T`.
             params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -588,7 +589,7 @@ struct Statement[conn: MutOrigin](Movable):
         comptime assert conforms_to(
             P, Params
         ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
-        return MappedRows[transform[Self.conn, origin_of(self)]](self.query(params))
+        return self.query(params).map(transform^)
 
     def query[
         P: AnyType,
@@ -671,16 +672,17 @@ struct Statement[conn: MutOrigin](Movable):
         return False
 
     def one_row[
-        T: Movable, P: AnyType, //, transform: RowTransformFn[T]
-    ](mut self, params: P = ()) raises SlightError -> T:
+        T: Movable, F: RowTransformFn[T], P: AnyType, //
+    ](mut self, var transform: F, params: P = ()) raises SlightError -> T:
         """Executes a SQL query and returns a single row.
 
         Parameters:
             T: The type that the single row will be transformed into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function that takes a Row and returns a value of type T.
 
         Args:
+            transform: A function (or capturing closure) that takes a `Row` and returns a `T`.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -695,22 +697,23 @@ struct Statement[conn: MutOrigin](Movable):
         comptime assert conforms_to(
             P, Params
         ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
-        var rows = self.query[transform](params)
+        var rows = self.query(transform^, params)
         if not rows._advance():
             raise QueryReturnedNoRowsError()
         return rows._current()
 
     def maybe_one_row[
-        T: Movable, P: AnyType, //, transform: RowTransformFn[T]
-    ](mut self, params: P = ()) raises SlightError -> Optional[T]:
+        T: Movable, F: RowTransformFn[T], P: AnyType, //
+    ](mut self, var transform: F, params: P = ()) raises SlightError -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Parameters:
             T: The type that the single row will be transformed into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function that takes a Row and returns a value of type T.
 
         Args:
+            transform: A function (or capturing closure) that takes a `Row` and returns a `T`.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -725,10 +728,10 @@ struct Statement[conn: MutOrigin](Movable):
         comptime assert conforms_to(
             P, Params
         ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
-        var rows = self.query[transform](params)
+        var rows = self.query(transform^, params)
         return rows.next()
 
-    def one_column[T: Movable, P: AnyType](mut self, params: P = ()) raises -> T:
+    def one_column[T: Movable, P: AnyType](mut self, params: P = ()) raises SlightError -> T:
         """Fetches a single column from the first row of the result set.
 
         This is a convenience method for queries that return a single scalar
@@ -825,10 +828,9 @@ struct Statement[conn: MutOrigin](Movable):
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_column_decltype`.
         """
         self._check_column_index(idx)
-        var decl = self.stmt.column_decltype(idx)
-        if not decl:
+        guard case .some(decl) = self.stmt.column_decltype(idx) else:
             return None
-        return String(StringSpan(unsafe_from_utf8=decl.value()))
+        return String(StringSpan(unsafe_from_utf8=decl))
 
     def column_source(self, idx: UInt) raises SlightError -> Optional[ColumnSource]:
         """Returns the database, table, and column a result column is read from.

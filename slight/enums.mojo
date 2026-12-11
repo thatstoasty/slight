@@ -151,7 +151,7 @@ __enum DestructorHint(ImplicitlyCopyable, Writable):
         return Pointer(to=sentinel).unsafe_bitcast[ResultDestructorFn]()[]
 
 
-__enum StatementReadOnly(Equatable, ImplicitlyCopyable, Writable):
+__enum DatabaseReadOnly(Equatable, ImplicitlyCopyable, Writable):
     """Enum representing if a database is read-only, read/write, or couldn't be found in a Connection."""
 
     case read_write

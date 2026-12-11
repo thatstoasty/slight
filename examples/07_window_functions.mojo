@@ -65,7 +65,7 @@ def main() raises:
     )
     print("value | running_sum")
     print("------+-----------")
-    for row in stmt.query[get_row]():
+    for row in stmt.query(get_row):
         print(row)
     # Expected output:
     # value | running_sum

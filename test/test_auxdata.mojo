@@ -119,7 +119,7 @@ def test_auxdata_initially_none() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(99)"), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(99)", get_int), 1)
 
 
 def test_auxdata_round_trip_within_same_call() raises:
@@ -135,9 +135,9 @@ def test_auxdata_round_trip_within_same_call() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT round_trip_auxdata(5)"), 10)
-    assert_equal(db.one_row[get_int]("SELECT round_trip_auxdata(3)"), 6)
-    assert_equal(db.one_row[get_int]("SELECT round_trip_auxdata(0)"), 0)
+    assert_equal(db.one_row("SELECT round_trip_auxdata(5)", get_int), 10)
+    assert_equal(db.one_row("SELECT round_trip_auxdata(3)", get_int), 6)
+    assert_equal(db.one_row("SELECT round_trip_auxdata(0)", get_int), 0)
 
 
 def test_auxdata_set_overwrites_previous_value() raises:
@@ -153,7 +153,7 @@ def test_auxdata_set_overwrites_previous_value() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT overwrite_auxdata()"), 200)
+    assert_equal(db.one_row("SELECT overwrite_auxdata()", get_int), 200)
 
 
 def test_auxdata_cleared_between_statements() raises:
@@ -168,9 +168,9 @@ def test_auxdata_cleared_between_statements() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(1)"), 1)
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(1)"), 1)
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(1)"), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(1)", get_int), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(1)", get_int), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(1)", get_int), 1)
 
 
 def test_auxdata_independent_per_argument_index() raises:

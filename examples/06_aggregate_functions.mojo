@@ -44,5 +44,5 @@ def main() raises:
     def get_result(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    var result = conn.one_row[get_result]("SELECT my_sum(value) FROM numbers")
+    var result = conn.one_row("SELECT my_sum(value) FROM numbers", get_result)
     print("Sum:", result)  # Expected: Sum: 15

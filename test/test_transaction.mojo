@@ -10,7 +10,7 @@ def assert_current_sum(x: Int, mut conn: Connection) raises:
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
     
-    var result = conn.one_row[get_int]("SELECT SUM(x) FROM foo")
+    var result = conn.one_row("SELECT SUM(x) FROM foo", get_int)
     assert_equal(result, x)
 
 
@@ -35,7 +35,7 @@ def test_drop() raises:
         return r.get[Int](0)
     
     tx = db.transaction()
-    var sum = tx.one_row[get_sum]("SELECT SUM(x) FROM foo")
+    var sum = tx.one_row("SELECT SUM(x) FROM foo", get_sum)
     assert_equal(sum, 2)
     tx^.finish()
 
@@ -61,7 +61,7 @@ def test_explicit_rollback_commit() raises:
         return r.get[Int](0)
     
     with db.transaction() as tx:
-        var sum = tx.one_row[get_sum]("SELECT SUM(x) FROM foo")
+        var sum = tx.one_row("SELECT SUM(x) FROM foo", get_sum)
         assert_equal(sum, 6)
 
 
@@ -201,7 +201,7 @@ def test_transaction_behavior() raises:
     def get_sum(r: Row) raises -> Int:
         return r.get[Int](0)
     
-    var sum = db.one_row[get_sum]("SELECT SUM(x) FROM foo")
+    var sum = db.one_row("SELECT SUM(x) FROM foo", get_sum)
     assert_equal(sum, 6)
 
 
@@ -261,7 +261,7 @@ def test_multiple_inserts_in_transaction() raises:
     def get_sum(r: Row) raises -> Int:
         return r.get[Int](0)
     
-    var sum = db.one_row[get_sum]("SELECT SUM(x) FROM foo")
+    var sum = db.one_row("SELECT SUM(x) FROM foo", get_sum)
     assert_equal(sum, 45)  # 0+1+2+...+9 = 45
 
 
@@ -301,14 +301,14 @@ def test_transaction_and_savepoint_forwarding() raises:
         _ = tx.execute("INSERT INTO foo VALUES(?1)", [1])
         tx.execute_batch("INSERT INTO foo VALUES(2)")
 
-        assert_equal(tx.one_row[get_int]("SELECT SUM(x) FROM foo"), 3)
+        assert_equal(tx.one_row("SELECT SUM(x) FROM foo", get_int), 3)
         assert_equal(tx.one_column[Int]("SELECT SUM(x) FROM foo"), 3)
 
-        var hit = tx.maybe_one_row[get_int]("SELECT x FROM foo WHERE x = ?1", [1])
+        var hit = tx.maybe_one_row("SELECT x FROM foo WHERE x = ?1", get_int, [1])
         assert_true(hit)
         assert_equal(hit.value(), 1)
 
-        var miss = tx.maybe_one_row[get_int]("SELECT x FROM foo WHERE x > 100")
+        var miss = tx.maybe_one_row("SELECT x FROM foo WHERE x > 100", get_int)
         assert_false(Bool(miss))
 
         # NOTE: `prepare` is not forwarded (see slight/transaction.mojo for why);

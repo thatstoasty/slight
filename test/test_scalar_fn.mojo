@@ -95,9 +95,9 @@ def test_scalar_int64() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT double_it(5)"), 10)
-    assert_equal(db.one_row[get_int]("SELECT double_it(-3)"), -6)
-    assert_equal(db.one_row[get_int]("SELECT double_it(0)"), 0)
+    assert_equal(db.one_row("SELECT double_it(5)", get_int), 10)
+    assert_equal(db.one_row("SELECT double_it(-3)", get_int), -6)
+    assert_equal(db.one_row("SELECT double_it(0)", get_int), 0)
 
 
 def test_scalar_float64() raises:
@@ -108,8 +108,8 @@ def test_scalar_float64() raises:
     def get_float(row: Row) raises -> Float64:
         return row.get[Float64](0)
 
-    assert_equal(db.one_row[get_float]("SELECT add_two(1.5, 2.5)"), 4.0)
-    assert_equal(db.one_row[get_float]("SELECT add_two(0.0, 0.0)"), 0.0)
+    assert_equal(db.one_row("SELECT add_two(1.5, 2.5)", get_float), 4.0)
+    assert_equal(db.one_row("SELECT add_two(0.0, 0.0)", get_float), 0.0)
 
 
 def test_scalar_text() raises:
@@ -120,8 +120,8 @@ def test_scalar_text() raises:
     def get_text(row: Row) raises -> String:
         return row.get[String](0)
 
-    assert_equal(db.one_row[get_text]("SELECT greet('World')"), "Hello, World!")
-    assert_equal(db.one_row[get_text]("SELECT greet('Mojo')"), "Hello, Mojo!")
+    assert_equal(db.one_row("SELECT greet('World')", get_text), "Hello, World!")
+    assert_equal(db.one_row("SELECT greet('Mojo')", get_text), "Hello, Mojo!")
 
 
 def test_scalar_zero_args() raises:
@@ -132,7 +132,7 @@ def test_scalar_zero_args() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT constant_42()"), 42)
+    assert_equal(db.one_row("SELECT constant_42()", get_int), 42)
 
 
 def test_scalar_with_user_data() raises:
@@ -147,8 +147,8 @@ def test_scalar_with_user_data() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT add_offset(5)"), 105)
-    assert_equal(db.one_row[get_int]("SELECT add_offset(-50)"), 50)
+    assert_equal(db.one_row("SELECT add_offset(5)", get_int), 105)
+    assert_equal(db.one_row("SELECT add_offset(-50)", get_int), 50)
 
 
 def test_scalar_with_move_only_user_data() raises:
@@ -160,11 +160,11 @@ def test_scalar_with_move_only_user_data() raises:
     def get_text(row: Row) raises -> String:
         return row.get[String](0)
 
-    assert_equal(db.one_row[get_text]("SELECT prefixed('world')"), "hello, world")
+    assert_equal(db.one_row("SELECT prefixed('world')", get_text), "hello, world")
 
     # Re-registering the same name makes SQLite destroy the previous user data.
     db.create_scalar_function[prefixed]("prefixed", n_arg=1, user_data=MoveOnlyPrefix("bye, "))
-    assert_equal(db.one_row[get_text]("SELECT prefixed('world')"), "bye, world")
+    assert_equal(db.one_row("SELECT prefixed('world')", get_text), "bye, world")
 
 
 # CRASHING
@@ -176,11 +176,11 @@ def test_scalar_with_move_only_user_data() raises:
 #     def get_optional_int(row: Row) raises -> Optional[Int64]:
 #         return row.get[Optional[Int64]](0)
 
-#     var result = db.one_row[get_optional_int]("SELECT nullable_double(3)")
+#     var result = db.one_row("SELECT nullable_double(3)", get_optional_int)
 #     assert_true(result)
 #     assert_equal(result.value(), 6)
 
-#     var null_result = db.one_row[get_optional_int]("SELECT nullable_double(0)")
+#     var null_result = db.one_row("SELECT nullable_double(0)", get_optional_int)
 #     assert_false(null_result)
 
 
@@ -215,7 +215,7 @@ def test_scalar_multiple_functions() raises:
 
     # Use both in one query
     assert_equal(
-        db.one_row[get_int]("SELECT double_it(constant_42())"),
+        db.one_row("SELECT double_it(constant_42())", get_int),
         84,
     )
 
@@ -229,7 +229,7 @@ def test_remove_function() raises:
     
     db.remove_function("double_it", n_arg=1)
     with assert_raises(contains="no such function: double_it"):
-        _ = db.one_row[get_int]("SELECT double_it(5)")
+        _ = db.one_row("SELECT double_it(5)", get_int)
 
 
 def my_concat(mut ctx: Context) raises -> String:
@@ -251,9 +251,9 @@ def test_varargs_function() raises:
     def get_text(row: Row) raises -> String:
         return row.get[String](0)
 
-    assert_equal(db.one_row[get_text]("SELECT my_concat()"), "")
-    assert_equal(db.one_row[get_text]("SELECT my_concat('one', 'two')"), "onetwo")
-    assert_equal(db.one_row[get_text]("SELECT my_concat('a', 'b', 'c')"), "abc")
+    assert_equal(db.one_row("SELECT my_concat()", get_text), "")
+    assert_equal(db.one_row("SELECT my_concat('one', 'two')", get_text), "onetwo")
+    assert_equal(db.one_row("SELECT my_concat('a', 'b', 'c')", get_text), "abc")
 
 
 def blob_len(mut ctx: Context) raises -> Int:
@@ -274,11 +274,11 @@ def test_blob() raises:
         return row.get[Int](0)
 
     # X'53514C697465' is the hex encoding of "SQLite" (6 bytes)
-    assert_equal(db.one_row[get_int]("SELECT test_len(X'53514C697465')"), 6)
+    assert_equal(db.one_row("SELECT test_len(X'53514C697465')", get_int), 6)
     # Empty blob
-    assert_equal(db.one_row[get_int]("SELECT test_len(X'')"), 0)
+    assert_equal(db.one_row("SELECT test_len(X'')", get_int), 0)
     # NULL
-    assert_equal(db.one_row[get_int]("SELECT test_len(NULL)"), 0)
+    assert_equal(db.one_row("SELECT test_len(NULL)", get_int), 0)
 
 
 def blob_len_or_minus_one(mut ctx: Context) raises -> Int:
@@ -297,10 +297,10 @@ def test_empty_blob_argument_is_not_null() raises:
     def get_int(row: Row) raises -> Int:
         return row.get[Int](0)
 
-    assert_equal(db.one_row[get_int]("SELECT blob_len(X'0102')"), 2)
-    assert_equal(db.one_row[get_int]("SELECT blob_len(X'')"), 0)
-    assert_equal(db.one_row[get_int]("SELECT blob_len(zeroblob(0))"), 0)
-    assert_equal(db.one_row[get_int]("SELECT blob_len(NULL)"), -1)
+    assert_equal(db.one_row("SELECT blob_len(X'0102')", get_int), 2)
+    assert_equal(db.one_row("SELECT blob_len(X'')", get_int), 0)
+    assert_equal(db.one_row("SELECT blob_len(zeroblob(0))", get_int), 0)
+    assert_equal(db.one_row("SELECT blob_len(NULL)", get_int), -1)
 
 
 # ===----------------------------------------------------------------------=== #

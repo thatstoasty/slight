@@ -34,7 +34,7 @@ def test_deserialize_round_trip() raises:
     def get_value(r: Row) raises -> String:
         return r.get[String](0)
 
-    assert_equal(dst.one_row[get_value]("SELECT * FROM x"), "data")
+    assert_equal(dst.one_row("SELECT * FROM x", get_value), "data")
 
 
 def test_deserialize_allows_writes_by_default() raises:
@@ -50,7 +50,7 @@ def test_deserialize_allows_writes_by_default() raises:
     def get_count(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    assert_equal(dst.one_row[get_count]("SELECT COUNT(*) FROM t"), 1)
+    assert_equal(dst.one_row("SELECT COUNT(*) FROM t", get_count), 1)
 
 
 def test_deserialize_read_only_rejects_writes() raises:
@@ -90,7 +90,7 @@ def test_serialize_is_independent_copy() raises:
     def get_count(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    assert_equal(dst.one_row[get_count]("SELECT COUNT(*) FROM t"), 1)
+    assert_equal(dst.one_row("SELECT COUNT(*) FROM t", get_count), 1)
 
 
 def test_no_copy_returns_none_for_plain_in_memory_database() raises:
@@ -129,7 +129,7 @@ def test_no_copy_view_round_trips() raises:
     def get_value(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    assert_equal(dst.one_row[get_value]("SELECT value FROM t"), 7)
+    assert_equal(dst.one_row("SELECT value FROM t", get_value), 7)
 
 
 def main() raises:

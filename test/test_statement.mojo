@@ -31,17 +31,15 @@ def test_execute_named() raises:
         return Int32(r.get[Int](0))
 
     assert_equal(
-        db.one_row[get_int32](
-            "SELECT SUM(x) FROM foo WHERE x > :x",
-            {":x": 0},
-        ),
+        db.one_row(
+            "SELECT SUM(x) FROM foo WHERE x > :x", get_int32,
+            {":x": 0}),
         6
     )
     assert_equal(
-        db.one_row[get_int32](
-            "SELECT SUM(x) FROM foo WHERE x > :x",
-            {":x": 1},
-        ),
+        db.one_row(
+            "SELECT SUM(x) FROM foo WHERE x > :x", get_int32,
+            {":x": 1}),
         5
     )
 
@@ -60,7 +58,7 @@ def test_stmt_execute_named() raises:
 
     var stmt2 = db.prepare("SELECT COUNT(*) FROM test WHERE name = :name")
     assert_equal(
-        stmt2.one_row[get_count]({":name": "one"}),
+        stmt2.one_row(get_count, {":name": "one"}),
         2
     )
 
@@ -99,7 +97,7 @@ def test_query_map_named() raises:
             return 0
 
     var stmt = db.prepare("SELECT id FROM test where name = :name")
-    for row in stmt.query[get_doubled_id]({":name": "one"}):
+    for row in stmt.query(get_doubled_id, {":name": "one"}):
         assert_equal(row, 2)
 
 
@@ -147,7 +145,7 @@ def test_unbound_parameters_are_null() raises:
             case _:
                 raise Error("Expected NULL value!")
 
-    _ = db.one_row[get_value]("SELECT y FROM test WHERE x = 'one'")
+    _ = db.one_row("SELECT y FROM test WHERE x = 'one'", get_value)
 
 
 def test_unbound_parameters_are_reused() raises:
@@ -161,7 +159,7 @@ def test_unbound_parameters_are_reused() raises:
     def get_value(r: Row) raises -> String:
         return r.get[String](0)
 
-    var result = db.one_row[get_value]("SELECT x FROM test WHERE y = 'two'")
+    var result = db.one_row("SELECT x FROM test WHERE y = 'two'", get_value)
     assert_equal(result, "one")
 
 
@@ -216,7 +214,7 @@ def test_list_params() raises:
         return r.get[String](0)
 
     var params: List[String] = ["abc"]
-    var s = db.one_row[get_string]("SELECT printf('[%s]', ?1)", params)
+    var s = db.one_row("SELECT printf('[%s]', ?1)", get_string, params)
     assert_equal(s, "[abc]")
 
 
@@ -226,7 +224,7 @@ def test_array_params() raises:
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
 
-    var s = db.one_row[get_string]("SELECT printf('[%s]', ?1)", ["abc"])
+    var s = db.one_row("SELECT printf('[%s]', ?1)", get_string, ["abc"])
     assert_equal(s, "[abc]")
 
 
@@ -246,17 +244,17 @@ def test_tuple_params() raises:
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
 
-    var s = db.one_row[get_string]("SELECT printf('[%s]', ?1)", ("abc",))
+    var s = db.one_row("SELECT printf('[%s]', ?1)", get_string, ("abc",))
     assert_equal(s, "[abc]")
 
-    var s2 = db.one_row[get_string](
-        "SELECT printf('%d %s %d', ?1, ?2, ?3)",
+    var s2 = db.one_row(
+        "SELECT printf('%d %s %d', ?1, ?2, ?3)", get_string,
         (1, "abc", 2)
     )
     assert_equal(s2, "1 abc 2")
 
-    var s3 = db.one_row[get_string](
-        "SELECT printf('%d %s %d %d', ?1, ?2, ?3, ?4)",
+    var s3 = db.one_row(
+        "SELECT printf('%d %s %d %d', ?1, ?2, ?3, ?4)", get_string,
         (1, "abc", 2, 4)
     )
     assert_equal(s3, "1 abc 2 4")
@@ -269,8 +267,8 @@ def test_tuple_params() raises:
         ?9, ?10, ?11, ?12,
         ?13, ?14, ?15, ?16
     )"""
-    var s4 = db.one_row[get_string](
-        query,
+    var s4 = db.one_row(
+        query, get_string,
         (0, "a", 1, "b", 2, "c", 3, "d", 4, "e", 5, "f", 6, "g", 7, "h")
     )
     assert_equal(s4, "0 a | 1 b | 2 c | 3 d || 4 e | 5 f | 6 g | 7 h")
@@ -286,7 +284,7 @@ def test_query_row() raises:
     INSERT INTO foo VALUES(1, 3);
     INSERT INTO foo VALUES(2, 4);""")
     var stmt = db.prepare("SELECT y FROM foo WHERE x = ?1")
-    var y = stmt.one_row[get_int64]([1])
+    var y = stmt.one_row(get_int64, [1])
     assert_equal(y, 3)
 
 
@@ -301,10 +299,10 @@ def query_one() raises:
     
     # This should return no rows error
     with assert_raises(contains="Query returned no rows"):
-        _ = stmt.one_row[get_int64]([1])
+        _ = stmt.one_row(get_int64, [1])
     
     db.execute_batch("INSERT INTO foo VALUES(1, 3);")
-    var y2 = stmt.one_row[get_int64]([1])
+    var y2 = stmt.one_row(get_int64, [1])
     assert_equal(y2, 3)
     
     db.execute_batch("INSERT INTO foo VALUES(1, 3);")
@@ -325,7 +323,7 @@ def test_query_by_column_name() raises:
     INSERT INTO foo VALUES(1, 3);
     END;""")
     var stmt = db.prepare("SELECT y FROM foo")
-    var y = stmt.one_row[get_string]()
+    var y = stmt.one_row(get_string)
     assert_equal(y, 3)
 
 
@@ -340,7 +338,7 @@ def test_query_by_column_name_ignore_case() raises:
     INSERT INTO foo VALUES(1, 3);
     END;""")
     var stmt = db.prepare("SELECT y as Y FROM foo")
-    var y = stmt.one_row[get_int]()
+    var y = stmt.one_row(get_int)
     assert_equal(y, 3)
 
 
@@ -359,7 +357,7 @@ def test_bind_parameters() raises:
 
     # Test with list of parameters - one_row doesn't directly support List types like this
     # Instead we'll test parameter binding through the execute path
-    var s = db.one_row[get_int]("SELECT ?1 + ?2", [5, 10])
+    var s = db.one_row("SELECT ?1 + ?2", get_int, [5, 10])
     assert_equal(s, 15)
 
 
@@ -417,13 +415,13 @@ def test_utf16_conversion() raises:
     
     # TODO: pragma_update and pragma_query_value are not yet implemented
     # db.execute("PRAGMA encoding = 'UTF-16le'")
-    # var encoding = db.one_row[get_string]("PRAGMA encoding")
+    # var encoding = db.one_row("PRAGMA encoding", get_string)
     # assert_equal(encoding, "UTF-16le")
     
     db.execute_batch("CREATE TABLE foo(x TEXT)")
     var expected = "テスト"
     _ = db.execute("INSERT INTO foo(x) VALUES (?1)", [expected])
-    var actual = db.one_row[get_string]("SELECT x FROM foo")
+    var actual = db.one_row("SELECT x FROM foo", get_string)
     assert_equal(actual, expected)
 
 
@@ -649,7 +647,7 @@ def test_for_loop_without_error_does_not_raise() raises:
 def test_one_row_raises_step_error() raises:
     var db = Connection.open_in_memory()
     with assert_raises(contains="integer overflow"):
-        _ = db.one_row[_get_int]("SELECT abs(-9223372036854775808)")
+        _ = db.one_row("SELECT abs(-9223372036854775808)", _get_int)
     with assert_raises(contains="integer overflow"):
         _ = db.one_column[Int64]("SELECT abs(-9223372036854775808)")
 
@@ -658,20 +656,20 @@ def test_mapped_rows_collect_raises_transform_error() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 1 UNION ALL SELECT 'text' UNION ALL SELECT 3")
     with assert_raises(contains="FromSQLError.invalid_type"):
-        _ = stmt.query[_get_int]().collect()
+        _ = stmt.query(_get_int).collect()
 
 
 def test_mapped_rows_collect_raises_step_error() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare(OVERFLOW_ON_ROW_2)
     with assert_raises(contains="integer overflow"):
-        _ = stmt.query[_get_int]().collect()
+        _ = stmt.query(_get_int).collect()
 
 
 def test_mapped_rows_for_loop_stores_error() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 1 UNION ALL SELECT 'text' UNION ALL SELECT 3")
-    var mapped = stmt.query[_get_int]()
+    var mapped = stmt.query(_get_int)
     var seen = 0
     for _ in mapped:
         seen += 1
@@ -694,8 +692,8 @@ def test_statement_reusable_after_early_exit() raises:
     assert_true(stmt.exists())
     assert_true(stmt.exists())
     assert_true(stmt.exists())
-    assert_equal(stmt.one_row[_get_int](), 1)
-    assert_equal(stmt.one_row[_get_int](), 1)
+    assert_equal(stmt.one_row(_get_int), 1)
+    assert_equal(stmt.one_row(_get_int), 1)
     assert_equal(stmt.one_column[Int64](), 1)
 
 
@@ -706,7 +704,7 @@ def test_break_resets_statement() raises:
         assert_equal(row.get[Int64](0), 10)
         break
     # Binding would fail with SQLITE_MISUSE if the statement had been left mid-query.
-    var got = stmt.query[_get_int]([20]).collect()
+    var got = stmt.query(_get_int, [20]).collect()
     assert_equal(len(got), 2)
     assert_equal(got[0], 20)
     assert_equal(got[1], 21)

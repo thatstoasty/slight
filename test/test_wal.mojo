@@ -27,7 +27,7 @@ def test_wal_checkpoint_passive() raises:
         def get_count(r: Row) raises -> Int:
             return r.get[Int](0)
 
-        assert_equal(db.one_row[get_count]("SELECT COUNT(*) FROM t"), 50)
+        assert_equal(db.one_row("SELECT COUNT(*) FROM t", get_count), 50)
 
 
 def test_wal_checkpoint_v2_returns_sane_frame_counts() raises:

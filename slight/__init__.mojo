@@ -4,7 +4,7 @@ from slight.bind import BindIndex, Int, String, StringSpan, UInt
 from slight.checkpoint import CheckpointMode
 from slight.connection import Connection
 from slight.context import Context
-from slight.cursor import Cursor, CursorRows
+from slight.experimental import Cursor, CursorRows
 from slight.flags import OpenFlag
 from slight.functions import FunctionFlags
 from slight.hooks import PreupdateCase, UpdateOperation, Wal

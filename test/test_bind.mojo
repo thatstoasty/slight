@@ -27,7 +27,7 @@ def test_bind_index_with_int() raises:
     def get_id(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    var result = db.one_row[get_id]("SELECT id FROM test WHERE name = 'test_value'")
+    var result = db.one_row("SELECT id FROM test WHERE name = 'test_value'", get_id)
     assert_equal(result, 42)
 
 
@@ -56,7 +56,7 @@ def test_bind_index_with_string() raises:
     def get_name(r: Row) raises -> String:
         return r.get[String](1)
 
-    var result = db.one_row[get_name]("SELECT * FROM test WHERE id = 123")
+    var result = db.one_row("SELECT * FROM test WHERE id = 123", get_name)
     assert_equal(result, "hello")
 
 

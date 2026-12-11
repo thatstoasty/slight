@@ -2,7 +2,7 @@
 
 Measures the cost of:
 - Raw row scan        — `stmt.query()` iterating rows and reading columns by index.
-- Closure mapping     — `stmt.query[transform]()` mapping each row via an explicit function.
+- Closure mapping     — `stmt.query(transform)` mapping each row via an explicit function.
 - Struct reflection   — `stmt.query[T]()` mapping each row via struct reflection.
 - one_row             — single-row convenience path on `Connection`.
 
@@ -70,7 +70,7 @@ def bench_query_mapped(mut b: Bencher, conn: MutExternalPointer[Connection]) rai
 
     def do() raises {imm conn}:
         var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
-        for _ in stmt.query[_to_query_row]():
+        for _ in stmt.query(_to_query_row):
             pass
 
     b.iter(do)
@@ -91,6 +91,6 @@ def bench_one_row(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
     """Fetch one row by id via `Connection.one_row`."""
 
     def do() raises {imm conn}:
-        _ = conn[].one_row[_to_query_row]("SELECT id, name, value FROM t WHERE id = 100")
+        _ = conn[].one_row("SELECT id, name, value FROM t WHERE id = 100", _to_query_row)
 
     b.iter(do)

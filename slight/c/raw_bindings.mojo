@@ -1,5 +1,6 @@
 """Raw `extern "C"` FFI declarations matching `sqlite3.h`, loaded via `DLHandle`."""
 from std import os
+from std.memory import MutOpaquePointer, ImmOpaquePointer
 from slight.c.types import (
     ImmExternalPointer,
     MutExternalPointer,
@@ -3765,9 +3766,9 @@ struct _sqlite3(Movable):
         return self._sqlite3_db_readonly(db, zDbName)
 
     def sqlite3_txn_state[
-        conn_origin: ImmOrigin, //
+        conn_origin: ImmOrigin, schema_origin: ImmOrigin, //
     ](
-        self, db: ImmPointer[sqlite3_connection, conn_origin], zSchema: Optional[ImmExternalPointer[c_char]]
+        self, db: ImmPointer[sqlite3_connection, conn_origin], zSchema: Optional[ImmPointer[c_char, schema_origin]]
     ) raises FunctionUnavailableError -> c_int:
         """Determine The Transaction State Of A Database.
 

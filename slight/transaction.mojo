@@ -223,21 +223,22 @@ struct Transaction[conn_origin: MutOrigin](Movable):
 
     def one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> T:
+    ](self, var sql: String, var transform: F, params: P = ()) raises -> T:
         """Executes a SQL query and returns a single row, using the underlying connection.
 
         Thin forwarding method to `Connection.one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -246,25 +247,26 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         Raises:
             Error: If the query fails or does not return exactly one row.
         """
-        return self.conn[].one_row[transform](sql^, params)
+        return self.conn[].one_row(sql^, transform^, params)
 
     def maybe_one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises SlightError -> Optional[T]:
+    ](self, var sql: String, var transform: F, params: P = ()) raises SlightError -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Thin forwarding method to `Connection.maybe_one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -273,7 +275,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         Raises:
             Error: If the query fails.
         """
-        return self.conn[].maybe_one_row[transform](sql^, params)
+        return self.conn[].maybe_one_row(sql^, transform^, params)
 
     def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> T:
         """Fetches a single column from the first row of the result set, using the underlying connection.
@@ -515,21 +517,22 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
 
     def one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> T:
+    ](self, var sql: String, var transform: F, params: P = ()) raises -> T:
         """Executes a SQL query and returns a single row, using the underlying connection.
 
         Thin forwarding method to `Connection.one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -538,25 +541,26 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         Raises:
             Error: If the query fails or does not return exactly one row.
         """
-        return self.conn[].one_row[transform](sql^, params)
+        return self.conn[].one_row(sql^, transform^, params)
 
     def maybe_one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> Optional[T]:
+    ](self, var sql: String, var transform: F, params: P = ()) raises -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Thin forwarding method to `Connection.maybe_one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -565,7 +569,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         Raises:
             Error: If the query fails.
         """
-        return self.conn[].maybe_one_row[transform](sql^, params)
+        return self.conn[].maybe_one_row(sql^, transform^, params)
 
     def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> T:
         """Fetches a single column from the first row of the result set, using the underlying connection.

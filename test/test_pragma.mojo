@@ -13,48 +13,55 @@ def test_pragma_query_value() raises:
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
     
-    var user_version = db.pragma_query_value[get_int]("user_version")
+    var user_version = db.pragma_query_value("user_version", get_int)
     assert_equal(user_version, 0)
 
 
-# def test_pragma_query_no_schema() raises:
-#     """Test querying pragma without schema name."""
-#     var db = Connection.open_in_memory()
-#     var user_version: Int = -1
-    
-#     @parameter
-#     def set_version(r: Row) raises:
-#         user_version = r.get[Int](0)
-    
-#     db.pragma_query[callback=set_version]("user_version")
-#     assert_equal(user_version, 0)
+def test_pragma_query_no_schema() raises:
+    """Test querying pragma without schema name."""
+    var db = Connection.open_in_memory()
+    var user_version: Int = -1
+
+    def set_version(r: Row) raises {mut user_version}:
+        user_version = r.get[Int](0)
+
+    db.pragma_query(None, "user_version", set_version)
+    assert_equal(user_version, 0)
 
 
-# def test_pragma_query_with_schema() raises:
-#     """Test querying pragma with schema name."""
-#     var db = Connection.open_in_memory()
-#     var user_version: Int = -1
-    
-#     @parameter
-#     def set_version(r: Row) raises:
-#         user_version = r.get[Int](0)
-    
-#     db.pragma_query[callback=set_version]("main", "user_version")
-#     assert_equal(user_version, 0)
+def test_pragma_query_with_schema() raises:
+    """Test querying pragma with schema name."""
+    var db = Connection.open_in_memory()
+    var user_version: Int = -1
+
+    def set_version(r: Row) raises {mut user_version}:
+        user_version = r.get[Int](0)
+
+    db.pragma_query("main", "user_version", set_version)
+    assert_equal(user_version, 0)
 
 
-# def test_pragma() raises:
-#     """Test pragma with argument (table_info)."""
-#     var db = Connection.open_in_memory()
-#     var columns = List[String]()
-    
-#     @parameter
-#     def collect_column(r: Row) raises:
-#         var column = r.get[String](1)
-#         columns.append(column)
-    
-#     db.pragma[callback=collect_column]("table_info", "sqlite_master")
-#     assert_equal(len(columns), 5)
+def test_pragma() raises:
+    """Test pragma with argument (table_info)."""
+    var db = Connection.open_in_memory()
+    var columns = List[String]()
+
+    def collect_column(r: Row) raises {mut columns}:
+        columns.append(r.get[String](1))
+
+    db.pragma("table_info", "sqlite_master", collect_column)
+    assert_equal(len(columns), 5)
+
+
+def test_pragma_callback_error_is_wrapped() raises:
+    """An error raised by the callback surfaces as a `RowTransformError`."""
+    var db = Connection.open_in_memory()
+
+    def fail(r: Row) raises:
+        raise Error("boom")
+
+    with assert_raises(contains="boom"):
+        db.pragma_query(None, "user_version", fail)
 
 
 def test_pragma_func() raises:
@@ -80,7 +87,7 @@ def test_pragma_update() raises:
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
     
-    var user_version = db.pragma_query_value[get_int]("user_version")
+    var user_version = db.pragma_query_value("user_version", get_int)
     assert_equal(user_version, 1)
 
 
@@ -91,9 +98,9 @@ def test_pragma_update_and_check() raises:
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
     
-    var journal_mode = db.pragma_update_and_check[get_string](
+    var journal_mode = db.pragma_update_and_check(
         "journal_mode", "OFF"
-    )
+    , get_string)
     # Result may be "off" or "memory" depending on SQLite version and build
     assert_true(
         journal_mode == "off" or journal_mode == "memory",
@@ -101,9 +108,9 @@ def test_pragma_update_and_check() raises:
     )
     
     # Second call to ensure consistency
-    var mode2 = db.pragma_update_and_check[get_string](
+    var mode2 = db.pragma_update_and_check(
         "journal_mode", "OFF"
-    )
+    , get_string)
     assert_true(
         mode2 == "off" or mode2 == "memory",
         String(t"Unexpected journal mode: {mode2}")
@@ -145,7 +152,7 @@ def test_locking_mode() raises:
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
     
-    var mode = db.pragma_query_value[get_string]("locking_mode")
+    var mode = db.pragma_query_value("locking_mode", get_string)
     assert_equal(mode, "exclusive")
 
 
@@ -285,7 +292,7 @@ def test_sql_builder_owned_value() raises:
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    assert_equal(db.pragma_query_value[get_int]("user_version"), 42)
+    assert_equal(db.pragma_query_value("user_version", get_int), 42)
 
 
 def main() raises:

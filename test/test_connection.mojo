@@ -135,7 +135,7 @@ def test_open_failure() raises:
 #         assert_equal(row.get[String](1), "Alice")
 
 #     stmt = db.prepare(select_user_query)
-#     var employee = stmt.one_row[transform_row](["Bob"])
+#     var employee = stmt.one_row(transform_row, ["Bob"])
 #     assert_equal(employee.id, 1)
 #     assert_equal(employee.name, "Bob")
 
@@ -209,7 +209,7 @@ def test_execute() raises:
     db.execute_batch("CREATE TABLE foo(x INTEGER)")
     assert_equal(db.execute("INSERT INTO foo(x) VALUES (?1)", [1]), 1)
     assert_equal(db.execute("INSERT INTO foo(x) VALUES (?1)", [2]), 1)
-    assert_equal(db.one_row[get_int]("SELECT SUM(x) FROM foo"), 3)
+    assert_equal(db.one_row("SELECT SUM(x) FROM foo", get_int), 3)
 
 
 def test_insert_bytes() raises:
@@ -324,7 +324,7 @@ def test_mapped_rows_collect() raises:
     INSERT INTO foo VALUES(3, 'c');""")
 
     var stmt = db.prepare("SELECT x, y FROM foo ORDER BY x")
-    var results = stmt.query[lambda (r: Row) raises -> String: r.get[String](1)]().collect()
+    var results = stmt.query(lambda (r: Row) raises -> String: r.get[String](1)).collect()
     assert_equal(len(results), 3)
     assert_equal(results[0], "a")
     assert_equal(results[1], "b")
@@ -373,17 +373,17 @@ def test_query_row() raises:
         return r.get[Int64](0)
 
     db.execute_batch(sql)
-    assert_equal(db.one_row[get_int64]("SELECT SUM(x) FROM foo"), 10)
+    assert_equal(db.one_row("SELECT SUM(x) FROM foo", get_int64), 10)
     
     # This should return no rows error
     with assert_raises(contains="QueryReturnedNoRowsError"):
-        _ = db.one_row[get_int64]("SELECT x FROM foo WHERE x > 5")
+        _ = db.one_row("SELECT x FROM foo WHERE x > 5", get_int64)
     
     with assert_raises():
-        _ = db.one_row[get_int64]("NOT A PROPER QUERY; test123")
+        _ = db.one_row("NOT A PROPER QUERY; test123", get_int64)
     
     with assert_raises():
-        _ = db.one_row[get_int64]("SELECT 1; SELECT 2;")
+        _ = db.one_row("SELECT 1; SELECT 2;", get_int64)
 
 
 def test_one_column() raises:
@@ -415,22 +415,22 @@ def test_maybe_one_row() raises:
         return r.get[Int](0)
 
     # Hit case.
-    var hit = db.maybe_one_row[get_int]("SELECT x FROM foo WHERE x = ?1", [1])
+    var hit = db.maybe_one_row("SELECT x FROM foo WHERE x = ?1", get_int, [1])
     assert_true(hit)
     assert_equal(hit.value(), 1)
 
     # Miss case: returns None instead of raising.
-    var miss = db.maybe_one_row[get_int]("SELECT x FROM foo WHERE x > 100")
+    var miss = db.maybe_one_row("SELECT x FROM foo WHERE x > 100", get_int)
     assert_false(Bool(miss))
 
     # Statement.maybe_one_row should behave the same.
     var stmt = db.prepare("SELECT x FROM foo WHERE x = ?1")
-    var stmt_hit = stmt.maybe_one_row[get_int]([2])
+    var stmt_hit = stmt.maybe_one_row(get_int, [2])
     assert_true(stmt_hit)
     assert_equal(stmt_hit.value(), 2)
 
     var stmt2 = db.prepare("SELECT x FROM foo WHERE x > ?1")
-    var stmt_miss = stmt2.maybe_one_row[get_int]([100])
+    var stmt_miss = stmt2.maybe_one_row(get_int, [100])
     assert_false(Bool(stmt_miss))
 
 
@@ -439,10 +439,10 @@ def test_pragma_query_row() raises:
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
 
-    var mode = db.one_row[get_string]("PRAGMA journal_mode")
+    var mode = db.one_row("PRAGMA journal_mode", get_string)
     assert_equal(mode, "memory")
     
-    var mode2 = db.one_row[get_string]("PRAGMA journal_mode=off")
+    var mode2 = db.one_row("PRAGMA journal_mode=off", get_string)
     # Note: system SQLite behavior may vary
     assert_true(mode2 == "memory" or mode2 == "off")
 
@@ -612,7 +612,7 @@ def test_dynamic() raises:
         return None
     
     db.execute_batch(sql)
-    _ = db.one_row[check_columns]("SELECT * FROM foo")
+    _ = db.one_row("SELECT * FROM foo", check_columns)
 
 
 def test_params() raises:
@@ -621,12 +621,12 @@ def test_params() raises:
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
     
-    var result = db.one_row[get_int]("""
+    var result = db.one_row("""
     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
     ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
     ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
     ?31, ?32, ?33, ?34
-    """, [
+    """, get_int, [
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     ]

@@ -37,7 +37,7 @@
 #     var db = Connection.open_in_memory()
 #     db.execute_batch("CREATE TABLE t (v TEXT)")
 #     _ = db.execute("INSERT INTO t VALUES (?1)", [Value(None)])
-#     var v = db.one_row[get_value]("SELECT v FROM t")
+#     var v = db.one_row("SELECT v FROM t", get_value)
 #     assert_true(v.is_null())
 
 
@@ -46,7 +46,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v INTEGER)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [Value(Int64(42))])
-# #     assert_equal(db.one_row[get_int64]("SELECT v FROM t"), Int64(42))
+# #     assert_equal(db.one_row("SELECT v FROM t", get_int64), Int64(42))
 
 
 # # def test_to_sql_uint() raises:
@@ -54,7 +54,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v INTEGER)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [Value(UInt64(99))])
-# #     assert_equal(db.one_row[get_int64]("SELECT v FROM t"), Int64(99))
+# #     assert_equal(db.one_row("SELECT v FROM t", get_int64), Int64(99))
 
 
 # # def test_to_sql_float() raises:
@@ -62,7 +62,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v REAL)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [Value(Float64(3.14))])
-# #     assert_equal(db.one_row[get_float64]("SELECT v FROM t"), Float64(3.14))
+# #     assert_equal(db.one_row("SELECT v FROM t", get_float64), Float64(3.14))
 
 
 # # def test_to_sql_string() raises:
@@ -70,7 +70,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v TEXT)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [Value(String("hello"))])
-# #     assert_equal(db.one_row[get_string]("SELECT v FROM t"), "hello")
+# #     assert_equal(db.one_row("SELECT v FROM t", get_string), "hello")
 
 
 # # def test_to_sql_bool_true() raises:
@@ -78,7 +78,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v INTEGER)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [Value(True)])
-# #     assert_equal(db.one_row[get_int64]("SELECT v FROM t"), Int64(1))
+# #     assert_equal(db.one_row("SELECT v FROM t", get_int64), Int64(1))
 
 
 # # def test_to_sql_bool_false() raises:
@@ -86,7 +86,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v INTEGER)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [Value(False)])
-# #     assert_equal(db.one_row[get_int64]("SELECT v FROM t"), Int64(0))
+# #     assert_equal(db.one_row("SELECT v FROM t", get_int64), Int64(0))
 
 
 # # def test_to_sql_object_raises() raises:
@@ -116,7 +116,7 @@
 # #     """SQLite NULL column deserializes to JSON Null."""
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v TEXT); INSERT INTO t VALUES (NULL)")
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_null())
 
 
@@ -124,7 +124,7 @@
 # #     """SQLite INTEGER column deserializes to JSON Int64 number."""
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (7)")
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_int())
 # #     assert_equal(v.int(), Int64(7))
 
@@ -133,7 +133,7 @@
 # #     """SQLite REAL column deserializes to JSON Float64 number."""
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v REAL); INSERT INTO t VALUES (2.5)")
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_float())
 # #     assert_equal(v.float(), Float64(2.5))
 
@@ -144,7 +144,7 @@
 # #     # Store the JSON text '"world"' (with surrounding double quotes).
 # #     db.execute_batch("CREATE TABLE t (v TEXT)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [String('"world"')])
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_string())
 # #     assert_equal(v.string(), "world")
 
@@ -153,7 +153,7 @@
 # #     """SQLite TEXT 'null' deserializes to JSON Null."""
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('null')")
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_null())
 
 
@@ -161,7 +161,7 @@
 # #     """SQLite TEXT 'true' deserializes to JSON Bool true."""
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('true')")
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_bool())
 # #     assert_true(v.bool())
 
@@ -171,7 +171,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v TEXT)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [String('{"x":1}')])
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_object())
 # #     assert_equal(v.object()["x"].int(), Int64(1))
 
@@ -181,7 +181,7 @@
 # #     var db = Connection.open_in_memory()
 # #     db.execute_batch("CREATE TABLE t (v TEXT)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [String("[10,20]")])
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_array())
 # #     assert_equal(len(v.array()), 2)
 # #     assert_equal(v.array()[0].int(), Int64(10))
@@ -194,7 +194,7 @@
 # #     db.execute_batch("CREATE TABLE t (v TEXT)")
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [String("not-json")])
 # #     with assert_raises():
-# #         _ = db.one_row[get_value]("SELECT v FROM t")
+# #         _ = db.one_row("SELECT v FROM t", get_value)
 
 
 # # def test_roundtrip_object_via_to_string() raises:
@@ -204,7 +204,7 @@
 # #     var obj = Value(parse_string='{"score":99}')
 # #     # Serialize to JSON string first (required for Object/Array).
 # #     _ = db.execute("INSERT INTO t VALUES (?1)", [to_string(obj)])
-# #     var v = db.one_row[get_value]("SELECT v FROM t")
+# #     var v = db.one_row("SELECT v FROM t", get_value)
 # #     assert_true(v.is_object())
 # #     assert_equal(v.object()["score"].int(), Int64(99))
 

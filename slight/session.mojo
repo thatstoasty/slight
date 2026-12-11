@@ -708,7 +708,7 @@ struct ChangeSetItem(Movable):
                     new_values.append(Optional(_owned_value(v.value())) if v else None)
             case _:
                 pass
-            
+
         return ChangeSetChange(
             table_name=op.table_name.copy(),
             code=op.code,
@@ -1178,7 +1178,7 @@ struct Session[conn: MutOrigin](Movable):
 
         guard case .some(errmsg) = maybe_errmsg else:
             raise self.connection[].decode_error(rc)
-        
+
         var msg = String(CStringSpan(unsafe_from_ptr=errmsg))
         sqlite_ffi()[].free(errmsg.unsafe_bitcast[NoneType]())
         raise SqliteError(rc, msg^)

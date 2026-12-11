@@ -35,12 +35,12 @@ def main() raises:
         loading^.disable_extension_loading()
 
     # 2. Use. Whatever the extension registered stays available after loading is disabled.
-    print(conn.one_row[get_text]("SELECT greet('world')"))
-    print(conn.one_row[get_text]("SELECT greet(?)", ("slight",)))
+    print(conn.one_row("SELECT greet('world')", get_text))
+    print(conn.one_row("SELECT greet(?)", get_text, ("slight",)))
 
     # With loading disabled, SQL can't pull in more libraries.
     try:
-        _ = conn.one_row[get_text](String(t"SELECT load_extension('{path}')"))
+        _ = conn.one_row(String(t"SELECT load_extension('{path}')"), get_text)
     except e:
         print("load_extension() from SQL is refused:", e)
 
@@ -52,6 +52,6 @@ def main() raises:
     # A new connection starts without the extension.
     var fresh = Connection.open_in_memory()
     try:
-        _ = fresh.one_row[get_text]("SELECT greet('again')")
+        _ = fresh.one_row("SELECT greet('again')", get_text)
     except e:
         print("After closing, a new connection has no greet():", e)

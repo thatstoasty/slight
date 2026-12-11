@@ -22,7 +22,7 @@ def test_backup_to_copies_table_contents() raises:
     def get_count(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    assert_equal(dst.one_row[get_count]("SELECT COUNT(*) FROM t"), 3)
+    assert_equal(dst.one_row("SELECT COUNT(*) FROM t", get_count), 3)
 
 
 def test_backup_incremental_step() raises:
@@ -47,7 +47,7 @@ def test_backup_incremental_step() raises:
     def get_count(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    assert_equal(dst.one_row[get_count]("SELECT COUNT(*) FROM t"), 200)
+    assert_equal(dst.one_row("SELECT COUNT(*) FROM t", get_count), 200)
     assert_true(steps > 0)
 
 

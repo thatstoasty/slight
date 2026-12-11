@@ -81,7 +81,7 @@ def test_aggregate_sum() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT my_sum(value) FROM numbers"), 15)
+    assert_equal(db.one_row("SELECT my_sum(value) FROM numbers", get_int), 15)
 
 
 def test_aggregate_count() raises:
@@ -96,7 +96,7 @@ def test_aggregate_count() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT my_count(value) FROM numbers"), 5)
+    assert_equal(db.one_row("SELECT my_count(value) FROM numbers", get_int), 5)
 
 
 def test_aggregate_concat() raises:
@@ -118,7 +118,7 @@ def test_aggregate_concat() raises:
     def get_text(row: Row) raises -> String:
         return row.get[String](0)
 
-    assert_equal(db.one_row[get_text]("SELECT my_concat(word) FROM words"), "foo,bar,baz")
+    assert_equal(db.one_row("SELECT my_concat(word) FROM words", get_text), "foo,bar,baz")
 
 
 def test_aggregate_empty_table() raises:
@@ -134,7 +134,7 @@ def test_aggregate_empty_table() raises:
         return row.get[Optional[Int64]](0)
 
     # Aggregate over 0 rows — xFinal is called without any xStep, so `sum_init` supplies the accumulator.
-    assert_equal(db.one_row[get_optional_int]("SELECT my_sum(value) FROM empty_table").value(), 0)
+    assert_equal(db.one_row("SELECT my_sum(value) FROM empty_table", get_optional_int).value(), 0)
 
 
 def offset_init(mut ctx: Context) raises -> Int64:
@@ -179,7 +179,7 @@ def test_aggregate_non_trivial_accumulator_per_group() raises:
     db.create_aggregate_function[concat_init, concat_step, concat_finalize]("my_concat", n_arg=1)
 
     var stmt = db.prepare("SELECT my_concat(value) FROM t GROUP BY grp ORDER BY grp")
-    var results = stmt.query[lambda (r: Row) raises -> String: r.get[String](0)]().collect()
+    var results = stmt.query(lambda (r: Row) raises -> String: r.get[String](0)).collect()
     assert_equal(len(results), 2)
     assert_equal(results[0], "x,y")
     assert_equal(results[1], "z")
@@ -232,7 +232,7 @@ def test_aggregate_with_filter() raises:
 
     # Sum of values > 3: 4 + 5 = 9
     assert_equal(
-        db.one_row[get_int]("SELECT my_sum(value) FROM numbers WHERE value > 3"),
+        db.one_row("SELECT my_sum(value) FROM numbers WHERE value > 3", get_int),
         9,
     )
 

@@ -69,7 +69,7 @@ def test_shared_cache_open() raises:
         return r.get[Int](0)
 
     # db2 should see the table and data created by db1.
-    var result = db2.one_row[get_int]("SELECT x FROM bar")
+    var result = db2.one_row("SELECT x FROM bar", get_int)
     assert_equal(result, 1)
 
     # Keep db1 alive until after the query — ASAP destruction would
@@ -116,7 +116,7 @@ def test_shared_cache_locked() raises:
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    var result = db2.one_row[get_int]("SELECT SUM(x) FROM foo")
+    var result = db2.one_row("SELECT SUM(x) FROM foo", get_int)
     assert_equal(result, 99)
 
 

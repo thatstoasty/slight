@@ -244,7 +244,7 @@ def main() raises:
     
     # Map rows to User structs
     var stmt = db.prepare("SELECT * FROM users")
-    for user in stmt.query[to_user]():
+    for user in stmt.query(to_user):
         print(user)
     
     # Reset the statement to get users using Struct reflection.
@@ -253,7 +253,7 @@ def main() raises:
         print(user)
     
     # Get a single row
-    var user = db.one_row[to_user]("SELECT * FROM users WHERE id = ?1", [1])
+    var user = db.one_row("SELECT * FROM users WHERE id = ?1", to_user, [1])
     print("Found:", user)
     
     # Get a single column from a single row, without a transform function
@@ -261,7 +261,7 @@ def main() raises:
     print("Count:", count)
     
     # Get a single row that may not exist, without raising
-    var maybe_user = db.maybe_one_row[to_user]("SELECT * FROM users WHERE id = ?1", [99])
+    var maybe_user = db.maybe_one_row("SELECT * FROM users WHERE id = ?1", to_user, [99])
     if maybe_user:
         print("Found:", maybe_user.value())
     else:
@@ -395,7 +395,7 @@ def main() raises:
     def get_result(row: Row) raises -> Float64:
         return row.get[Float64](0)
 
-    print(db.one_row[get_result]("SELECT halve(10.0)"))  # 5.0
+    print(db.one_row("SELECT halve(10.0)", get_result))  # 5.0
 ```
 
 ### Aggregate Functions
@@ -434,7 +434,7 @@ def main() raises:
     def get_result(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    print(db.one_row[get_result]("SELECT my_sum(value) FROM numbers"))  # 6
+    print(db.one_row("SELECT my_sum(value) FROM numbers", get_result))  # 6
 ```
 
 ### Window Functions
@@ -487,7 +487,7 @@ def main() raises:
                my_sum(value) OVER (ORDER BY value ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
         FROM numbers
     """)
-    for row in stmt.query[get_row]():
+    for row in stmt.query(get_row):
         print(row)
     # Output: 1|1, 2|3, 3|5, 4|7, 5|9
 ```
@@ -1232,7 +1232,7 @@ def main() raises:
     print(stmt.column_source(0).value())    # ColumnSource(database=main, table=users, column=name)
 
     print(db.transaction_state() == TransactionState.none)  # True
-    print(db.db_name(0).value(), db.is_readonly())          # main False
+    print(db.db_name(0).value(), db.is_read_only())          # main False
 
     db.register_wal_hook(checkpoint_after_commit)  # Replaces automatic checkpointing.
 ```

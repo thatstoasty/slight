@@ -180,7 +180,7 @@ def example_transaction_behaviors() raises:
     def get_sum(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    var total = db.one_row[get_sum]("SELECT SUM(value) FROM data LIMIT 1;")
+    var total = db.one_row("SELECT SUM(value) FROM data LIMIT 1;", get_sum)
     print("Total sum:", total)
 
 

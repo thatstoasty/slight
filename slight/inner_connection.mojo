@@ -213,8 +213,7 @@ struct InnerConnection(
     def close(deinit self) -> SqliteResult:
         """Closes the SQLite connection, consuming this wrapper.
 
-        Prefer `try_close()` when outstanding SQLite resources may require the
-        caller to retry. If destruction proceeds after SQLITE_BUSY, SQLite still
+        If destruction proceeds after SQLITE_BUSY, SQLite still
         owns a live connection; module allocations are intentionally leaked so
         that SQLite cannot dereference freed module memory.
 
@@ -278,7 +277,7 @@ struct InnerConnection(
         return sqlite_ffi()[].last_insert_rowid(self.unsafe_ptr())
 
     def prepare(
-        mut self, var sql: String, flags: PrepFlag = PrepFlag.NONE
+        mut self, mut sql: String, flags: PrepFlag = PrepFlag.NONE
     ) raises SqliteError -> Tuple[Optional[MutExternalPointer[sqlite3_stmt]], UInt]:
         """Prepares an SQL statement for execution.
 
@@ -342,9 +341,7 @@ struct InnerConnection(
         var result = sqlite_ffi()[].db_config_int(self.unsafe_ptr(), option.value, value)
         return (result[0], result[1] != 0)
 
-    def transaction_state(
-        self, var db_name: Optional[String]
-    ) raises FunctionUnavailableError -> Optional[TransactionState]:
+    def transaction_state(self, mut db_name: Optional[String]) raises FunctionUnavailableError -> TransactionState:
         """Returns the transaction state of a database, or of the connection.
 
         Args:
@@ -358,7 +355,7 @@ struct InnerConnection(
         """
         return sqlite_ffi()[].txn_state(self.unsafe_ptr(), db_name)
 
-    def db_name(mut self, index: Int) -> Optional[String]:
+    def db_name(mut self, index: UInt) -> Optional[String]:
         """Returns the name of the attached database at `index` (0 is `main`, 1 is `temp`).
 
         Args:
@@ -367,12 +364,9 @@ struct InnerConnection(
         Returns:
             The name, or None if `index` is out of range.
         """
-        if index < 0:
+        guard case .some(name) = sqlite_ffi()[].db_name(self.unsafe_ptr(), c_int(index)) else:
             return None
-        var name = sqlite_ffi()[].db_name(self.unsafe_ptr(), c_int(index))
-        if not name:
-            return None
-        return String(StringSpan(unsafe_from_utf8=name.value()))
+        return String(StringSpan(unsafe_from_utf8=name))
 
     def release_memory(mut self) -> SqliteResult:
         """Frees as much of the connection's cache memory as possible.
@@ -393,7 +387,7 @@ struct InnerConnection(
         """
         return sqlite_ffi()[].db_cacheflush(self.unsafe_ptr())
 
-    def is_database_read_only(self, var database: String) raises Error -> Bool:
+    def is_database_read_only(self, mut database: String) raises -> Bool:
         """Checks if the specified database is opened in read-only mode.
 
         Args:

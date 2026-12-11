@@ -46,14 +46,6 @@ struct Sql(Movable, Writable):
         """
         writer.write(self.buf)
 
-    def as_string_span(self) -> StringSpan[origin_of(self.buf)]:
-        """Get the current SQL statement as a string slice.
-
-        Returns:
-            A string slice containing the SQL statement.
-        """
-        return StringSpan(self.buf)
-
     def push_pragma(mut self, pragma: StringSpan, schema: Optional[String] = None) raises InvalidPragmaKeywordError:
         """Push a PRAGMA statement prefix to the buffer.
 
