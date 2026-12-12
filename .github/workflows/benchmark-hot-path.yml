@@ -1,0 +1,58 @@
+name: Performance - Hot Path
+
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: Benchmark family to execute
+        required: true
+        type: choice
+        options:
+          - connection
+          - execute
+          - statement
+          - query
+          - transaction
+          - functions
+          - vtab
+
+permissions:
+  contents: read
+
+
+jobs:
+  hot-path:
+    name: Hot-path benchmarks (${{ inputs.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Set up Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.77.1
+          cache: true
+      - name: Run selected benchmark group
+        shell: bash
+        run: |
+          set -o pipefail
+          pixi run benchmarks-hot-path --group "${{ inputs.group }}" | tee "benchmark-hot-path-${{ inputs.group }}.txt"
+      - name: Collect benchmark metadata and structured samples
+        run: |
+          python3 scripts/collect_benchmark_data.py \
+            --report "benchmark-hot-path-${{ inputs.group }}.txt" \
+            --regime hot-path \
+            --group "${{ inputs.group }}" \
+            --metadata benchmark-environment.json \
+            --results benchmark-results.json
+      - name: Retain benchmark report
+        uses: actions/upload-artifact@v6
+        with:
+          name: benchmark-hot-path-${{ inputs.group }}
+          path: |
+            benchmark-hot-path-${{ inputs.group }}.txt
+            benchmark-environment.json
+            benchmark-results.json
+          if-no-files-found: error
+          retention-days: 30

@@ -5,6 +5,7 @@ from std.testing import assert_equal, assert_raises, TestSuite
 from std.ffi import c_int
 from slight import Connection, Row
 from slight.api import sqlite_ffi
+from slight.c.types import SQLITE_BUSY, SQLITE_OK
 
 
 def test_blob_read_matches_inserted_data() raises:
@@ -108,6 +109,23 @@ def test_blob_write_to_read_only_fails() raises:
     assert_equal(len(result), len(original))
     for i in range(len(original)):
         assert_equal(result[i], original[i])
+
+
+
+def test_blob_handle_blocks_retryable_connection_close() raises:
+    """A live incremental BLOB handle keeps its connection open until closed."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, data BLOB)")
+    var original: List[Byte] = [1, 2, 3, 4]
+    _ = db.execute("INSERT INTO t (id, data) VALUES (1, ?1)", [original.copy()])
+
+    var blob = db.blob_open("t", "data", 1)
+    assert_equal(db.try_close().value, SQLITE_BUSY)
+
+    # The failed close must leave the connection usable by its BLOB handle.
+    assert_equal(len(blob), len(original))
+    blob^.close()
+    assert_equal(db.try_close().value, SQLITE_OK)
 
 
 def main() raises:

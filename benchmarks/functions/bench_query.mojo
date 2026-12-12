@@ -6,13 +6,11 @@ Measures the cost of:
 - Struct reflection     — `stmt.query[T]()` mapping each row via struct reflection.
 - one_row              — single-row convenience path on `Connection`.
 
-Each `do()` closure builds its own 200-row table from scratch -- capturing a
-`Connection`/`Statement` from the outer function scope into the closure passed
-to `Bencher.iter` triggers a `SQLITE_MISUSE` crash specific to the benchmark
-harness, so table setup is included in every measurement here (mirroring how
-`bench_csvtab.mojo` rebuilds its virtual table on every iteration). Subtract
-`bench_query_raw_rows` from the others to estimate the relative cost of each
-mapping strategy over the same fixed table-setup cost.
+The harness creates and populates a fixed 200-row table before timing. Each
+iteration prepares a fresh statement against that unchanged table. Thus the
+measurements include statement preparation and row traversal/mapping, but
+exclude connection, schema, and data setup. The one-row case uses the same
+fixed dataset.
 
 Run from the workspace root::
 
@@ -64,56 +62,57 @@ def _to_query_row(row: Row) raises -> QueryRow:
 # ===----------------------------------------------------------------------=== #
 
 
-@parameter
-def bench_query_raw_rows(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then iterate all rows via `stmt.query()`,
-    reading columns by index."""
+def bench_query_raw_rows(mut b: Bencher, mut conn: Connection) raises:
+    """Iterate the harness's pre-populated 200-row table via `stmt.query()`,
+    reading columns by index. Statement preparation and row traversal are timed;
+    connection, schema, and data setup are excluded."""
 
-    @parameter
-    def do() raises:
+    @always_inline
+    def do() raises {mut conn}:
         var stmt = conn.prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
         for row in stmt.query():
             _ = row.get[Int](0)
             _ = row.get[String](1)
             _ = row.get[Float64](2)
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_query_mapped(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then map all rows into `QueryRow` via an
-    explicit closure."""
+def bench_query_mapped(mut b: Bencher, mut conn: Connection) raises:
+    """Map the harness's pre-populated 200-row table into `QueryRow` via an
+    explicit closure. Statement preparation and mapping are timed; connection,
+    schema, and data setup are excluded."""
 
-    @parameter
-    def do() raises:
+    @always_inline
+    def do() raises {mut conn}:
         var stmt = conn.prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
         for _ in stmt.query[_to_query_row]():
             pass
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_query_typed_reflection(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then map all rows into `QueryRow` via struct
-    reflection (`query[T]`)."""
+def bench_query_typed_reflection(mut b: Bencher, mut conn: Connection) raises:
+    """Map the harness's pre-populated 200-row table into `QueryRow` via struct
+    reflection (`query[T]`). Statement preparation and mapping are timed;
+    connection, schema, and data setup are excluded."""
 
-    @parameter
-    def do() raises:
+    @always_inline
+    def do() raises {mut conn}:
         var stmt = conn.prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
         for _ in stmt.query[QueryRow]():
             pass
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_one_row(mut b: Bencher, conn: Connection) raises:
-    """Build a 200-row table, then fetch one row via `Connection.one_row`."""
+def bench_one_row(mut b: Bencher, mut conn: Connection) raises:
+    """Fetch one row from the harness's pre-populated 200-row table via
+    `Connection.one_row`. Query preparation and retrieval are timed; connection,
+    schema, and data setup are excluded."""
 
-    @parameter
-    def do() raises:
+    @always_inline
+    def do() raises {mut conn}:
         _ = conn.one_row[_to_query_row]("SELECT id, name, value FROM t WHERE id = 100")
 
-    b.iter[do]()
+    b.iter(do)

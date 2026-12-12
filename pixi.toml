@@ -12,12 +12,15 @@ preview = ["pixi-build"]
 
 [tasks]
 tests = "sh -c 'find test -name \"test_*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
-benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
+benchmarks = "mojo -I . benchmarks/run.mojo --print-relative"
+benchmarks-core = "mojo -I . benchmarks/run.mojo --regime core"
+benchmarks-hot-path = "mojo -I . benchmarks/run.mojo --regime hot-path"
+benchmarks-extended = "mojo -I . benchmarks/run.mojo --regime extended"
 examples = "sh -c 'find examples -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
 test_readme_examples = "python3 utils/test_readme_examples.py"
 
 # Linting and Formatting
-lint_docs = "mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null ./slight"
+lint_docs = "python3 scripts/lint_docs.py"
 format = "mojo format slight --line-length 120"
 
 [package]

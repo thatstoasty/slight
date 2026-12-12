@@ -1,0 +1,82 @@
+name: Benchmark Harness Check
+
+on:
+  push:
+    paths:
+      - benchmarks/**
+      - scripts/collect_benchmark_data.py
+      - scripts/test_collect_benchmark_data.py
+      - scripts/test_compare_benchmark_commits.py
+      - scripts/compare_benchmark_commits.py
+      - scripts/benchmark_affected_groups.py
+      - scripts/test_benchmark_affected_groups.py
+      - .github/workflows/benchmark-regression.yml
+      - .github/workflows/benchmark-core.yml
+      - .github/workflows/benchmark-hot-path.yml
+      - .github/workflows/benchmark-extended.yml
+      - pixi.toml
+      - pixi.lock
+      - .github/workflows/benchmark-harness.yml
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - benchmarks/**
+      - scripts/collect_benchmark_data.py
+      - scripts/test_collect_benchmark_data.py
+      - scripts/test_compare_benchmark_commits.py
+      - scripts/compare_benchmark_commits.py
+      - scripts/benchmark_affected_groups.py
+      - scripts/test_benchmark_affected_groups.py
+      - .github/workflows/benchmark-regression.yml
+      - .github/workflows/benchmark-core.yml
+      - .github/workflows/benchmark-hot-path.yml
+      - .github/workflows/benchmark-extended.yml
+      - pixi.toml
+      - pixi.lock
+      - .github/workflows/benchmark-harness.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-harness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: Compile benchmark harness (Linux x86-64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Set up Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.77.1
+          cache: true
+      - name: Validate benchmark data collector and sample parser
+        run: |
+          python3 -m py_compile scripts/collect_benchmark_data.py scripts/test_collect_benchmark_data.py scripts/compare_benchmark_commits.py scripts/test_compare_benchmark_commits.py scripts/benchmark_affected_groups.py scripts/test_benchmark_affected_groups.py
+          python3 -m unittest scripts/test_collect_benchmark_data.py scripts/test_compare_benchmark_commits.py scripts/test_benchmark_affected_groups.py
+          python3 scripts/compare_benchmark_commits.py --help >/dev/null
+      - name: Compile benchmark harness without executing benchmarks
+        run: pixi run mojo build -I . benchmarks/run.mojo -o /tmp/slight-benchmark-runner
+      - name: Validate benchmark regime and group CLI without running benchmarks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for regime in core extended; do
+            pixi run mojo -I . benchmarks/run.mojo --regime "$regime" --validate-only
+          done
+          for group in connection execute statement query transaction functions vtab; do
+            pixi run mojo -I . benchmarks/run.mojo --regime hot-path --group "$group" --validate-only
+          done
+          if pixi run mojo -I . benchmarks/run.mojo --regime invalid --validate-only; then
+            echo "Invalid benchmark regime was accepted" >&2
+            exit 1
+          fi
+          if pixi run mojo -I . benchmarks/run.mojo --regime hot-path --validate-only; then
+            echo "Hot-path regime accepted a missing group" >&2
+            exit 1
+          fi

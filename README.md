@@ -101,6 +101,100 @@ The library is resolved in this order:
 2. **Environment variable** (`SQLITE_LIB_PATH`) — checked if no compilation argument was provided
 3. **Default path** (`.pixi/envs/default/lib/libsqlite3.dylib` or `.so`) — used as a fallback
 
+## Performance benchmarking
+
+Performance benchmarks are separate from ordinary build and correctness CI.
+The project provides Core, Hot-path, and Extended diagnostic regimes, plus a
+push-triggered same-runner regression comparison for benchmark-relevant changes
+to `main`. The benchmark harness has its own compile and validation workflow;
+it does not execute timing benchmarks.
+
+See **[Performance benchmarking](docs/performance-benchmarks.md)** for the
+workload inventory, measurement boundaries, run schedules, platform coverage,
+artifact contents, affected-group mapping, comparison methodology, regression
+thresholds, and local commands.
+
+## Connection Shutdown
+
+SQLite connection shutdown has two distinct APIs:
+
+- `try_close()` attempts `sqlite3_close()` **without consuming the wrapper**.
+  It returns SQLite's result code. If SQLite returns `SQLITE_BUSY`, the
+  connection remains open and the same wrapper can be used to release
+  outstanding resources and retry.
+- `close()` consumes the wrapper and returns SQLite's result code. It is
+  therefore a final, non-retryable operation: if it returns anything other
+  than `SQLITE_OK`, the native SQLite connection has not been closed, but the
+  wrapper has nevertheless been consumed. Use this only when the caller does
+  not need to recover from a failed close.
+
+Prefer `try_close()` whenever failure is possible or recovery matters:
+
+```mojo
+from slight.connection import Connection
+from slight.result import SQLite3Result
+
+def main() raises:
+    var db = Connection.open_in_memory()
+
+    # Release statements, BLOB handles and backup handles before shutdown.
+    var result = db.try_close()
+    if result != SQLite3Result.OK:
+        raise Error(t"Could not close SQLite connection: {result}")
+```
+
+A failed `try_close()` leaves the wrapper and native connection available;
+release the outstanding SQLite resources and call `try_close()` again.
+Whether a particular child-resource lifetime can coexist with a close attempt
+is also constrained by the Mojo ownership/origin model. Raw-pointer and other
+unsafe escape hatches can bypass those constraints, so callers using them
+must manage native resource lifetimes explicitly.
+
+The destructor calls the consuming `close()` and cannot report or retry its
+result. If that close fails, SQLite still has a live native connection but
+the wrapper is gone. The implementation deliberately does not free the
+connection handle or virtual-table module allocations that SQLite may still
+reference; those allocations are leaked rather than risking use-after-free.
+This is a last-resort safety measure, not a substitute for explicitly
+checking `try_close()` when shutdown success matters.
+
+More generally, SQLite result codes describe operational outcomes and should
+be handled as results, not treated as assertions merely because an operation
+cannot currently complete. Assertions are reserved for violated internal
+invariants; debug assertions are development-time diagnostics and are not a
+replacement for runtime error handling.
+
+### Shutdown regression coverage
+
+The connection tests exercise both shutdown contracts:
+
+- A retryable close returns `SQLITE_BUSY` while a native statement is outstanding,
+  leaves the wrapper usable, and succeeds after that statement is finalized.
+- A successful `try_close()` is idempotent while the wrapper remains alive.
+- A successful consuming `close()` reports `SQLITE_OK`.
+- A failed consuming `close()` reports `SQLITE_BUSY` without invalidating the
+  native connection or the outstanding statement.
+
+These cases are tested because SQLite resource lifetimes are runtime conditions,
+not necessarily programming errors. Returning SQLite's result lets callers
+release outstanding resources and recover. The consuming API is deliberately
+different: it transfers no opportunity to retry, so its failure path must
+preserve any native state SQLite may still reference. The tests retain the raw
+native handle solely to clean up after verifying that behaviour.
+
+The virtual-table test registers a module, forces a retryable
+`SQLITE_BUSY` close with an independently owned native statement, and then
+queries the virtual table successfully before retrying shutdown. This verifies
+that the module allocation remains alive while SQLite still owns a live
+connection and may invoke its callbacks.
+
+The BLOB lifecycle test opens an incremental BLOB, verifies that its live
+handle prevents connection closure, closes the BLOB, and retries successfully.
+The backup lifecycle test similarly verifies that an active incremental backup
+keeps both source and destination connections open until the backup is
+finished. These tests make the resource-lifetime contract explicit at each
+public handle boundary.
+
 ## Quick Start
 
 ### Opening a Connection
