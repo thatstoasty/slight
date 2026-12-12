@@ -697,17 +697,23 @@ struct ChangeSetItem(Movable):
         var old_values = List[Optional[Value]]()
         var new_values = List[Optional[Value]]()
         # sqlite3changeset_old is only allowed for an UPDATE or DELETE, and _new for an INSERT or UPDATE.
+        var has_old = True
+        var has_new = True
         match op.code:
             case .insert:
-                for i in range(op.column_count):
-                    var v = self.old_value(i)
-                    old_values.append(Optional(_owned_value(v.value())) if v else None)
+                has_old = False
             case .delete:
-                for i in range(op.column_count):
-                    var v = self.new_value(i)
-                    new_values.append(Optional(_owned_value(v.value())) if v else None)
+                has_new = False
             case _:
                 pass
+        if has_old:
+            for i in range(op.column_count):
+                var v = self.old_value(i)
+                old_values.append(Optional(_owned_value(v.value())) if v else None)
+        if has_new:
+            for i in range(op.column_count):
+                var v = self.new_value(i)
+                new_values.append(Optional(_owned_value(v.value())) if v else None)
 
         return ChangeSetChange(
             table_name=op.table_name.copy(),

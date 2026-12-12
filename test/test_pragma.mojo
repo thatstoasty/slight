@@ -258,7 +258,7 @@ struct Computed(Copyable, Movable):
 
 
 __extension Computed(ToSQL):
-    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
         if self.kind == 0:
             return Value()
         elif self.kind == 1:

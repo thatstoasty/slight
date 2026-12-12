@@ -692,8 +692,11 @@ def test_statement_reusable_after_early_exit() raises:
     assert_true(stmt.exists())
     assert_true(stmt.exists())
     assert_true(stmt.exists())
-    assert_equal(stmt.one_row(_get_int), 1)
-    assert_equal(stmt.one_row(_get_int), 1)
+    # `one_row` stops after the second row to report it, which also leaves the statement mid-query.
+    with assert_raises(contains="more_than_one_row"):
+        _ = stmt.one_row(_get_int)
+    with assert_raises(contains="more_than_one_row"):
+        _ = stmt.one_row(_get_int)
     assert_equal(stmt.one_column[Int64](), 1)
 
 
@@ -789,9 +792,9 @@ def test_integer_boundaries_are_accepted() raises:
 
 def test_unsigned_above_int64_max_is_rejected_when_binding() raises:
     var db = Connection.open_in_memory()
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="ToSQLError.out_of_range"):
         _ = db.one_column[Int64]("SELECT ?1", (UInt64.max,))
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="ToSQLError.out_of_range"):
         _ = db.one_column[Int64]("SELECT ?1", (UInt64(Int64.max) + 1,))
     assert_equal(db.one_column[Int64]("SELECT ?1", (UInt64(Int64.max),)), Int64.max)
     assert_equal(db.one_column[Int64]("SELECT ?1", (UInt32.max,)), Int64(UInt32.max))
@@ -810,13 +813,13 @@ def test_wide_integers_bind_when_in_int64_range() raises:
 
 def test_wide_integers_outside_int64_are_rejected_when_binding() raises:
     var db = Connection.open_in_memory()
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="ToSQLError.out_of_range"):
         _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.max) + 1,))
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="ToSQLError.out_of_range"):
         _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.min) - 1,))
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="ToSQLError.out_of_range"):
         _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256](Int64.max) + 1,))
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="ToSQLError.out_of_range"):
         _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256].max,))
 
 

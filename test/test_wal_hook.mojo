@@ -74,7 +74,7 @@ def test_persist_wal() raises:
         db.file().set_persist_wal(True)
         assert_true(db.file().persist_wal())
         db.execute_batch("INSERT INTO t VALUES (1)")
-        db^.close()
+        _ = db^.close()
         # With persistent WAL, closing the last connection keeps the -wal file.
         assert_true(Path(String(path) + "-wal").exists())
 

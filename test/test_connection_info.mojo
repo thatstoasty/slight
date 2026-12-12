@@ -134,7 +134,7 @@ def _prepare_error(mut db: Connection, sql: String) -> Optional[SlightError]:
     try:
         _ = db.prepare(sql)
     except e:
-        return e^
+        return SlightError(e^)
     return None
 
 
@@ -144,7 +144,7 @@ def test_sql_input_error_offset() raises:
         var error = _prepare_error(db, sql)
         assert_true(Bool(error), "prepared invalid SQL")
         match error.value():
-            case .sql_input_error(err):
+            case .prepare(.sql_input(err)):
                 assert_equal(err.offset, offset)
                 assert_equal(err.sql, sql)
                 assert_true("syntax error" in err.msg or "no such column" in err.msg)
@@ -199,7 +199,7 @@ def test_client_data() raises:
     assert_equal(drops, 2)
     assert_false(Bool(db.unsafe_client_data[_Tracked]("k")))
     db.set_client_data("other", _Tracked(3, drops_ptr))
-    db^.close()  # Closing destroys what's left.
+    _ = db^.close()  # Closing destroys what's left.
     assert_equal(drops, 3)
 
 

@@ -63,7 +63,7 @@ struct Cursor[conn: MutOrigin](Movable):
 
         Raises:
             SqliteError: If stepping the statement fails.
-            BindParameterError: If the parameters failed to bind to the statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params

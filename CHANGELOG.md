@@ -14,7 +14,7 @@ Requires Mojo 1.2.0.
 ### Changed
 
 - Preparing SQL that fails at a known position (e.g. a syntax error or unknown column) now raises
-  `SlightError.sql_input_error(SQLInputError)` with the offset, instead of `sqlite_error`.
+  `PrepareError.sql_input(SQLInputError)` with the offset, instead of a plain SQLite error.
   `SQLInputError.error` is now the `SqliteError` and `offset` an `Int`. `execute_batch` still
   raises a plain `SqliteError`.
 - A failed open now includes SQLite's reason in the error, e.g. `no such vfs: x`.
@@ -34,15 +34,40 @@ Requires Mojo 1.2.0.
 
 #### Breaking
 
+- `one_row` on `Connection`, `Statement`, `Transaction` and `Savepoint` now raises
+  `QueryReturnedMoreThanOneRowError` (`SlightError.query(.more_than_one_row)`) when the query returns more
+  than one row, like rusqlite's `query_one`, instead of returning the first. `T` must also be `Deinitable`.
+  The pragma helpers still take the first row.
 - Requires Mojo `>=1.2.0,<1.3.0`, up from `>=1.1.0,<1.2.0`.
-- Errors are typed. Most functions now raise `SlightError` instead of a plain `Error`: a
-  union with one case per kind of failure, e.g. `sqlite_error(SqliteError)`,
-  `query_returned_no_rows(QueryReturnedNoRowsError)`, `invalid_column_index(InvalidColumnIndexError)`,
-  `from_sql_error(FromSQLError)`, `to_sql_error(ToSQLError)`, `bind_parameter(BindParameterError)` and
-  `function_unavailable(FunctionUnavailableError)`. `match` on it to handle a specific case; it is still
-  `Writable`. Some lower-level calls raise the specific type directly, e.g. `SqliteError`.
+- Errors are typed. Most functions now raise `SlightError` instead of a plain `Error`. It groups
+  errors by what failed, and each group is a smaller union you can match on by itself:
+  - `sqlite(SqliteError)`, `transform(RowTransformError)`, `from_sql(FromSQLError)` and
+    `function_unavailable(FunctionUnavailableError)`.
+  - `prepare(PrepareError)`: `sqlite`, `sql_input`, `multiple_statements`, `no_statement`.
+  - `bind(BindError)`: `parameter_count` (an `InvalidParameterCountError` with `given` and `expected`),
+    `index`, `to_sql`, `sqlite`, `function_unavailable`.
+  - `column(ColumnError)`: `invalid_index`, `invalid_name`, `conversion`, `sqlite`, `function_unavailable`.
+  - `query(QueryError)`: `no_rows`, `more_than_one_row`, `execute_returned_results`, `changed_rows`.
+  - `transaction(TransactionError)`: `transaction_closed`, `savepoint_closed`.
+  - `pragma(PragmaError)`: `invalid_keyword`, `invalid_value`.
+
+  Match through the levels, e.g. `case .prepare(.sql_input(e)):`. Methods that can only fail one way
+  raise their group directly: `prepare()` raises `PrepareError`; `Row.get`, `Row.get_ref`,
+  `RowIndex.idx`, `Statement.column_index`, `column_decltype` and `column_source` raise `ColumnError`;
+  `Params.bind`, `Statement.query`, `bind_parameter` and `bind_pointer` raise `BindError`;
+  `Connection.prepare_cached` raises `PrepareError`. Methods that wrap a single SQLite function raise
+  `SqliteCallError` (`sqlite` or `function_unavailable`), which unwraps into the matching `SlightError`
+  case: `serialize`, `deserialize`, `wal_checkpoint(_v2)`, `blob_open`, `load_extension`,
+  `enable_extension_loading`/`disable_extension_loading`, `column_metadata`, `exists`/`table_exists`/
+  `column_exists`, `cache_flush`, `transaction_state`, `set_errmsg`, `set_client_data`/`remove_client_data`,
+  `create_module`/`create_update_module`, `register_preupdate_hook` and `register_authorizer`.
+  `db_config`, `set_db_config` and `release_memory` raise `SqliteError`;
+  `unsafe_client_data`, `register_wal_hook` and `clear_wal_hook` raise `FunctionUnavailableError`. Some lower-level calls raise the
+  specific type, e.g. `SqliteError`. `SlightError.sqlite_error()` and `code()` find the SQLite error
+  wherever it is nested, e.g. `e.code().value() == SqliteResult.CONSTRAINT_UNIQUE`.
   `InvalidColumnError` is replaced by `InvalidColumnIndexError` and `InvalidColumnNameError`, and the
-  helpers `error_msg` and `error_from_sqlite_code` are removed.
+  helpers `error_msg` and `error_from_sqlite_code` are removed, as are the rusqlite error types slight
+  never raises (`UTF8Error`, ...).
 - The conversion traits raise typed errors:
   - `ToSQL.to_sql` is now `to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError
     -> ToSQLOutput[ref_origin]`. `ToSQLError` has the cases `out_of_range()` and `error(Error)`.
@@ -77,7 +102,7 @@ Requires Mojo 1.2.0.
   - `MappedRows` is now `MappedRows[conn, statement, T, F]` and stores the function in a `transform`
     field, rather than taking it as a parameter.
   - An error raised by a transform or callback is wrapped as
-    `SlightError.row_transform_error(RowTransformError)`.
+    `SlightError.transform(RowTransformError)`.
 - `Int128` and `UInt128` are always bound as a 16-byte BLOB that sorts in numeric order
   (rusqlite's `i128_blob` format), even when the value fits in an `Int64`. They used to bind as
   INTEGER, and raise `ToSQLError.out_of_range` when the value didn't fit. Bind an `Int64` to store
@@ -201,6 +226,12 @@ Requires Mojo 1.2.0.
 
 ### Fixed
 
+- `Connection.transaction_state` crashed when called without a schema name, and returned the wrong
+  database's state with one. It now raises a `SqliteError` for a schema that isn't attached, as
+  rusqlite does, rather than reporting `none`.
+- `ChangeSetItem.to_owned` (and so `copy()` while looping over a changeset) read old values for an
+  INSERT and new values for a DELETE, which SQLite rejects with `SQLITE_MISUSE`. It now reads old
+  values for an UPDATE or DELETE and new values for an INSERT or UPDATE.
 - Low-level bindings that could not be used as declared: `txn_state` reported an unknown database
   as a write transaction (it now returns `None`) and couldn't ask about all databases;
   `file_control` had an origin parameter that could never be inferred; `wal_hook` and
@@ -215,8 +246,9 @@ Requires Mojo 1.2.0.
   of failing with an out-of-memory error.
 - Executing or querying a statement without the parameters it needs now raises instead of silently binding
   NULL.
-- Reading an integer into a narrower type (e.g. `300` as `UInt8`) raises `IntegralValueOutOfRange` instead of
-  wrapping, and binding an unsigned value above `Int64.max` is rejected.
+- Reading an integer into a narrower type (e.g. `300` as `UInt8`) raises `FromSQLError.out_of_range` instead
+  of wrapping, and binding an integer outside the `Int64` range (e.g. a `UInt64` above `Int64.max`) raises
+  `ToSQLError.out_of_range`.
 - `as_float64()` and `Float64`/`Float32` columns accept INTEGER values, as SQLite returns for e.g. `sum()`
   over an INTEGER column.
 - A zero-length BLOB column or argument is read as an empty BLOB instead of NULL or an error.

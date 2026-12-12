@@ -109,8 +109,8 @@ struct _Point(Copyable, ToSQL):
     var x: Int
     var y: Int
 
-    def to_sql(ref self) -> ToSQLOutput[origin_of(self)]:
-        return PointerRef[origin_of(self)].to(self, "test_point".as_c_string_span())
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
+        return PointerRef[ref_origin].to(self, "test_point".as_c_string_span())
 
 
 def _point_sum(mut ctx: Context) raises -> Int:

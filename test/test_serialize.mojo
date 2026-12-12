@@ -17,7 +17,7 @@ def test_serialize_returns_nonempty_buffer() raises:
     db.execute_batch("CREATE TABLE x AS SELECT 'data'")
     var data = db.serialize()
     assert_true(len(data) > 0)
-    db^.close()
+    _ = db^.close()
     os.remove(path)
     os.rmdir(dir)
 

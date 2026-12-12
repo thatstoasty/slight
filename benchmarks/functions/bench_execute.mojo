@@ -33,7 +33,7 @@ def bench_connect_overhead(mut b: Bencher) raises:
 
     def do() raises:
         var conn = Connection.open_in_memory()
-        conn^.close()
+        _ = conn^.close()
 
     b.iter(do)
 

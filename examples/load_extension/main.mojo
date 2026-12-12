@@ -47,7 +47,7 @@ def main() raises:
     # 3. Release. SQLite has no call to unload a single extension: its functions stay
     #    registered, and the library stays mapped, until the connection closes.
     #    Closing the connection is what unloads it.
-    conn^.close()
+    _ = conn^.close()
 
     # A new connection starts without the extension.
     var fresh = Connection.open_in_memory()

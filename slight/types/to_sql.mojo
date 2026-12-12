@@ -9,7 +9,6 @@ from slight.types.value import Value
 from slight.types.array import ValueArray, ARRAY_POINTER_TYPE
 from slight.types.pointer import PointerRef
 from slight.types.int128 import INT128_SIGN_BIT, to_be_bytes
-from slight.error import IntegralValueOutOfRangeError
 from std.sys import size_of
 
 

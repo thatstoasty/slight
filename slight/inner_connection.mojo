@@ -68,7 +68,7 @@ from slight.functions import (
 )
 from slight.types.to_sql import ToSQL
 from slight.c.raw_bindings import FunctionUnavailableError
-from slight.error import raise_if_error, SqliteError, SlightError, _get_error_msg, decode_error
+from slight.error import raise_if_error, SqliteError, SqliteCallError, SlightError, _get_error_msg, decode_error
 from slight.functions import (
     _call_scalar_callback,
     _call_step_callback,
@@ -341,7 +341,9 @@ struct InnerConnection(
         var result = sqlite_ffi()[].db_config_int(self.unsafe_ptr(), option.value, value)
         return (result[0], result[1] != 0)
 
-    def transaction_state(self, mut db_name: Optional[String]) raises FunctionUnavailableError -> TransactionState:
+    def transaction_state(
+        self, mut db_name: Optional[String]
+    ) raises FunctionUnavailableError -> Optional[TransactionState]:
         """Returns the transaction state of a database, or of the connection.
 
         Args:
@@ -1382,7 +1384,7 @@ struct InnerConnection(
         """
         return sqlite_ffi()[].enable_load_extension(self.unsafe_ptr(), enable)
 
-    def load_extension(mut self, dylib_path: Path, entry_point: Optional[String] = None) raises SlightError:
+    def load_extension(mut self, dylib_path: Path, entry_point: Optional[String] = None) raises SqliteCallError:
         """Load an SQLite extension library.
 
         Extension loading must be enabled via `set_extension_loading(enable=True)`
@@ -1441,7 +1443,7 @@ struct InnerConnection(
             # them together), so no database can be a single contiguous buffer.
             return None
 
-    def serialize_copy(mut self, var schema: String = "main") raises SlightError -> SqliteMallocBuffer[c_uchar]:
+    def serialize_copy(mut self, var schema: String = "main") raises SqliteCallError -> SqliteMallocBuffer[c_uchar]:
         """Serializes a database into an in-memory copy in the standard SQLite
         file format.
 
@@ -1464,7 +1466,7 @@ struct InnerConnection(
 
     def deserialize(
         mut self, data: Span[Byte, _], var schema: String = "main", read_only: Bool = False
-    ) raises SlightError:
+    ) raises SqliteCallError:
         """Deserializes a database from an in-memory byte buffer, replacing the
         current contents of the given schema.
 
@@ -1507,7 +1509,7 @@ struct InnerConnection(
             raise e^
         self.raise_if_error(result)
 
-    def wal_checkpoint(mut self, var schema: Optional[String] = None) raises SlightError:
+    def wal_checkpoint(mut self, var schema: Optional[String] = None) raises SqliteCallError:
         """Checkpoints the write-ahead log using the default (passive) mode.
 
         Args:
@@ -1522,7 +1524,7 @@ struct InnerConnection(
 
     def wal_checkpoint_v2(
         mut self, mode: CheckpointMode, var schema: Optional[String] = None
-    ) raises SlightError -> Tuple[Int, Int]:
+    ) raises SqliteCallError -> Tuple[Int, Int]:
         """Checkpoints the write-ahead log with additional control over the
         checkpoint operation.
 

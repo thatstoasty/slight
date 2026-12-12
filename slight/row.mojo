@@ -3,14 +3,14 @@ from std.builtin.rebind import downcast
 from slight.types.from_sql import FromSQL, FromSQLError
 from slight.statement import InvalidColumnIndexError, Statement
 from slight.types.value_ref import ValueRef
-from slight.error import SlightError, SqliteError, ColumnConversionError
+from slight.error import SlightError, SqliteError, ColumnConversionError, ColumnError
 from slight.util import MoveDestructible
 
 
 trait RowIndex:
     """A trait for types that can be used to index columns in a Row."""
 
-    def idx(self, stmt: Statement) raises SlightError -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -26,7 +26,7 @@ trait RowIndex:
 
 
 __extension SIMD(RowIndex):
-    def idx(self, stmt: Statement) raises SlightError -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -47,7 +47,7 @@ __extension SIMD(RowIndex):
 
 
 __extension String(RowIndex):
-    def idx(self, stmt: Statement) raises SlightError -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -65,7 +65,7 @@ __extension String(RowIndex):
 
 
 __extension StringSpan(RowIndex):
-    def idx(self, stmt: Statement) raises SlightError -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -188,7 +188,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
                 writer.write("<error: ", e, ">")
         writer.write_string(")")
 
-    def get_ref(self, idx: Some[RowIndex]) raises SlightError -> type_of(self.stmt[].value_ref(0)):
+    def get_ref(self, idx: Some[RowIndex]) raises ColumnError -> type_of(self.stmt[].value_ref(0)):
         """Gets a borrowed `ValueRef` view of the specified column.
 
         This is the zero-copy escape hatch. The returned `ValueRef` borrows
@@ -216,7 +216,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
         return self.stmt[].value_ref(i)
 
-    def get[S: Movable, I: AnyType](self, idx: I) raises SlightError -> S:
+    def get[S: Movable, I: AnyType](self, idx: I) raises ColumnError -> S:
         """Gets a value of type S from the specified column using generic type conversion.
 
         This is a generic method that can retrieve values of any supported type,

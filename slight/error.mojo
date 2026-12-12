@@ -1,5 +1,4 @@
 """Error handling."""
-from std.pathlib import Path
 from std.ffi import c_int, CStringSpan
 
 from slight.api import sqlite_ffi
@@ -8,7 +7,7 @@ from slight.types.from_sql import FromSQLError
 from slight.types.to_sql import ToSQLError
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
 from slight.result import SqliteResult
-from slight.params import BindParameterError
+from slight.params import InvalidParameterCountError
 from slight.bind import BindIndexError
 from slight.transaction import TransactionClosedUnexpectedlyError, SavepointClosedUnexpectedlyError
 from slight.pragma import InvalidPragmaValueError, InvalidPragmaKeywordError
@@ -110,60 +109,6 @@ struct SqliteError(Copyable, Writable):
 
 
 @fieldwise_init
-struct SqliteSingleThreadedModeError(Copyable, Writable):
-    """Error reported when attempting to open a connection when SQLite was configured to allow single-threaded use only.
-    """
-
-    pass
-
-
-@fieldwise_init
-struct IntegralValueOutOfRangeError(Copyable, Writable):
-    """Error when SQLite gives us an integral value outside the range
-    of the requested type (e.g., trying to get the value 1000 into a `u8`).
-    The associated `UInt` is the column index, and the associated `Int64` is the value returned by SQLite.
-    """
-
-    var index: UInt
-    """The 0-based index of the column."""
-    var sqlite_value: Int64
-    """The value returned by SQLite."""
-
-
-@fieldwise_init
-struct UTF8Error(Copyable, Writable):
-    """Error converting a string to UTF-8."""
-
-    var index: UInt
-    """The 0-based index of the column."""
-    var error: Error
-    """The underlying UTF-8 decoding error."""
-
-
-@fieldwise_init
-struct NulError(Copyable, Writable):
-    """Error converting a string to a C-compatible string because it contained an embedded nul."""
-
-    pass
-
-
-@fieldwise_init
-struct InvalidParameterNameError(Copyable, Writable):
-    """Error when using SQL named parameters and passing a parameter name not present in the SQL."""
-
-    var name: String
-    """The parameter name that was not found."""
-
-
-@fieldwise_init
-struct InvalidPathError(Copyable, Writable):
-    """Error converting a file path to a string."""
-
-    var path: Path
-    """The path that could not be converted."""
-
-
-@fieldwise_init
 struct ExecuteReturnedResultsError(Copyable, Writable):
     """Error returned when an [`execute`](crate::Connection::execute) call returns rows."""
 
@@ -172,16 +117,14 @@ struct ExecuteReturnedResultsError(Copyable, Writable):
 
 @fieldwise_init
 struct QueryReturnedNoRowsError(Copyable, Writable):
-    """Error when a query that was expected to return at least one row (e.g., for [`queryrow`](crate::Connection::queryrow)) did not return any.
-    """
+    """Error when a query that was expected to return a row (e.g. `Connection.one_row`) did not return any."""
 
     pass
 
 
 @fieldwise_init
 struct QueryReturnedMoreThanOneRowError(Copyable, Writable):
-    """Error when a query that was expected to return only one row (e.g., for [`queryone`](crate::Connection::queryone)) did return more than one.
-    """
+    """Error when a query that was expected to return exactly one row (e.g. `Connection.one_row`) returned more."""
 
     pass
 
@@ -221,69 +164,6 @@ struct StatementChangedRowsError(Copyable, Writable):
 
 
 @fieldwise_init
-struct InvalidParameterTypeError[T: AnyType]():
-    """Error returned by: - [`functions::Context::get`](crate::functions::Context::get)
-    when the function argument cannot be converted to the requested type. - or [`vtab::Values::get`](crate::vtab::Values::get)
-    when the filter argument cannot be converted to the requested type.
-
-    Parameters:
-        T: The Mojo type the argument was requested as.
-    """
-
-    var index: UInt
-    """The 0-based index of the argument."""
-
-
-@fieldwise_init
-struct UserFunctionError(Copyable, Writable):
-    """An error case available for implementors of custom
-    user functions (e.g., [`create_scalar_function`](crate::Connection::create_scalar_function)).
-    """
-
-    var error: Error
-    """The error raised by the user function."""
-
-
-@fieldwise_init
-struct EmptyError(Copyable, Writable):
-    """Empty or comment only SQL."""
-
-    pass
-
-
-@fieldwise_init
-struct InvalidQueryError(Copyable, Writable):
-    """Error when the SQL is not a `SELECT`, is not read-only."""
-
-    pass
-
-
-@fieldwise_init
-struct ModuleError(Copyable, Writable):
-    """An error case available for implementors of custom modules (e.g., [`create_module`](crate::Connection::create_module)).
-    """
-
-    var module_name: String
-    """The name of the module that raised the error."""
-
-
-@fieldwise_init
-struct UnwindingPanicError(Copyable, Writable):
-    """An unwinding panic occurs in a UDF (user-defined function)."""
-
-    pass
-
-
-@fieldwise_init
-struct GetAuxWrongTypeError(Copyable, Writable):
-    """An error returned when [`Context::get_aux`](crate::functions::Context::get_aux) attempts
-    to retrieve data of a different type than what had been stored using [`Context::set_aux`](crate::functions::Context::set_aux).
-    """
-
-    pass
-
-
-@fieldwise_init
 struct MultipleStatementError(Copyable, Writable):
     """Error when the SQL contains multiple statements."""
 
@@ -293,28 +173,6 @@ struct MultipleStatementError(Copyable, Writable):
 @fieldwise_init
 struct NoStatementError(Copyable, Writable):
     """Error when the SQL contains no statement."""
-
-    pass
-
-
-@fieldwise_init
-struct InvalidParameterCountError(Copyable, Writable):
-    """Error when the number of bound parameters does not match the number of parameters in the query.
-    The first `UInt` is how many parameters were given, the 2nd is how many were expected.
-    """
-
-    var given: UInt
-    """The number of parameters that were given."""
-    var expected: UInt
-    """The number of parameters the statement expects."""
-
-
-@fieldwise_init
-struct BlobSizeError(Copyable, Writable):
-    """Returned from various functions in the Blob IO positional API.
-    For example, [`Blob::raw_read_at_exact`](crate::blob::Blob::raw_read_at_exact)
-    will return it if the blob has insufficient data.
-    """
 
     pass
 
@@ -348,141 +206,427 @@ struct SQLInputError(Copyable, Writable):
         writer.write(")")
 
 
-# @fieldwise_init
-# struct InitError():
-#     """Loadable extension initialization error."""
+__union PrepareError(Copyable, Writable):
+    """Why SQL could not be compiled into a statement."""
 
-#     var error: InitError
+    case sqlite(SqliteError)
+    """SQLite rejected the SQL without saying where."""
+
+    case sql_input(SQLInputError)
+    """SQLite rejected the SQL at a known offset, e.g. a syntax error or unknown column."""
+
+    case multiple_statements(MultipleStatementError)
+    """The SQL contains more than one statement."""
+
+    case no_statement(NoStatementError)
+    """The SQL is empty or only a comment."""
+
+    @implicit
+    def __init__(out self, var error: SqliteError):
+        """Wraps a `SqliteError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.sqlite(error^)
+
+    @implicit
+    def __init__(out self, var error: SQLInputError):
+        """Wraps a `SQLInputError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.sql_input(error^)
+
+    @implicit
+    def __init__(out self, var error: MultipleStatementError):
+        """Wraps a `MultipleStatementError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.multiple_statements(error^)
+
+    @implicit
+    def __init__(out self, var error: NoStatementError):
+        """Wraps a `NoStatementError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.no_statement(error^)
+
+    def sqlite_error(self) -> Optional[SqliteError]:
+        """Returns the SQLite error behind this one, if there is one.
+
+        Returns:
+            The `SqliteError`, or `None` for an error slight detected itself.
+        """
+        match self:
+            case .sqlite(e):
+                return e.copy()
+            case .sql_input(e):
+                return e.error.copy()
+            case _:
+                return None
 
 
-@fieldwise_init
-struct InvalidDatabaseIndexError(Copyable, Writable):
-    """Error when the schema of a particular database is requested, but the index is out of range."""
+__union BindError(Copyable, Writable):
+    """Why parameters could not be bound to a statement."""
 
-    var index: UInt
-    """The database index that was requested."""
+    case parameter_count(InvalidParameterCountError)
+    """The number of parameters given does not match the number the statement expects."""
+
+    case index(BindIndexError)
+    """A parameter index or name is not present in the statement."""
+
+    case to_sql(ToSQLError)
+    """A parameter value could not be converted to a SQLite value."""
+
+    case sqlite(SqliteError)
+    """SQLite rejected the bind call."""
+
+    case function_unavailable(FunctionUnavailableError)
+    """The bind function is missing from the loaded libsqlite3 (e.g. `sqlite3_bind_pointer`)."""
+
+    @implicit
+    def __init__(out self, var error: FunctionUnavailableError):
+        """Wraps a `FunctionUnavailableError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.function_unavailable(error^)
+
+    @implicit
+    def __init__(out self, var error: SqliteError):
+        """Wraps a `SqliteError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.sqlite(error^)
+
+    @implicit
+    def __init__(out self, var error: InvalidParameterCountError):
+        """Wraps a `InvalidParameterCountError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.parameter_count(error^)
+
+    @implicit
+    def __init__(out self, var error: BindIndexError):
+        """Wraps a `BindIndexError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.index(error^)
+
+    @implicit
+    def __init__(out self, var error: ToSQLError):
+        """Wraps a `ToSQLError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.to_sql(error^)
+
+    def sqlite_error(self) -> Optional[SqliteError]:
+        """Returns the SQLite error behind this one, if there is one.
+
+        Returns:
+            The `SqliteError`, or `None` for an error slight detected itself.
+        """
+        match self:
+            case .sqlite(e):
+                return e.copy()
+            case _:
+                return None
+
+
+__union ColumnError(Copyable, Writable):
+    """Why a result column could not be read."""
+
+    case invalid_index(InvalidColumnIndexError)
+    """The column index is out of range for the statement."""
+
+    case invalid_name(InvalidColumnNameError)
+    """No column of the statement has the requested name."""
+
+    case conversion(ColumnConversionError)
+    """The column value cannot be converted to the requested Mojo type."""
+
+    case sqlite(SqliteError)
+    """SQLite failed to produce the column's data, e.g. out of memory."""
+
+    case function_unavailable(FunctionUnavailableError)
+    """A column metadata function (e.g. `sqlite3_column_decltype`) is missing from the loaded libsqlite3."""
+
+    @implicit
+    def __init__(out self, var error: FunctionUnavailableError):
+        """Wraps a `FunctionUnavailableError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.function_unavailable(error^)
+
+    @implicit
+    def __init__(out self, var error: SqliteError):
+        """Wraps a `SqliteError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.sqlite(error^)
+
+    @implicit
+    def __init__(out self, var error: InvalidColumnIndexError):
+        """Wraps a `InvalidColumnIndexError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.invalid_index(error^)
+
+    @implicit
+    def __init__(out self, var error: InvalidColumnNameError):
+        """Wraps a `InvalidColumnNameError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.invalid_name(error^)
+
+    @implicit
+    def __init__(out self, var error: ColumnConversionError):
+        """Wraps a `ColumnConversionError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.conversion(error^)
+
+    def sqlite_error(self) -> Optional[SqliteError]:
+        """Returns the SQLite error behind this one, if there is one.
+
+        Returns:
+            The `SqliteError`, or `None` for an error slight detected itself.
+        """
+        match self:
+            case .sqlite(e):
+                return e.copy()
+            case _:
+                return None
+
+
+__union QueryError(Copyable, Writable):
+    """A query returned a different result than the method expects."""
+
+    case sqlite(SqliteError)
+    """SQLite failed to produce the column's data, e.g. out of memory."""
+
+    case no_rows(QueryReturnedNoRowsError)
+    """A query expected to return a row returned none."""
+
+    case more_than_one_row(QueryReturnedMoreThanOneRowError)
+    """A query expected to return exactly one row returned more."""
+
+    case execute_returned_results(ExecuteReturnedResultsError)
+    """`execute` was used for a statement that returns rows."""
+
+    case changed_rows(StatementChangedRowsError)
+    """A statement expected to change exactly one row changed none or several."""
+
+    @implicit
+    def __init__(out self, var error: SqliteError):
+        """Wraps a `SqliteError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.sqlite(error^)
+
+    @implicit
+    def __init__(out self, var error: QueryReturnedNoRowsError):
+        """Wraps a `QueryReturnedNoRowsError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.no_rows(error^)
+
+    @implicit
+    def __init__(out self, var error: QueryReturnedMoreThanOneRowError):
+        """Wraps a `QueryReturnedMoreThanOneRowError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.more_than_one_row(error^)
+
+    @implicit
+    def __init__(out self, var error: ExecuteReturnedResultsError):
+        """Wraps a `ExecuteReturnedResultsError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.execute_returned_results(error^)
+
+    @implicit
+    def __init__(out self, var error: StatementChangedRowsError):
+        """Wraps a `StatementChangedRowsError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.changed_rows(error^)
+
+
+__union TransactionError(Copyable, Writable):
+    """A transaction or savepoint was dropped without being committed or rolled back."""
+
+    case transaction_closed(TransactionClosedUnexpectedlyError)
+    """A `Transaction` with the `PANIC` drop behavior was finished without being committed or rolled back."""
+
+    case savepoint_closed(SavepointClosedUnexpectedlyError)
+    """A `Savepoint` with the `PANIC` drop behavior was finished without being committed or rolled back."""
+
+    @implicit
+    def __init__(out self, var error: TransactionClosedUnexpectedlyError):
+        """Wraps a `TransactionClosedUnexpectedlyError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.transaction_closed(error^)
+
+    @implicit
+    def __init__(out self, var error: SavepointClosedUnexpectedlyError):
+        """Wraps a `SavepointClosedUnexpectedlyError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.savepoint_closed(error^)
+
+
+__union PragmaError(Copyable, Writable):
+    """A pragma name or value is not valid."""
+
+    case invalid_keyword(InvalidPragmaKeywordError)
+    """The pragma name is not a valid SQL identifier."""
+
+    case invalid_value(InvalidPragmaValueError)
+    """The pragma value is not a type a pragma can take (INTEGER, REAL or TEXT)."""
+
+    @implicit
+    def __init__(out self, var error: InvalidPragmaKeywordError):
+        """Wraps a `InvalidPragmaKeywordError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.invalid_keyword(error^)
+
+    @implicit
+    def __init__(out self, var error: InvalidPragmaValueError):
+        """Wraps a `InvalidPragmaValueError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.invalid_value(error^)
+
+
+__union SqliteCallError(Copyable, Writable):
+    """A call into SQLite failed, or the function isn't in the loaded libsqlite3.
+
+    Raised by methods that wrap a single SQLite C function, most of them optional ones such as
+    `sqlite3_serialize` or `sqlite3_wal_checkpoint_v2`. Converting it to `SlightError` unwraps it
+    into `SlightError.sqlite` or `SlightError.function_unavailable`.
+    """
+
+    case sqlite(SqliteError)
+    """The SQLite call returned an error."""
+
+    case function_unavailable(FunctionUnavailableError)
+    """The SQLite C function is missing from the loaded libsqlite3."""
+
+    @implicit
+    def __init__(out self, var error: SqliteError):
+        """Wraps a `SqliteError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.sqlite(error^)
+
+    @implicit
+    def __init__(out self, var error: FunctionUnavailableError):
+        """Wraps a `FunctionUnavailableError`.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.function_unavailable(error^)
+
+    def sqlite_error(self) -> Optional[SqliteError]:
+        """Returns the SQLite error, if the call reached SQLite.
+
+        Returns:
+            The `SqliteError`, or `None` if the function was unavailable.
+        """
+        match self:
+            case .sqlite(e):
+                return e.copy()
+            case _:
+                return None
 
 
 __union SlightError(Copyable, Writable):
     """Every error the `slight` API can raise.
 
-    Each case wraps a specific error type, and each of those types converts to
-    `SlightError` implicitly, so functions that raise `SlightError` can raise or
-    propagate any of them directly. Use `match` on the case to handle a specific error.
+    The cases group errors by what failed, and the groups are smaller unions you can match on
+    directly: `case .column(.invalid_index(e)):`. Methods that can only fail one way raise the
+    group itself, e.g. `Row.get` raises `ColumnError`. Every error type converts to `SlightError`
+    implicitly, so a function that raises `SlightError` can raise or propagate any of them.
+
+    To check for a particular SQLite failure wherever it happened, use `sqlite_error()` or
+    `code()`: `if e.code() == SqliteResult.CONSTRAINT_UNIQUE:`.
     """
 
-    case sqlite_error(SqliteError)
+    case sqlite(SqliteError)
     """An error from an underlying SQLite call."""
 
-    case sqlite_single_threaded_mode(SqliteSingleThreadedModeError)
-    """Error reported when attempting to open a connection when SQLite was configured to allow single-threaded use only."""
+    case prepare(PrepareError)
+    """SQL could not be compiled into a statement."""
 
-    case from_sql_error(FromSQLError)
-    """Error when the value of a particular column is requested, but it cannot be converted to the requested Mojo type."""
+    case bind(BindError)
+    """Parameters could not be bound to a statement."""
 
-    # case integral_value_out_of_range(UInt, Int64)
-    # """Error when SQLite gives us an integral value outside the range
-    # of the requested type (e.g., trying to get the value 1000 into a `u8`).
-    # The associated `UInt` is the column index, and the associated `Int64` is the value returned by SQLite."""
+    case column(ColumnError)
+    """A result column could not be read."""
 
-    case utf8_error(UTF8Error)
-    """Error converting a string to UTF-8."""
+    case query(QueryError)
+    """A query returned a different result than the method expects."""
 
-    case nul_error(NulError)
-    """Error converting a string to a C-compatible string because it contained an embedded nul."""
+    case transform(RowTransformError)
+    """A row transform function or callback raised."""
 
-    case invalid_parameter_name(InvalidParameterNameError)
-    """Error when using SQL named parameters and passing a parameter name not present in the SQL."""
+    case transaction(TransactionError)
+    """A transaction or savepoint was dropped without being committed or rolled back."""
 
-    case invalid_path(InvalidPathError)
-    """Error converting a file path to a string."""
+    case pragma(PragmaError)
+    """A pragma name or value is not valid."""
 
-    case execute_returned_results(ExecuteReturnedResultsError)
-    """Error returned when an [`execute`](crate::Connection::execute) call returns rows."""
-
-    case query_returned_no_rows(QueryReturnedNoRowsError)
-    """Error when a query that was expected to return at least one row (e.g., for [`query_row`](crate::Connection::query_row)) did not return any."""
-
-    case query_returned_more_than_one_row(QueryReturnedMoreThanOneRowError)
-    """Error when a query that was expected to return only one row (e.g., for [`query_one`](crate::Connection::query_one)) did return more than one."""
-
-    case invalid_column_index(InvalidColumnIndexError)
-    """Error when the value of a particular column is requested, but the index is out of range for the statement."""
-
-    case invalid_column_name(InvalidColumnNameError)
-    """Error when the value of a named column is requested, but no column matches the name for the statement."""
-
-    case column_conversion(ColumnConversionError)
-    """Error when the value of a particular column is requested, but cannot be converted to the requested Mojo type."""
-
-    case statement_changed_rows(StatementChangedRowsError)
-    """Error when a query that was expected to insert one row did not insert any or insert many."""
-
-    # case invalid_parameter_type(InvalidParameterTypeError)
-    # """Error returned by: - [`functions::Context::get`](crate::functions::Context::get) when the function argument cannot be converted to the requested type. - or [`vtab::Values::get`](crate::vtab::Values::get) when the filter argument cannot be converted to the requested type."""
-
-    case user_function_error(UserFunctionError)
-    """An error case available for implementors of custom user functions (e.g., [`create_scalar_function`](crate::Connection::create_scalar_function))."""
-
-    case to_sql_error(ToSQLError)
-    """Error available for the implementors of the [`ToSql`](crate::types::ToSql) trait."""
-
-    case empty(EmptyError)
-    """Empty or comment only SQL"""
-
-    case invalid_query(InvalidQueryError)
-    """Error when the SQL is not a `SELECT`, is not read-only."""
-
-    case module_error(ModuleError)
-    """An error case available for implementors of custom modules (e.g., [`create_module`](crate::Connection::create_module))."""
-
-    case unwinding_panic(UnwindingPanicError)
-    """An unwinding panic occurs in a UDF (user-defined function)."""
-
-    case get_aux_wrong_type(GetAuxWrongTypeError)
-    """An error returned when [`Context::get_aux`](crate::functions::Context::get_aux) attempts to retrieve data of a different type than what had been stored using [`Context::set_aux`](crate::functions::Context::set_aux)."""
-
-    case multiple_statement(MultipleStatementError)
-    """Error when the SQL contains multiple statements."""
-
-    case no_statement(NoStatementError)
-    """Error when the SQL contains multiple statements."""
-
-    case invalid_parameter_count(InvalidParameterCountError)
-    """Error when the number of bound parameters does not match the number of parameters in the query. The first `UInt` is how many parameters were given, the 2nd is how many were expected."""
-
-    case blob_size_error(BlobSizeError)
-    """Returned from various functions in the Blob IO positional API. For example, [`Blob::raw_read_at_exact`](crate::blob::Blob::raw_read_at_exact) will return it if the blob has insufficient data."""
-
-    case sql_input_error(SQLInputError)
-    """Error referencing a specific token in the input SQL."""
-
-    # case init_error(InitError)
-    # """Loadable extension initialization error"""
-
-    case invalid_database_index(InvalidDatabaseIndexError)
-    """Error when the schema of a particular database is requested, but the index is out of range."""
-
-    case bind_parameter(BindParameterError)
-    """Error when the number of parameters given does not match the number the statement expects."""
-
-    case bind_index(BindIndexError)
-    """Error when a named parameter is not present in the statement."""
-
-    case row_transform_error(RowTransformError)
-    """Failure during row transformation."""
-
-    case transaction_closed_unexpectedly(TransactionClosedUnexpectedlyError)
-    """Error when a `Transaction` with the `PANIC` drop behavior is finished without being committed or rolled back."""
-
-    case savepoint_closed_unexpectedly(SavepointClosedUnexpectedlyError)
-    """Error when a `Savepoint` with the `PANIC` drop behavior is finished without being committed or rolled back."""
-
-    case invalid_pragma_value(InvalidPragmaValueError)
-    """Error when a pragma value is not a type a pragma can take (INTEGER, REAL or TEXT)."""
-
-    case invalid_pragma_keyword(InvalidPragmaKeywordError)
-    """Error when a pragma name is not a valid SQL identifier."""
+    case from_sql(FromSQLError)
+    """A SQLite value could not be converted to the requested Mojo type."""
 
     case function_unavailable(FunctionUnavailableError)
     """An optional SQLite C API function is missing from the loaded libsqlite3."""
@@ -494,115 +638,83 @@ __union SlightError(Copyable, Writable):
         Args:
             error: The error to wrap.
         """
-        return Self.sqlite_error(error^)
+        self = Self.sqlite(error^)
 
     @implicit
-    def __init__(out self, var error: SQLInputError):
-        """Wraps a `SQLInputError`.
+    def __init__(out self, var error: PrepareError):
+        """Wraps a `PrepareError`.
 
         Args:
             error: The error to wrap.
         """
-        return Self.sql_input_error(error^)
+        self = Self.prepare(error^)
 
     @implicit
-    def __init__(out self, var error: MultipleStatementError):
-        """Wraps a `MultipleStatementError`.
+    def __init__(out self, var error: SqliteCallError):
+        """Unwraps a `SqliteCallError` into the `sqlite` or `function_unavailable` case.
+
+        Args:
+            error: The error to unwrap.
+        """
+        match error:
+            case .sqlite(e):
+                self = Self.sqlite(e.copy())
+            case .function_unavailable(e):
+                self = Self.function_unavailable(e.copy())
+
+    @implicit
+    def __init__(out self, var error: BindError):
+        """Wraps a `BindError`.
 
         Args:
             error: The error to wrap.
         """
-        return Self.multiple_statement(error^)
+        self = Self.bind(error^)
 
     @implicit
-    def __init__(out self, var error: NoStatementError):
-        """Wraps a `NoStatementError`.
+    def __init__(out self, var error: ColumnError):
+        """Wraps a `ColumnError`.
 
         Args:
             error: The error to wrap.
         """
-        return Self.no_statement(error^)
+        self = Self.column(error^)
 
     @implicit
-    def __init__(out self, var error: QueryReturnedNoRowsError):
-        """Wraps a `QueryReturnedNoRowsError`.
+    def __init__(out self, var error: QueryError):
+        """Wraps a `QueryError`.
 
         Args:
             error: The error to wrap.
         """
-        return Self.query_returned_no_rows(error^)
+        self = Self.query(error^)
 
     @implicit
-    def __init__(out self, var error: QueryReturnedMoreThanOneRowError):
-        """Wraps a `QueryReturnedMoreThanOneRowError`.
+    def __init__(out self, var error: RowTransformError):
+        """Wraps a `RowTransformError`.
 
         Args:
             error: The error to wrap.
         """
-        return Self.query_returned_more_than_one_row(error^)
+        self = Self.transform(error^)
 
     @implicit
-    def __init__(out self, var error: InvalidColumnIndexError):
-        """Wraps a `InvalidColumnIndexError`.
+    def __init__(out self, var error: TransactionError):
+        """Wraps a `TransactionError`.
 
         Args:
             error: The error to wrap.
         """
-        return Self.invalid_column_index(error^)
+        self = Self.transaction(error^)
 
     @implicit
-    def __init__(out self, var error: InvalidColumnNameError):
-        """Wraps a `InvalidColumnNameError`.
+    def __init__(out self, var error: PragmaError):
+        """Wraps a `PragmaError`.
 
         Args:
             error: The error to wrap.
         """
-        return Self.invalid_column_name(error^)
-
-    @implicit
-    def __init__(out self, var error: StatementChangedRowsError):
-        """Wraps a `StatementChangedRowsError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.statement_changed_rows(error^)
-
-    @implicit
-    def __init__(out self, var error: BindParameterError):
-        """Wraps a `BindParameterError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.bind_parameter(error^)
-
-    @implicit
-    def __init__(out self, var error: BindIndexError):
-        """Wraps a `BindIndexError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.bind_index(error^)
-
-    @implicit
-    def __init__(out self, var error: ExecuteReturnedResultsError):
-        """Wraps a `ExecuteReturnedResultsError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.execute_returned_results(error^)
-
-    @implicit
-    def __init__(out self, var error: ToSQLError):
-        """Wraps a `ToSQLError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.to_sql_error(error^)
+        self = Self.pragma(error^)
 
     @implicit
     def __init__(out self, var error: FromSQLError):
@@ -611,67 +723,195 @@ __union SlightError(Copyable, Writable):
         Args:
             error: The error to wrap.
         """
-        return Self.from_sql_error(error^)
-
-    @implicit
-    def __init__(out self, var error: TransactionClosedUnexpectedlyError):
-        """Wraps a `TransactionClosedUnexpectedlyError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.transaction_closed_unexpectedly(error^)
-
-    @implicit
-    def __init__(out self, var error: SavepointClosedUnexpectedlyError):
-        """Wraps a `SavepointClosedUnexpectedlyError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.savepoint_closed_unexpectedly(error^)
-
-    @implicit
-    def __init__(out self, var error: InvalidPragmaValueError):
-        """Wraps a `InvalidPragmaValueError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.invalid_pragma_value(error^)
-
-    @implicit
-    def __init__(out self, var error: InvalidPragmaKeywordError):
-        """Wraps a `InvalidPragmaKeywordError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        return Self.invalid_pragma_keyword(error^)
+        self = Self.from_sql(error^)
 
     @implicit
     def __init__(out self, var error: FunctionUnavailableError):
-        """Wraps a missing-function error.
+        """Wraps a `FunctionUnavailableError`.
 
         Args:
-            error: The missing-function error.
+            error: The error to wrap.
         """
-        return Self.function_unavailable(error^)
+        self = Self.function_unavailable(error^)
+
+    @implicit
+    def __init__(out self, var error: SQLInputError):
+        """Wraps a `SQLInputError` in its `PrepareError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.prepare(PrepareError(error^))
+
+    @implicit
+    def __init__(out self, var error: MultipleStatementError):
+        """Wraps a `MultipleStatementError` in its `PrepareError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.prepare(PrepareError(error^))
+
+    @implicit
+    def __init__(out self, var error: NoStatementError):
+        """Wraps a `NoStatementError` in its `PrepareError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.prepare(PrepareError(error^))
+
+    @implicit
+    def __init__(out self, var error: InvalidParameterCountError):
+        """Wraps a `InvalidParameterCountError` in its `BindError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.bind(BindError(error^))
+
+    @implicit
+    def __init__(out self, var error: BindIndexError):
+        """Wraps a `BindIndexError` in its `BindError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.bind(BindError(error^))
+
+    @implicit
+    def __init__(out self, var error: ToSQLError):
+        """Wraps a `ToSQLError` in its `BindError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.bind(BindError(error^))
+
+    @implicit
+    def __init__(out self, var error: InvalidColumnIndexError):
+        """Wraps a `InvalidColumnIndexError` in its `ColumnError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.column(ColumnError(error^))
+
+    @implicit
+    def __init__(out self, var error: InvalidColumnNameError):
+        """Wraps a `InvalidColumnNameError` in its `ColumnError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.column(ColumnError(error^))
 
     @implicit
     def __init__(out self, var error: ColumnConversionError):
-        """Wraps a column conversion error.
+        """Wraps a `ColumnConversionError` in its `ColumnError` group.
 
         Args:
-            error: The column conversion error.
+            error: The error to wrap.
         """
-        return Self.column_conversion(error^)
+        self = Self.column(ColumnError(error^))
 
     @implicit
-    def __init__(out self, var error: RowTransformError):
-        """Wraps a row transformation error.
+    def __init__(out self, var error: QueryReturnedNoRowsError):
+        """Wraps a `QueryReturnedNoRowsError` in its `QueryError` group.
 
         Args:
-            error: The row transformation error.
+            error: The error to wrap.
         """
-        return Self.row_transform_error(error^)
+        self = Self.query(QueryError(error^))
+
+    @implicit
+    def __init__(out self, var error: QueryReturnedMoreThanOneRowError):
+        """Wraps a `QueryReturnedMoreThanOneRowError` in its `QueryError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.query(QueryError(error^))
+
+    @implicit
+    def __init__(out self, var error: ExecuteReturnedResultsError):
+        """Wraps a `ExecuteReturnedResultsError` in its `QueryError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.query(QueryError(error^))
+
+    @implicit
+    def __init__(out self, var error: StatementChangedRowsError):
+        """Wraps a `StatementChangedRowsError` in its `QueryError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.query(QueryError(error^))
+
+    @implicit
+    def __init__(out self, var error: TransactionClosedUnexpectedlyError):
+        """Wraps a `TransactionClosedUnexpectedlyError` in its `TransactionError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.transaction(TransactionError(error^))
+
+    @implicit
+    def __init__(out self, var error: SavepointClosedUnexpectedlyError):
+        """Wraps a `SavepointClosedUnexpectedlyError` in its `TransactionError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.transaction(TransactionError(error^))
+
+    @implicit
+    def __init__(out self, var error: InvalidPragmaKeywordError):
+        """Wraps a `InvalidPragmaKeywordError` in its `PragmaError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.pragma(PragmaError(error^))
+
+    @implicit
+    def __init__(out self, var error: InvalidPragmaValueError):
+        """Wraps a `InvalidPragmaValueError` in its `PragmaError` group.
+
+        Args:
+            error: The error to wrap.
+        """
+        self = Self.pragma(PragmaError(error^))
+
+    def sqlite_error(self) -> Optional[SqliteError]:
+        """Returns the SQLite error behind this one, wherever it is nested.
+
+        Returns:
+            The `SqliteError`, or `None` for an error slight detected itself.
+        """
+        match self:
+            case .sqlite(e):
+                return e.copy()
+            case .prepare(e):
+                return e.sqlite_error()
+            case .bind(e):
+                return e.sqlite_error()
+            case .column(e):
+                return e.sqlite_error()
+            case _:
+                return None
+
+    def code(self) -> Optional[SqliteResult]:
+        """Returns the SQLite result code behind this error, wherever it is nested.
+
+        Returns:
+            The (extended, when available) result code, or `None` for an error slight detected itself.
+        """
+        var error = self.sqlite_error()
+        if not error:
+            return None
+        return error.value().code

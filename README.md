@@ -107,10 +107,8 @@ The library is resolved in this order:
 
 ## Connection Shutdown
 
-A connection can be closed explicitly with `close()`, which returns SQLite's
-result code. Use `try_close()` when outstanding statements, BLOB handles, or
-backup objects may cause `SQLITE_BUSY`: it preserves the wrapper and can be
-retried after those resources have been finalized or closed.
+A connection closes itself when it goes out of scope. To check the result, close it explicitly
+with `close()`, which consumes the connection and returns SQLite's result code:
 
 ```mojo
 from slight.connection import Connection
@@ -119,16 +117,15 @@ from slight.result import SqliteResult
 def main() raises:
     var db = Connection.open_in_memory()
     # Finalize statements and close BLOB/backup handles before this point.
-    var result = db.try_close()
+    var result = db^.close()
     if result != SqliteResult.OK:
         raise Error("Could not close SQLite connection")
 ```
 
-The connection destructor cannot retry a failed close. Applications that use
-raw SQLite handles or retain child resources must call `try_close()` and
-confirm `SQLITE_OK` before allowing the wrapper to leave scope. Virtual-table
-module allocations are retained whenever SQLite refuses to close the
-connection, rather than being freed while SQLite may still reference them.
+Cached statements are finalized first. SQLite refuses to close a connection (`SQLITE_BUSY`) while a
+statement, BLOB handle or backup it owns is still open, and the connection can't be retried once
+consumed, so finish those first. Debug builds assert on a failed close. Virtual-table module
+allocations are kept rather than freed when SQLite refuses to close, since it may still use them.
 
 ## Quick Start
 
@@ -252,7 +249,7 @@ def main() raises:
     for user in stmt.query[User]():
         print(user)
     
-    # Get a single row
+    # Get exactly one row: no rows or more than one raises a `QueryError`
     var user = db.one_row("SELECT * FROM users WHERE id = ?1", to_user, [1])
     print("Found:", user)
     
@@ -369,6 +366,65 @@ def main() raises:
             sp.commit()
         
         tx.commit()
+```
+
+### Handling Errors
+
+Most methods raise `SlightError`, which groups errors by what failed. Each group is a smaller
+union you can match on by itself:
+
+| Case | Group | Covers |
+|---|---|---|
+| `sqlite` | `SqliteError` | An underlying SQLite call failed |
+| `prepare` | `PrepareError` | `sqlite`, `sql_input` (with the offset), `multiple_statements`, `no_statement` |
+| `bind` | `BindError` | `parameter_count` (with `given` and `expected`), `index`, `to_sql`, `sqlite`, `function_unavailable` |
+| `column` | `ColumnError` | `invalid_index`, `invalid_name`, `conversion`, `sqlite`, `function_unavailable` |
+| `query` | `QueryError` | `no_rows`, `more_than_one_row`, `execute_returned_results`, `changed_rows` |
+| `transform` | `RowTransformError` | A row transform or pragma callback raised |
+| `transaction` | `TransactionError` | `transaction_closed`, `savepoint_closed` |
+| `pragma` | `PragmaError` | `invalid_keyword`, `invalid_value` |
+| `from_sql` | `FromSQLError` | A value couldn't be converted to the requested type |
+| `function_unavailable` | `FunctionUnavailableError` | The loaded libsqlite3 lacks an optional function |
+
+Methods that can only fail one way raise the group directly: `prepare()` raises `PrepareError`,
+`Row.get` raises `ColumnError`, and `Statement.query` and `Params.bind` raise `BindError`. Methods that
+wrap a single SQLite function, such as `serialize`, `wal_checkpoint` or `blob_open`, raise
+`SqliteCallError`: `sqlite` or `function_unavailable`. To check for a particular
+SQLite failure wherever it happened, use `sqlite_error()` or `code()`.
+
+```mojo
+from slight.connection import Connection
+from slight.error import SlightError
+from slight.result import SqliteResult
+
+
+def insert(mut db: Connection, x: Int64) raises SlightError:
+    _ = db.execute("INSERT INTO t VALUES (?1)", [x])
+
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (x INTEGER UNIQUE)")
+    insert(db, 1)
+
+    try:
+        insert(db, 1)
+    except e:
+        # `code()` finds the SQLite result code wherever it is nested.
+        if e.code() and e.code().value() == SqliteResult.CONSTRAINT_UNIQUE:
+            print("already inserted")
+
+    try:
+        _ = db.execute("SELCT 1")
+    except e:
+        # Match on the group, and on the case within it.
+        match e:
+            case .prepare(.sql_input(input)):
+                print("syntax error at offset", input.offset)
+            case .bind(_):
+                print("bad parameters")
+            case _:
+                print(e)
 ```
 
 ### Scalar Functions
@@ -1252,7 +1308,7 @@ Also on `Connection`:
   destroys when they're replaced or it closes.
 
 `Connection.open(path, vfs=String("unix-dotfile"))` picks a VFS. When a statement doesn't compile and
-SQLite knows where, preparing it raises `SlightError.sql_input_error` with the message, the SQL and
+SQLite knows where, preparing it raises `PrepareError.sql_input` with the message, the SQL and
 the byte `offset` of the offending token, e.g. offset 7 for `SELECT nope FROM t`.
 
 `Context.get[T](i)` converts a function argument like `Row.get[T]` does, e.g. `ctx.get[Optional[Int]](0)`;
@@ -1320,7 +1376,7 @@ Outside `rarray(...)` a bound `ValueArray` reads as NULL. A scalar function can 
 feed `rarray(my_function(...))`.
 
 `ValueArray` is built on `PointerRef`, which any type can use to pass itself through SQL: return
-`PointerRef[origin_of(self)].to(self, "my_type".as_c_string_span())` from `to_sql`, and read it back
+`PointerRef[ref_origin].to(self, "my_type".as_c_string_span())` from `to_sql`, and read it back
 with `FilterArgs.pointer[MyType](...)` in a virtual table or `Context.get_pointer[MyType](...)` in a
 function. A copy is boxed only when SQLite takes the pointer, so an output that is never bound can't
 leak.
@@ -1345,7 +1401,7 @@ works too: its `UpdateArgs` carry primary keys where other tables have rowids.
   instead of one call per value. Give the constraint an argv index, then read the list in xFilter with
   `FilterArgs.in_values(n)`:
 
-```mojo
+```mojo snippet
 var values = args.in_values(0)
 while True:
     var value = values.next()  # A ValueRef, or None after the last one.
@@ -1363,7 +1419,7 @@ Optional callbacks cover `CREATE VIRTUAL TABLE` (`create_fn`, when it should dif
 `connect_fn`), `DROP TABLE` (`destroy_fn`) and transactions (`begin_fn`, `sync_fn`, `commit_fn`,
 `rollback_fn`). Raising from a callback fails the statement with the raised message.
 
-```mojo
+```mojo snippet
 def _update(vtab: MutExternalPointer[MyTable], args: UpdateArgs) raises:
     # args[0] is the old rowid, args[1] the new one, args[2:] the columns.
     var i = vtab[].find(args.int64(0))
@@ -1388,12 +1444,15 @@ created with `CREATE VIRTUAL TABLE` before use.
 SQLite makes, which helps when working out how SQLite drives a virtual table:
 
 ```mojo
+from slight.connection import Connection
 from slight.vtab import vtablog
 
-vtablog.load_module(db)
-db.execute_batch("CREATE VIRTUAL TABLE temp.log USING vtablog(schema='CREATE TABLE x(a, b, c)', rows=3)")
-db.execute_batch("UPDATE log SET b = 'new' WHERE a = 'a1'")
-# VTabLog::begin(tab=log) ... VTabLog::update(tab=log, on_conflict=abort, [1, 1, <no change>, new, c1]) ...
+def main() raises:
+    var db = Connection.open_in_memory()
+    vtablog.load_module(db)
+    db.execute_batch("CREATE VIRTUAL TABLE temp.log USING vtablog(schema='CREATE TABLE x(a, b, c)', rows=3)")
+    db.execute_batch("UPDATE log SET b = 'new' WHERE a = 'a1'")
+    # VTabLog::begin(tab=log) ... VTabLog::update(tab=log, on_conflict=abort, [1, 1, <no change>, new, <no change>]) ...
 ```
 
 ### Cached Statements
@@ -1529,9 +1588,9 @@ struct Date(Movable, ToSQL):
     var month: Int
     var day: Int
 
-    def to_sql(ref self) raises ToSQLError -> ToSQLOutput[origin_of(self)]:
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
         # The ISO string exists nowhere in `self`, so it must be owned.
-        return value.Value.text(String(self.year, "-", self.month, "-", self.day))
+        return Value.text(String(self.year, "-", self.month, "-", self.day))
 
 def main() raises:
     var db = Connection.open_in_memory()

@@ -3,34 +3,44 @@ from std.builtin.constrained import _constrained_conforms_to
 from slight.types.to_sql import ToSQL
 from slight.bind import BindIndex
 from slight.statement import Statement
-from slight.error import SlightError
+from slight.error import BindError, SlightError
 
 
 @fieldwise_init
-struct BindParameterError(Copyable, Writable):
+struct InvalidParameterCountError(Copyable, Writable):
     """Error when the number of parameters given does not match the number the statement expects."""
 
-    var message: String
-    """A message giving both counts, e.g. `Invalid parameter count: got 3, expected 2`."""
+    var given: Int
+    """The number of parameters that were given."""
+    var expected: Int
+    """The number of parameters the statement expects."""
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Writes both counts, e.g. `Invalid parameter count: got 3, expected 2`.
+
+        Args:
+            writer: The writer to write to.
+        """
+        writer.write("Invalid parameter count: got ", self.given, ", expected ", self.expected)
 
 
 trait Params(Movable):
     """A trait for types that can be used as parameters in SQL queries."""
 
-    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises SlightError:
+    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
         """Binds the parameters to the given statement.
 
         Args:
             stmt: The statement to bind the parameters to.
 
         Raises:
-            SlightError: If the parameters cannot be bound to the statement.
+            BindError: If the parameters cannot be bound to the statement.
         """
         ...
 
 
 __extension List(Params):
-    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises SlightError:
+    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
         """Binds the parameters to the given statement.
 
         Args:
@@ -38,7 +48,7 @@ __extension List(Params):
             stmt: The statement to bind the parameters to.
 
         Raises:
-            BindParameterError: If the parameters cannot be bound to the statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             Self.T, ToSQL
@@ -59,11 +69,11 @@ __extension List(Params):
                 break
             stmt.bind_parameter(self[i], UInt(index))
         if index != expected:
-            raise BindParameterError(String(t"Invalid parameter count: got {len(self)}, expected {expected}"))
+            raise InvalidParameterCountError(given=len(self), expected=expected)
 
 
 __extension Array(Params):
-    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises SlightError:
+    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
         """Binds the parameters to the given statement.
 
         Args:
@@ -71,7 +81,7 @@ __extension Array(Params):
             stmt: The statement to bind the parameters to.
 
         Raises:
-            BindParameterError: If the parameters cannot be bound to the statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             Self.T, ToSQL
@@ -93,15 +103,15 @@ __extension Array(Params):
                     break
                 stmt.bind_parameter(self[i], UInt(index))
             if index != expected:
-                raise BindParameterError(String(t"Invalid parameter count: got {Self.length}, expected {expected}"))
+                raise InvalidParameterCountError(given=Self.length, expected=expected)
         else:
             # Without this, parameters the statement expects would silently be left NULL.
             if expected != 0:
-                raise BindParameterError(String(t"Invalid parameter count: got 0, expected {expected}"))
+                raise InvalidParameterCountError(given=0, expected=expected)
 
 
 __extension Dict(Params):
-    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises SlightError:
+    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
         """Binds the parameters to the given statement.
 
         Args:
@@ -109,7 +119,7 @@ __extension Dict(Params):
             stmt: The statement to bind the parameters to.
 
         Raises:
-            BindParameterError: If the parameters cannot be bound to the statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             Self.K, BindIndex
@@ -137,7 +147,7 @@ __extension Dict(Params):
 
 
 __extension Tuple(Params):
-    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises SlightError:
+    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
         """Binds the parameters to the given statement.
 
         Args:
@@ -145,14 +155,14 @@ __extension Tuple(Params):
             stmt: The statement to bind the parameters to.
 
         Raises:
-            BindParameterError: If the parameters cannot be bound to the statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime parameter_count = len(Self.Ts)
         var expected = Int(stmt.bind_parameter_count())
         comptime if parameter_count <= 0:
             # Without this, parameters the statement expects would silently be left NULL.
             if expected != 0:
-                raise BindParameterError(String(t"Invalid parameter count: got 0, expected {expected}"))
+                raise InvalidParameterCountError(given=0, expected=expected)
 
         var index = 0
         comptime for i in range(parameter_count):
@@ -166,4 +176,4 @@ __extension Tuple(Params):
             stmt.bind_parameter(self[i], UInt(index))
 
         if index != expected:
-            raise BindParameterError(String(t"Invalid parameter count: got {parameter_count}, expected {expected}"))
+            raise InvalidParameterCountError(given=parameter_count, expected=expected)

@@ -222,7 +222,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
     # Use `tx.prepare(...)` / `sp.prepare(...)` directly instead.
 
     def one_row[
-        T: Movable,
+        T: Movable & Deinitable,
         F: RowTransformFn[T],
         P: AnyType,
         //,
@@ -245,7 +245,8 @@ struct Transaction[conn_origin: MutOrigin](Movable):
             The single row returned by the query.
 
         Raises:
-            Error: If the query fails or does not return exactly one row.
+            SlightError: If the query fails, or returns no rows or more than one
+                (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`).
         """
         return self.conn[].one_row(sql^, transform^, params)
 
@@ -516,7 +517,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
     # Use `tx.prepare(...)` / `sp.prepare(...)` directly instead.
 
     def one_row[
-        T: Movable,
+        T: Movable & Deinitable,
         F: RowTransformFn[T],
         P: AnyType,
         //,
@@ -539,7 +540,8 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             The single row returned by the query.
 
         Raises:
-            Error: If the query fails or does not return exactly one row.
+            SlightError: If the query fails, or returns no rows or more than one
+                (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`).
         """
         return self.conn[].one_row(sql^, transform^, params)
 

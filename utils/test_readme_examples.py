@@ -53,7 +53,9 @@ def extract_mojo_blocks(markdown: str, language: str = "mojo") -> list[CodeBlock
 
     Handles fences of three or more backticks and ignores nested fences that use a
     different number of backticks. Only the info-string's first token is matched,
-    so ```mojo and ```mojo title=foo both count.
+    so ```mojo and ```mojo title=foo both count. A block whose info string also
+    contains `snippet` (```mojo snippet) is an excerpt of a larger program, not a
+    complete one, so it is skipped.
     """
     blocks: list[CodeBlock] = []
     lines = markdown.splitlines()
@@ -78,7 +80,7 @@ def extract_mojo_blocks(markdown: str, language: str = "mojo") -> list[CodeBlock
                     break
                 body.append(lines[i])
                 i += 1
-            if lang == language:
+            if lang == language and "snippet" not in info.split()[1:]:
                 blocks.append(
                     CodeBlock(
                         index=len(blocks) + 1,

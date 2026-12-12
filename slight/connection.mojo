@@ -66,9 +66,10 @@ from slight.error import (
     MultipleStatementError,
     NoStatementError,
     QueryReturnedNoRowsError,
-    QueryReturnedMoreThanOneRowError,
     SlightError,
     SQLInputError,
+    PrepareError,
+    SqliteCallError,
 )
 from slight.sqlite_buffer import SqliteMallocBuffer
 
@@ -346,7 +347,7 @@ struct Connection(Movable):
         """
         return self.db.total_changes()
 
-    def _prepare_raw(mut self, mut sql: String, flags: PrepFlag) raises SlightError -> RawStatement:
+    def _prepare_raw(mut self, mut sql: String, flags: PrepFlag) raises PrepareError -> RawStatement:
         """Compiles exactly one SQL statement.
 
         Args:
@@ -395,7 +396,7 @@ struct Connection(Movable):
 
     def prepare(
         mut self, sql: String, flags: PrepFlag = PrepFlag.NONE
-    ) raises SlightError -> Statement[origin_of(self)]:
+    ) raises PrepareError -> Statement[origin_of(self)]:
         """Prepares a SQL statement for execution.
 
         Args:
@@ -413,7 +414,7 @@ struct Connection(Movable):
         var sql_copy = sql.copy()
         return Statement[origin_of(self)](Pointer(to=self), self._prepare_raw(sql_copy, flags))
 
-    def prepare_cached(mut self, sql: String) raises SlightError -> Statement[origin_of(self)]:
+    def prepare_cached(mut self, sql: String) raises PrepareError -> Statement[origin_of(self)]:
         """Prepares a SQL statement, reusing a previously compiled one for the same SQL if available.
 
         The connection keeps a small least-recently-used cache of compiled statements, keyed
@@ -500,7 +501,7 @@ struct Connection(Movable):
 
         Raises:
             SqliteError: If preparing or stepping the statement fails.
-            BindParameterError: If the parameters failed to bind to the statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         return Cursor(self.prepare(sql), params)
 
@@ -563,7 +564,7 @@ struct Connection(Movable):
         """
         return self.db.path()
 
-    def db_config(mut self, option: DbConfig) raises SlightError -> Bool:
+    def db_config(mut self, option: DbConfig) raises SqliteError -> Bool:
         """Returns whether an on/off connection option is enabled.
 
         Args:
@@ -579,7 +580,7 @@ struct Connection(Movable):
         self.raise_if_error(result)
         return is_enabled
 
-    def set_db_config(mut self, option: DbConfig, enabled: Bool) raises SlightError -> Bool:
+    def set_db_config(mut self, option: DbConfig, enabled: Bool) raises SqliteError -> Bool:
         """Turns an on/off connection option on or off.
 
         Some options (e.g. `ENABLE_FKEY`) can't change inside a transaction, and some (e.g.
@@ -599,7 +600,7 @@ struct Connection(Movable):
         self.raise_if_error(result)
         return is_enabled
 
-    def transaction_state(self, var db_name: Optional[String] = None) raises SlightError -> TransactionState:
+    def transaction_state(self, var db_name: Optional[String] = None) raises SqliteCallError -> TransactionState:
         """Returns whether a database has no transaction, a read transaction, or a write transaction open.
 
         Args:
@@ -613,7 +614,10 @@ struct Connection(Movable):
             SqliteError: If `db_name` is not an attached database.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_txn_state`.
         """
-        return self.db.transaction_state(db_name)
+        guard case .some(state) = self.db.transaction_state(db_name) else:
+            # `sqlite3_txn_state` returns -1 for an unknown schema without setting an error message.
+            raise SqliteError(SqliteResult.ERROR, String("unknown database ", db_name.value()))
+        return state
 
     def is_read_only(self, var db_name: String = "main") raises -> Bool:
         """Returns whether an attached database was opened read-only.
@@ -640,7 +644,7 @@ struct Connection(Movable):
         """
         return self.db.db_name(index)
 
-    def release_memory(mut self) raises SlightError:
+    def release_memory(mut self) raises SqliteError:
         """Frees as much of this connection's cache memory as possible, e.g. under memory pressure.
 
         Raises:
@@ -648,7 +652,7 @@ struct Connection(Movable):
         """
         self.raise_if_error(self.db.release_memory())
 
-    def cache_flush(mut self) raises SlightError:
+    def cache_flush(mut self) raises SqliteCallError:
         """Writes dirty pages from this connection's cache to disk, without committing.
 
         Useful in a long write transaction to bound memory use. If a page is locked by another
@@ -705,7 +709,7 @@ struct Connection(Movable):
         return row.get[T](0)
 
     def one_row[
-        T: Movable,
+        T: Movable & Deinitable,
         F: RowTransformFn[T],
         P: AnyType,
         //,
@@ -726,16 +730,45 @@ struct Connection(Movable):
             The single row returned by the query.
 
         Raises:
-            SqliteError: If the query fails or no rows are returned.
-            QueryReturnedMoreThanOneRowError: If the query returned more than one row.
-            QueryReturnedNoRowsError: If the query returned no rows.
+            * PrepareError
+                * SqliteError: If the query fails.
+                * NoStatementError: If multiple statements are found in the SQL string.
+                * MultipleStatementError: If multiple statements are found in the SQL string.
+            * QueryError
+                * QueryReturnedNoRowsError: If the query returned no rows.
+                * QueryReturnedMoreThanOneRowError: If the query returned more than one row.
         """
         comptime assert conforms_to(P, Params), (
             t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
             t" or a list of parameters."
         )
         var stmt = self.prepare(sql)
-        var rows = stmt.query(transform^, params)
+        return stmt.one_row(transform^, params)
+
+    def _first_row[
+        T: Movable, F: RowTransformFn[T], //
+    ](mut self, var sql: String, var transform: F) raises SlightError -> T:
+        """Executes a SQL query and returns its first row, ignoring any others.
+
+        Used by the pragma helpers, which like rusqlite's take the first row of the pragma's result.
+
+        Parameters:
+            T: The type to transform the row into.
+            F: The type of the transform function.
+
+        Args:
+            sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
+
+        Returns:
+            The first row returned by the query.
+
+        Raises:
+            SqliteError: If the query fails.
+            QueryReturnedNoRowsError: If the query returned no rows.
+        """
+        var stmt = self.prepare(sql)
+        var rows = stmt.query(transform^, ())
         if not rows._advance():
             raise QueryReturnedNoRowsError()
         return rows._current()
@@ -779,7 +812,7 @@ struct Connection(Movable):
         table: String,
         column: String,
         db: Optional[String] = None,
-    ) raises SlightError -> Bool:
+    ) raises SqliteCallError -> Bool:
         """Check if `table`.`column` exists.
 
         Args:
@@ -800,7 +833,7 @@ struct Connection(Movable):
         self,
         table: String,
         db: Optional[String] = None,
-    ) raises SlightError -> Bool:
+    ) raises SqliteCallError -> Bool:
         """Check if `table` exists.
 
         Args:
@@ -821,7 +854,7 @@ struct Connection(Movable):
         var table: String,
         var column: String,
         var db: Optional[String] = None,
-    ) raises SlightError -> ColumnMetadata:
+    ) raises SqliteCallError -> ColumnMetadata:
         """Extract metadata of column at specified index.
 
         Args:
@@ -875,7 +908,7 @@ struct Connection(Movable):
         var table: String,
         var db: Optional[String] = None,
         var column: Optional[String] = None,
-    ) raises SlightError -> Bool:
+    ) raises SqliteCallError -> Bool:
         """Check if a table or column exists.
 
         Args:
@@ -933,7 +966,7 @@ struct Connection(Movable):
         Raises:
             SqliteError: If the finish operation fails.
             TransactionClosedUnexpectedlyError: If the delete behavior is set to PANIC, the Transaction is deinitialized, and it's not already finished.
-        
+
         #### Example:
 
         ```mojo
@@ -959,7 +992,7 @@ struct Connection(Movable):
         """
         self._transaction_behavior = behavior
 
-    def set_errmsg(mut self, code: SqliteResult, message: Optional[String] = None) raises SlightError:
+    def set_errmsg(mut self, code: SqliteResult, message: Optional[String] = None) raises SqliteCallError:
         """Sets the connection's error code and message (`sqlite3_set_errmsg`).
 
         Lets code that works on the raw handle, e.g. a callback, leave an error for the caller
@@ -977,7 +1010,7 @@ struct Connection(Movable):
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("sqlite3_set_errmsg failed"))
 
-    def set_client_data[T: Movable & Deinitable](mut self, var name: String, var value: T) raises SlightError:
+    def set_client_data[T: Movable & Deinitable](mut self, var name: String, var value: T) raises SqliteCallError:
         """Stores `value` on the connection under `name` (`sqlite3_set_clientdata`).
 
         The connection owns the value: it is destroyed when replaced, removed, or when the
@@ -1001,7 +1034,7 @@ struct Connection(Movable):
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not store client data ", name))
 
-    def remove_client_data(mut self, var name: String) raises SlightError:
+    def remove_client_data(mut self, var name: String) raises SqliteCallError:
         """Removes and destroys the value stored under `name`, if any.
 
         Args:
@@ -1017,7 +1050,7 @@ struct Connection(Movable):
 
     def unsafe_client_data[
         T: AnyType
-    ](mut self, var name: String) raises SlightError -> Optional[MutExternalPointer[T]]:
+    ](mut self, var name: String) raises FunctionUnavailableError -> Optional[MutExternalPointer[T]]:
         """Returns a pointer to the value stored under `name` with `set_client_data`.
 
         Unsafe: `T` must be the type it was stored as, and the pointer is only valid until the
@@ -1100,7 +1133,6 @@ struct Connection(Movable):
 
         Raises:
             SqliteError: If the query fails or no rows are returned.
-            QueryReturnedMoreThanOneRowError: If the query returned more than one row.
             QueryReturnedNoRowsError: If the query returned no rows.
             InvalidPragmaKeywordError: If the pragma name is invalid.
 
@@ -1120,7 +1152,7 @@ struct Connection(Movable):
         """
         var query = Sql()
         query.push_pragma(pragma, schema)
-        return self.one_row(String(query), transform^)
+        return self._first_row(String(query), transform^)
 
     def pragma_query[
         F: RowTransformFn[NoneType], //
@@ -1329,7 +1361,7 @@ struct Connection(Movable):
         # The argument may be either in parentheses or separated by an equal sign
         sql.push_equal_sign()
         sql.push_value(value)
-        return self.one_row(String(sql), transform^)
+        return self._first_row(String(sql), transform^)
 
     # TODO: V should be constrained to ToSQL.
     def create_scalar_function[
@@ -1625,7 +1657,7 @@ struct Connection(Movable):
         column_fn: VTabColumnFn[C],
         rowid_fn: VTabRowidFn[C],
         eponymous_only: Bool = False,
-    ](mut self, module_name: String) raises SlightError:
+    ](mut self, module_name: String) raises SqliteCallError:
         """Register a read-only virtual table module with this connection.
 
         After registering, the module can be used with
@@ -1693,7 +1725,7 @@ struct Connection(Movable):
         sync_fn: VTabTransactionFn[T] = no_transaction[T],
         commit_fn: VTabTransactionFn[T] = no_transaction[T],
         rollback_fn: VTabTransactionFn[T] = no_transaction[T],
-    ](mut self, module_name: String) raises SlightError:
+    ](mut self, module_name: String) raises SqliteCallError:
         """Register a writable virtual table module with this connection.
 
         Like `create_module`, plus callbacks for INSERT, UPDATE and DELETE (SQLite's xUpdate),
@@ -1917,7 +1949,7 @@ struct Connection(Movable):
         """Unregister the commit hook, if any."""
         self.db.clear_commit_hook()
 
-    def register_wal_hook(mut self, callback: WalHookFn) raises SlightError:
+    def register_wal_hook(mut self, callback: WalHookFn) raises FunctionUnavailableError:
         """Register a callback invoked after each commit to a database in WAL mode.
 
         The callback gets a `Wal` with the database name and the number of pages in the
@@ -1934,7 +1966,7 @@ struct Connection(Movable):
         """
         self.db.register_wal_hook(callback)
 
-    def clear_wal_hook(mut self) raises SlightError:
+    def clear_wal_hook(mut self) raises FunctionUnavailableError:
         """Unregister the WAL hook. Automatic checkpointing stays off until `PRAGMA wal_autocheckpoint` is set again.
 
         Raises:
@@ -2041,7 +2073,7 @@ struct Connection(Movable):
             raise ctx.error.take()
         self.raise_if_error(rc)
 
-    def register_preupdate_hook(mut self, callback: PreupdateHookFn) raises SlightError:
+    def register_preupdate_hook(mut self, callback: PreupdateHookFn) raises SqliteCallError:
         """Register a callback invoked just before each row is inserted, updated, or deleted.
 
         Unlike the update hook, the pre-update hook also fires for WITHOUT ROWID tables, and the
@@ -2178,7 +2210,7 @@ struct Connection(Movable):
         """Unregister the progress handler, if any."""
         self.db.clear_progress_handler()
 
-    def register_authorizer(mut self, callback: AuthorizerFn) raises SlightError:
+    def register_authorizer(mut self, callback: AuthorizerFn) raises SqliteCallError:
         """Register an authorizer callback invoked during statement
         preparation for each action requiring authorization.
 
@@ -2214,7 +2246,7 @@ struct Connection(Movable):
         """
         self.db.log(err_code, msg)
 
-    def enable_extension_loading(mut self) raises SlightError -> ExtensionLoadGuard[origin_of(self)]:
+    def enable_extension_loading(mut self) raises SqliteCallError -> ExtensionLoadGuard[origin_of(self)]:
         """Enable extension loading for this connection.
 
         Returns:
@@ -2227,7 +2259,7 @@ struct Connection(Movable):
         self.raise_if_error(self.db.set_extension_loading(enable=True))
         return ExtensionLoadGuard[origin_of(self)](Pointer(to=self))
 
-    def disable_extension_loading(mut self) raises SlightError:
+    def disable_extension_loading(mut self) raises SqliteCallError:
         """Disable extension loading for this connection.
 
         Raises:
@@ -2236,7 +2268,7 @@ struct Connection(Movable):
         """
         self.raise_if_error(self.db.set_extension_loading(enable=False))
 
-    def load_extension(mut self, dylib_path: String, entry_point: Optional[String] = None) raises SlightError:
+    def load_extension(mut self, dylib_path: String, entry_point: Optional[String] = None) raises SqliteCallError:
         """Load an SQLite extension library.
 
         Extension loading must first be enabled via `enable_extension_loading()`.
@@ -2252,7 +2284,7 @@ struct Connection(Movable):
         """
         self.db.load_extension(dylib_path, entry_point)
 
-    def serialize(mut self, schema: String = "main") raises SlightError -> SqliteMallocBuffer[c_uchar]:
+    def serialize(mut self, schema: String = "main") raises SqliteCallError -> SqliteMallocBuffer[c_uchar]:
         """Serializes a database into an in-memory byte buffer in the standard
         SQLite file format.
 
@@ -2326,7 +2358,9 @@ struct Connection(Movable):
             length=len(buf),
         )
 
-    def deserialize(mut self, data: Span[Byte, _], schema: String = "main", read_only: Bool = False) raises SlightError:
+    def deserialize(
+        mut self, data: Span[Byte, _], schema: String = "main", read_only: Bool = False
+    ) raises SqliteCallError:
         """Deserializes a database from an in-memory byte buffer, replacing the
         current contents of the given schema.
 
@@ -2369,7 +2403,7 @@ struct Connection(Movable):
         """
         return self.db.wait_for_unlock_notify()
 
-    def wal_checkpoint(mut self, schema: Optional[String] = None) raises SlightError:
+    def wal_checkpoint(mut self, schema: Optional[String] = None) raises SqliteCallError:
         """Checkpoints the write-ahead log using the default (passive) mode.
 
         This is equivalent to `wal_checkpoint_v2(CheckpointMode.passive, schema)`
@@ -2387,7 +2421,7 @@ struct Connection(Movable):
 
     def wal_checkpoint_v2(
         mut self, mode: CheckpointMode, schema: Optional[String] = None
-    ) raises SlightError -> Tuple[Int, Int]:
+    ) raises SqliteCallError -> Tuple[Int, Int]:
         """Checkpoints the write-ahead log with additional control over the
         checkpoint operation.
 
@@ -2539,7 +2573,7 @@ struct Connection(Movable):
         read_only: Bool = False
     ](
         mut self, var table: String, var column: String, row_id: Int64, *, var schema: String = "main"
-    ) raises SlightError -> Blob[origin_of(self), read_only]:
+    ) raises SqliteCallError -> Blob[origin_of(self), read_only]:
         """Opens a BLOB for incremental I/O.
 
         This is more efficient than loading an entire large BLOB value into

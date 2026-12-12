@@ -25,7 +25,10 @@ from slight.error import (
     SlightError,
     StatementChangedRowsError,
     ExecuteReturnedResultsError,
+    QueryReturnedMoreThanOneRowError,
     QueryReturnedNoRowsError,
+    ColumnError,
+    BindError,
 )
 
 
@@ -365,7 +368,7 @@ struct Statement[conn: MutOrigin](Movable):
         Raises:
             QueryReturnedRowsError: If the statement returns rows (use `query()` for SELECT statements).
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params
@@ -456,7 +459,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.bind_parameter_index(name^)
 
-    def bind_parameter[T: AnyType](mut self, parameter: T, index: UInt) raises SlightError:
+    def bind_parameter[T: AnyType](mut self, parameter: T, index: UInt) raises BindError:
         """Binds a parameter to a specific position in the statement.
 
         Parameters:
@@ -469,7 +472,6 @@ struct Statement[conn: MutOrigin](Movable):
         Raises:
             SqliteError: If the sqlite function execution fails.
             ToSQLError: If converting the parameter to a sqlite value fails.
-            BindParameterError: If binding the parameter to the statement fails.
         """
         comptime assert conforms_to(
             T, ToSQL
@@ -505,7 +507,7 @@ struct Statement[conn: MutOrigin](Movable):
                     case .blob(value):
                         self.bind_blob(index, value)
 
-    def bind_pointer(mut self, index: UInt, value: PointerRef) raises SlightError:
+    def bind_pointer(mut self, index: UInt, value: PointerRef) raises BindError:
         """Binds a Mojo value as a typed pointer (SQLite's pointer-passing interface).
 
         A copy of the value is boxed and handed to SQLite, which frees it when the parameter is
@@ -531,7 +533,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return self.stmt.bind_parameter_count()
 
-    def query[P: AnyType, //](mut self, params: P = ()) raises SlightError -> Rows[Self.conn, origin_of(self)]:
+    def query[P: AnyType, //](mut self, params: P = ()) raises BindError -> Rows[Self.conn, origin_of(self)]:
         """Executes the statement as a query and returns an iterator over the result rows.
 
         This method is intended for SELECT statements that return data.
@@ -548,7 +550,7 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params
@@ -564,7 +566,7 @@ struct Statement[conn: MutOrigin](Movable):
         F: RowTransformFn[T],
         P: AnyType,
         //,
-    ](mut self, var transform: F, params: P = ()) raises SlightError -> MappedRows[Self.conn, origin_of(self), T, F]:
+    ](mut self, var transform: F, params: P = ()) raises BindError -> MappedRows[Self.conn, origin_of(self), T, F]:
         """Executes the query and returns a mapped iterator that transforms each row.
 
         This method applies a transformation function to each row returned by the query,
@@ -584,7 +586,7 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params
@@ -595,7 +597,7 @@ struct Statement[conn: MutOrigin](Movable):
         P: AnyType,
         //,
         T: MoveDestructible,
-    ](mut self, params: P = ()) raises SlightError -> TypedRows[Self.conn, origin_of(self), T]:
+    ](mut self, params: P = ()) raises BindError -> TypedRows[Self.conn, origin_of(self), T]:
         """Executes the query and returns a mapped iterator that transforms each row.
 
         This method applies a transformation function to each row returned by the query,
@@ -613,7 +615,7 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params
@@ -639,7 +641,7 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             SqliteError: If stepping the statement fails. The statement is finalized.
-            BindParameterError: If the parameters failed to bind to the statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         return Cursor(self^, params)
 
@@ -661,7 +663,7 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params
@@ -672,7 +674,7 @@ struct Statement[conn: MutOrigin](Movable):
         return False
 
     def one_row[
-        T: Movable, F: RowTransformFn[T], P: AnyType, //
+        T: Movable & Deinitable, F: RowTransformFn[T], P: AnyType, //
     ](mut self, var transform: F, params: P = ()) raises SlightError -> T:
         """Executes a SQL query and returns a single row.
 
@@ -690,9 +692,9 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             QueryReturnedNoRowsError: Query returned no rows.
-            QueryReturnedMoreThanOneRowError: Query did not return exactly one row.
+            QueryReturnedMoreThanOneRowError: Query returned more than one row.
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params
@@ -700,7 +702,11 @@ struct Statement[conn: MutOrigin](Movable):
         var rows = self.query(transform^, params)
         if not rows._advance():
             raise QueryReturnedNoRowsError()
-        return rows._current()
+        var row = rows._current()
+        # Like rusqlite's `query_one`: step once more so a second row is an error, not silently dropped.
+        if rows._advance():
+            raise QueryReturnedMoreThanOneRowError()
+        return row^
 
     def maybe_one_row[
         T: Movable, F: RowTransformFn[T], P: AnyType, //
@@ -721,9 +727,8 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             QueryReturnedNoRowsError: Query returned no rows.
-            QueryReturnedMoreThanOneRowError: Query did not return exactly one row.
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             P, Params
@@ -750,9 +755,8 @@ struct Statement[conn: MutOrigin](Movable):
 
         Raises:
             QueryReturnedNoRowsError: Query returned no rows.
-            QueryReturnedMoreThanOneRowError: Query did not return exactly one row.
             SqliteError: If any other error occurs during sqlite execution.
-            BindParameterError: If the parameters failed to bind to the sql statement.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
         comptime assert conforms_to(
             T, FromSQL
@@ -811,7 +815,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return String(self._column_name_span(idx))
 
-    def column_decltype(self, idx: UInt) raises SlightError -> Optional[String]:
+    def column_decltype(self, idx: UInt) raises ColumnError -> Optional[String]:
         """Returns the declared type of a result column, as written in its table's `CREATE TABLE`.
 
         For example `VARCHAR(20)` for a column declared that way. Expressions (e.g. `count(*)`) and
@@ -832,7 +836,7 @@ struct Statement[conn: MutOrigin](Movable):
             return None
         return String(StringSpan(unsafe_from_utf8=decl))
 
-    def column_source(self, idx: UInt) raises SlightError -> Optional[ColumnSource]:
+    def column_source(self, idx: UInt) raises ColumnError -> Optional[ColumnSource]:
         """Returns the database, table, and column a result column is read from.
 
         Requires a libsqlite3 built with `SQLITE_ENABLE_COLUMN_METADATA` (pixi's conda build is).
@@ -908,7 +912,7 @@ struct Statement[conn: MutOrigin](Movable):
             unsafe_from_utf8=CStringSpan(unsafe_from_ptr=name.ptr().unsafe_origin_cast[origin_of(self)]())
         )
 
-    def column_index(self, name: StringSpan) raises SlightError -> UInt:
+    def column_index(self, name: StringSpan) raises ColumnError -> UInt:
         """Returns the index of the column with the specified name.
 
         Args:

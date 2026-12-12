@@ -132,7 +132,7 @@ def test_close_with_cached_statements() raises:
     _ = db.prepare_cached("SELECT 2")
     assert_equal(db.prepared_statement_cache_len(), 2)
     # Closing must finalize the cached statements first, or sqlite3_close fails with SQLITE_BUSY and aborts.
-    db^.close()
+    _ = db^.close()
 
 
 def main() raises:

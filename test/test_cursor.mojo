@@ -6,7 +6,7 @@ tested from inside a passing program; these cover the runtime behavior.
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 from slight.connection import Connection
-from slight.cursor import Cursor
+from slight.experimental import Cursor
 
 
 def _db() raises -> Connection:

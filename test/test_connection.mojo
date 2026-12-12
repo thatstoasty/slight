@@ -151,7 +151,7 @@ def test_bad_open_flags() raises:
     for flags in bad_flags:
         with assert_raises(contains="[SQLITE_MISUSE (21)] bad parameter or other API misuse"):
             var db = Connection.open_in_memory(flags)
-            db^.close()
+            _ = db^.close()
 
 
 def test_execute_batch() raises:

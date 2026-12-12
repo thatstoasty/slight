@@ -13,7 +13,11 @@ preview = ["pixi-build"]
 [tasks]
 tests = "sh -c 'find test -name \"test_*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
-examples = "sh -c 'find examples -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
+examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension"] }
+examples_top_level = "sh -c 'find examples -maxdepth 1 -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
+# The subfolders are their own pixi projects that read files next to main.mojo, so run them from there.
+examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
+examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
 test_readme_examples = "python3 utils/test_readme_examples.py"
 cabi_check = "python3 utils/cabi_check.py"
 

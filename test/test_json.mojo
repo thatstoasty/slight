@@ -211,3 +211,9 @@
 
 # def main() raises:
 #     TestSuite.discover_tests[__functions_in_module()]().run()
+
+
+# The JSON tests above need `emberjson`, which is commented out in pixi.toml. Until it's re-enabled,
+# this keeps `pixi run tests` from failing on a module without a `main`.
+def main():
+    print("test_json.mojo: skipped, emberjson is not enabled in pixi.toml")

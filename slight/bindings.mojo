@@ -2597,7 +2597,7 @@ struct sqlite3(Movable):
         conn_origin: ImmOrigin, //
     ](
         self, db: ImmPointer[sqlite3_connection, conn_origin], mut zSchema: Optional[String]
-    ) raises FunctionUnavailableError -> TransactionState:
+    ) raises FunctionUnavailableError -> Optional[TransactionState]:
         """Determine The Transaction State Of A Database.
 
         Args:
@@ -2613,11 +2613,13 @@ struct sqlite3(Movable):
         """
         var state: c_int
         if zSchema:
-            state = self.lib.sqlite3_txn_state(db, _NULL_C_STRING)
-        else:
             state = self.lib.sqlite3_txn_state(db, zSchema.value().as_c_string_span().ptr())
+        else:
+            state = self.lib.sqlite3_txn_state(db, _NULL_C_STRING)
 
-        if state == SQLITE_TXN_READ:
+        if state < 0:
+            return None
+        elif state == SQLITE_TXN_READ:
             return TransactionState.read
         elif state == SQLITE_TXN_WRITE:
             return TransactionState.write
