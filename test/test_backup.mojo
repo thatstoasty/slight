@@ -3,6 +3,7 @@
 from std.testing import assert_equal, assert_true, TestSuite
 
 from slight import Connection, Row
+from slight.c.types import SQLITE_BUSY, SQLITE_OK
 
 
 def test_backup_to_copies_table_contents() raises:
@@ -46,6 +47,28 @@ def test_backup_incremental_step() raises:
 
     assert_equal(dst.one_row[get_count]("SELECT COUNT(*) FROM t"), 200)
     assert_true(steps > 0)
+
+
+
+def test_backup_handle_blocks_retryable_connection_close() raises:
+    """Both connections remain open until an incremental backup is finished."""
+    var src = Connection.open_in_memory()
+    src.execute_batch("CREATE TABLE t (value INTEGER)")
+    _ = src.execute("INSERT INTO t (value) VALUES (?1)", (42,))
+
+    var dst = Connection.open_in_memory()
+    var backup = src.backup(dst)
+
+    assert_equal(src.try_close().value, SQLITE_BUSY)
+    assert_equal(dst.try_close().value, SQLITE_BUSY)
+
+    # The live backup remains usable after both failed close attempts.
+    while backup.step(1):
+        pass
+    backup^.finish()
+
+    assert_equal(src.try_close().value, SQLITE_OK)
+    assert_equal(dst.try_close().value, SQLITE_OK)
 
 
 def main() raises:

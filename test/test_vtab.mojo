@@ -6,6 +6,9 @@ from slight.c.types import (
     sqlite3_connection,
     sqlite3_index_info,
     sqlite3_value,
+    sqlite3_stmt,
+    SQLITE_BUSY,
+    SQLITE_OK,
 )
 from slight.api import sqlite_ffi
 from slight.context import Context
@@ -277,6 +280,47 @@ def test_generate_series_empty() raises:
     for _ in stmt.query():
         count += 1
     assert_equal(count, 0)
+
+
+
+def test_virtual_table_module_survives_retryable_close() raises:
+    """A BUSY close must retain registered module code for the live connection."""
+    var conn = Connection.open_in_memory()
+    conn.create_module[
+        GenerateSeriesVTab,
+        GenerateSeriesCursor,
+        gs_connect,
+        gs_best_index,
+        gs_open,
+        gs_filter,
+        gs_next,
+        gs_eof,
+        gs_column,
+        gs_rowid,
+    ]("generate_series")
+
+    # Hold a statement outside slight's ownership to force SQLITE_BUSY.
+    var sql: String = "SELECT 1"
+    var sql_ptr = sql.unsafe_cstr_ptr()
+    var c_tail = Pointer(to=sql_ptr)
+    var raw_stmt = Pointer[sqlite3_stmt]()
+    var rc = sqlite_ffi()[].prepare_v3(
+        conn.db.db,
+        sql_ptr,
+        Int32(len(sql) + 1),
+        1,
+        Pointer(to=raw_stmt),
+        c_tail,
+    )
+    assert_equal(rc.value, SQLITE_OK)
+    assert_equal(conn.try_close().value, SQLITE_BUSY)
+
+    # The module allocation is still live: SQLite can invoke its callbacks.
+    assert_equal(conn.one_column[Int64]("SELECT value FROM generate_series(1, 3, 1)"), 1)
+
+    assert_equal(sqlite_ffi()[].finalize(raw_stmt).value, SQLITE_OK)
+    assert_equal(conn.try_close().value, SQLITE_OK)
+
 
 
 def main() raises:

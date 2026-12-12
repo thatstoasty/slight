@@ -2,17 +2,15 @@
 
 Measures the cost of:
 - Connecting     — bare in-memory connection open, no table.
-- Single insert  — connect + create table + one `INSERT`.
-- Batch insert   — connect + create table + `execute_batch` with 100 statements.
+- Single write    — one stable-key `INSERT OR REPLACE` on a reused connection.
+- Batch write    — 100 stable-key `INSERT OR REPLACE` statements on a reused connection.
 
-Each benchmark builds its connection (and any other state) entirely inside the
-timed `do()` closure rather than reusing state captured from the outer
-function. Capturing a `Connection`, `Statement`, or even a plain `String` from
-the outer scope into the closure passed to `Bencher.iter` triggers a
-`SQLITE_MISUSE` crash specific to the benchmark harness -- this is the same
-discipline `bench_csvtab.mojo` follows (it rebuilds the connection and virtual
-table on every iteration too). Subtract `bench_connect_overhead` from the
-others to estimate the cost of just the `INSERT`/`execute_batch` call.
+Connection creation is measured independently. The write benchmarks reuse a
+prepared database connection supplied by the harness; their table uses a
+stable integer primary key and `INSERT OR REPLACE`, preventing row-count and
+B-tree growth across iterations. These measurements therefore represent
+replace-on-conflict writes, not fresh-row insertion. Setup is outside the
+timed closure.
 
 Run from the workspace root::
 
@@ -27,45 +25,42 @@ from slight.connection import Connection
 # ===----------------------------------------------------------------------=== #
 
 
-@parameter
 def bench_connect_overhead(mut b: Bencher) raises:
     """Bare connection open, used as a baseline to subtract from the other
     benchmarks in this module."""
 
-    @parameter
+    @always_inline
     def do() raises:
         var conn = Connection.open_in_memory()
         conn^.close()
 
-    b.iter[do]()
+    b.iter(do)
 
 
-@parameter
-def bench_execute_single_insert(mut b: Bencher, conn: Connection) raises:
-    """Connect + create table + one `INSERT`."""
+def bench_execute_single_insert(mut b: Bencher, mut conn: Connection) raises:
+    """One stable-key `INSERT OR REPLACE`."""
 
-    @parameter
-    def do() raises:
+    @always_inline
+    def do() raises {mut conn}:
         _ = conn.execute(
-            "INSERT INTO t (id, name, value) VALUES (?1, ?2, ?3)",
+            "INSERT OR REPLACE INTO t (id, name, value) VALUES (?1, ?2, ?3)",
             (1, "row", 1.5),
         )
 
-    b.iter[do]()
+    b.iter(do)
 
 def _build_insert_sql[count: Int]() -> String:
     var sql = ""
     comptime for i in range(count):
-        sql.write(t"INSERT INTO t (id, name, value) VALUES ({i}, 'row', {i});")
+        sql.write(t"INSERT OR REPLACE INTO t (id, name, value) VALUES ({i}, 'row', {i});")
     return sql^
 
-@parameter
-def bench_execute_batch(mut b: Bencher, conn: Connection) raises:
-    """Connect + create table + `execute_batch` with 100 INSERT statements."""
+def bench_execute_batch(mut b: Bencher, mut conn: Connection) raises:
+    """`execute_batch` with 100 stable-key `INSERT OR REPLACE` statements."""
     comptime sql = _build_insert_sql[100]()
 
-    @parameter
-    def do() raises:
+    @always_inline
+    def do() raises {mut conn}:
         conn.execute_batch(sql)
 
-    b.iter[do]()
+    b.iter(do)

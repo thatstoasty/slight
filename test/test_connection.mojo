@@ -1,6 +1,6 @@
 from std import tempfile
 from slight.api import sqlite_ffi
-from slight.c.types import SQLITE_OK, sqlite3_stmt
+from slight.c.types import SQLITE_BUSY, SQLITE_OK, sqlite3_stmt
 from slight.connection import Connection
 from slight.flags import OpenFlag
 from slight.row import Row
@@ -34,39 +34,75 @@ def test_open_failure() raises:
         _ = Connection.open("no_such_file.db", OpenFlag.READ_ONLY)
 
 
-# def test_close_retry() raises:
-#     var db = Connection.open_in_memory()
+def test_close_retry() raises:
+    var db = Connection.open_in_memory()
 
-#     # force the DB to be busy by preparing a statement; this must be done at the
-#     # FFI level to allow us to call .close() without dropping the prepared
-#     # statement first.
-#     try:
-#         var sql: String = "SELECT 1"
-#         var sql_ptr = sql.unsafe_cstr_ptr()
-#         var c_tail = Pointer(to=sql_ptr)
-#         var raw_stmt = Pointer[sqlite3_stmt]()
-#         var rc = sqlite_ffi()[].prepare_v3(
-#             db.db.db,
-#             sql_ptr,
-#             Int32(len(sql) + 1),
-#             1,
-#             Pointer(to=raw_stmt),
-#             c_tail,
-#         )
+    # Keep a raw prepared statement alive outside slight's ownership so SQLite
+    # must reject the first close attempt with SQLITE_BUSY.
+    var sql: String = "SELECT 1"
+    var sql_ptr = sql.unsafe_cstr_ptr()
+    var c_tail = Pointer(to=sql_ptr)
+    var raw_stmt = Pointer[sqlite3_stmt]()
+    var rc = sqlite_ffi()[].prepare_v3(
+        db.db.db,
+        sql_ptr,
+        Int32(len(sql) + 1),
+        1,
+        Pointer(to=raw_stmt),
+        c_tail,
+    )
 
-#         assert_equal(rc.value, SQLITE_OK)
+    assert_equal(rc.value, SQLITE_OK)
+    assert_equal(db.try_close().value, SQLITE_BUSY)
 
-#         # now that we have an open statement, trying (and retrying) to close should
-#         # fail.
-#         _ = db^.close()
-#         # let (db, _) = db.close().unwrap_err()
-#         # let (db, _) = db.close().unwrap_err()
+    # A failed close must preserve a usable connection and all connection-owned
+    # allocations. Finalize the outstanding statement, then retry.
+    db.execute_batch("CREATE TABLE close_retry_probe (value INTEGER)")
+    assert_equal(sqlite_ffi()[].finalize(raw_stmt).value, SQLITE_OK)
+    assert_equal(db.try_close().value, SQLITE_OK)
+    # Closing an already-closed wrapper is idempotent.
+    assert_equal(db.try_close().value, SQLITE_OK)
 
-#         # finalize the open statement so a final close will succeed
-#         assert_eq!(ffi::SQLITE_OK, unsafe { ffi::sqlite3_finalize(raw_stmt) });
 
-#     finally:
-#         db^.close()
+def test_try_close_success() raises:
+    var db = Connection.open_in_memory()
+    assert_equal(db.try_close().value, SQLITE_OK)
+    # A successful close is idempotent while the wrapper remains alive.
+    assert_equal(db.try_close().value, SQLITE_OK)
+
+
+def test_consuming_close_success() raises:
+    var db = Connection.open_in_memory()
+    assert_equal(db^.close().value, SQLITE_OK)
+
+
+def test_consuming_close_busy_preserves_native_connection() raises:
+    var db = Connection.open_in_memory()
+
+    # Keep a raw SQLite statement alive so sqlite3_close() must return BUSY.
+    var sql: String = "SELECT 1"
+    var sql_ptr = sql.unsafe_cstr_ptr()
+    var c_tail = Pointer(to=sql_ptr)
+    var raw_stmt = Pointer[sqlite3_stmt]()
+    var rc = sqlite_ffi()[].prepare_v3(
+        db.db.db,
+        sql_ptr,
+        Int32(len(sql) + 1),
+        1,
+        Pointer(to=raw_stmt),
+        c_tail,
+    )
+    assert_equal(rc.value, SQLITE_OK)
+
+    # Preserve the native handle for test cleanup: close() consumes db
+    # even though SQLite refuses to close the connection.
+    var native_db = db.db.db
+    assert_equal(db^.close().value, SQLITE_BUSY)
+
+    # The outstanding native statement remains valid and can be finalized.
+    assert_equal(sqlite_ffi()[].finalize(raw_stmt).value, SQLITE_OK)
+    # The failed consuming close did not destroy the native connection.
+    assert_equal(sqlite_ffi()[].close(native_db).value, SQLITE_OK)
 
 
 # def test_table_creation_and_insertion() raises:

@@ -1,0 +1,105 @@
+name: Performance Regression - Core
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - slight/**
+      - benchmarks/**
+      - pixi.toml
+      - pixi.lock
+
+permissions:
+  contents: read
+
+
+jobs:
+  compare:
+    name: Same-runner Core regression comparison (Linux x86-64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout candidate and fetch comparison history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.77.1
+          cache: true
+
+      - name: Compare previous revision with candidate
+        shell: bash
+        env:
+          BASELINE_SHA: ${{ github.event.before }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASELINE_SHA" || "$BASELINE_SHA" =~ ^0+$ ]]; then
+            echo "No previous revision is available for comparison."
+            exit 2
+          fi
+          overall_status=0
+          record_status() {
+            local status="$1"
+            # Regression (1) takes precedence over inconclusive (2).
+            if (( status == 1 || (status == 2 && overall_status == 0) )); then
+              overall_status=$status
+            fi
+          }
+          assert_status_precedence() {
+            local expected="$1"
+            shift
+            overall_status=0
+            for status in "$@"; do
+              record_status "$status"
+            done
+            if (( overall_status != expected )); then
+              echo "Status precedence test failed: expected $expected, got $overall_status" >&2
+              return 1
+            fi
+          }
+          assert_status_precedence 1 2 1
+          assert_status_precedence 1 1 2
+          assert_status_precedence 2 2 2
+          assert_status_precedence 0 0
+          overall_status=0
+          if python3 scripts/compare_benchmark_commits.py \
+            --baseline "$BASELINE_SHA" \
+            --candidate "$CANDIDATE_SHA" \
+            --output benchmark-regression.json; then
+            :
+          else
+            status=$?
+            record_status "$status"
+          fi
+
+          mapfile -t changed_paths < <(git diff --name-only "$BASELINE_SHA" "$CANDIDATE_SHA")
+          mapfile -t affected_groups < <(
+            python3 scripts/benchmark_affected_groups.py --paths "${changed_paths[@]}"
+          )
+
+          for group in "${affected_groups[@]}"; do
+            if python3 scripts/compare_benchmark_commits.py \
+              --baseline "$BASELINE_SHA" \
+              --candidate "$CANDIDATE_SHA" \
+              --group "$group" \
+              --output "benchmark-regression-$group.json"; then
+              :
+            else
+              status=$?
+              record_status "$status"
+            fi
+          done
+          exit "$overall_status"
+
+      - name: Retain regression comparison
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: benchmark-regression-core-${{ github.sha }}
+          path: benchmark-regression*.json
+          if-no-files-found: ignore
+          retention-days: 14

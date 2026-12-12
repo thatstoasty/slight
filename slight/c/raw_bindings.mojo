@@ -1538,7 +1538,7 @@ struct _sqlite3(Movable):
     ](
         self,
         filename: ImmPointer[c_char, filename_origin],
-        ppDb: MutPointer[MutPointer[sqlite3_connection, conn_origin], db_origin],
+        ppDb: MutPointer[Optional[MutPointer[sqlite3_connection, conn_origin]], db_origin],
         flags: c_int,
         zVfs: ImmPointer[c_char, vfs_origin],
     ) -> c_int:
@@ -1581,7 +1581,7 @@ struct _sqlite3(Movable):
     ](
         self,
         filename: ImmPointer[c_char, filename_origin],
-        ppDb: MutPointer[MutPointer[sqlite3_connection, conn_origin], db_origin],
+        ppDb: MutPointer[Optional[MutPointer[sqlite3_connection, conn_origin]], db_origin],
         flags: c_int,
     ) -> c_int:
         """Open A Database Connection with specified flags. VFS is set to default by passing None.

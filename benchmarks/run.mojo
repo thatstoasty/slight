@@ -5,9 +5,9 @@ from std.sys import argv
 from std.pathlib import Path
 
 from slight import Connection
+from slight.flags import PrepFlag
 from slight.vtab.csvtab import load_module
 
-from functions.bench_csvtab import CSVTabBenchContext, bench_csvtab_full_scan, bench_csvtab_count, bench_csvtab_filter, bench_csvtab_create_and_drop
 from functions.bench_execute import bench_connect_overhead, bench_execute_single_insert, bench_execute_batch
 from functions.bench_statement import bench_prepare, bench_bind_positional, bench_bind_named, bench_reset_and_rebind
 from functions.bench_query import bench_query_raw_rows, bench_query_mapped, bench_query_typed_reflection, bench_one_row
@@ -15,6 +15,122 @@ from functions.bench_transaction import bench_transaction_commit, bench_transact
 from functions.bench_functions import bench_udf_registration, bench_scalar_udf, bench_aggregate_udf, bench_window_udf
 
 comptime BenchResults = Dict[String, Float64]
+
+def _benchmark_selected(name: String) raises -> Bool:
+    var args = argv()
+    var regime = String("extended")
+    var group = String("")
+    var i = 0
+    while i < len(args):
+        if args[i] == "--regime" and i + 1 < len(args):
+            regime = String(args[i + 1])
+            i += 1
+        elif args[i] == "--group" and i + 1 < len(args):
+            group = String(args[i + 1])
+            i += 1
+        i += 1
+
+    if regime == "extended":
+        return True
+    if regime == "core":
+        return (
+            name == "connect_overhead"
+            or name == "execute_single_insert"
+            or name == "execute_batch"
+            or name == "statement_prepare"
+            or name == "statement_bind_positional"
+            or name == "query_raw_rows"
+            or name == "transaction_commit"
+        )
+    if regime != "hot-path" or group == "":
+        return False
+
+    if group == "connection":
+        return name == "connect_overhead"
+    if group == "execute":
+        return name == "execute_single_insert" or name == "execute_batch"
+    if group == "statement":
+        return (
+            name == "statement_prepare"
+            or name == "statement_bind_positional"
+            or name == "statement_bind_named"
+            or name == "statement_reset_and_rebind"
+        )
+    if group == "query":
+        return (
+            name == "query_raw_rows"
+            or name == "query_mapped"
+            or name == "query_typed_reflection"
+            or name == "query_one_row"
+        )
+    if group == "transaction":
+        return (
+            name == "transaction_commit"
+            or name == "transaction_rollback"
+            or name == "savepoint_nested"
+        )
+    if group == "functions":
+        return (
+            name == "udf_registration"
+            or name == "scalar_udf"
+            or name == "aggregate_udf"
+            or name == "window_udf"
+        )
+    if group == "vtab":
+        return (
+            name == "csvtab_full_scan"
+            or name == "csvtab_count"
+            or name == "csvtab_filter"
+            or name == "csvtab_connect"
+        )
+    return False
+
+
+
+def _validate_cli_args() raises:
+    var args = argv()
+    var regime = String("extended")
+    var group = String("")
+    # argv() includes the script path at index 0 when invoked by Mojo.
+    # Begin parsing at the first user-supplied argument.
+    var i = 1
+
+    while i < len(args):
+        if args[i] == "--regime":
+            if i + 1 >= len(args):
+                raise Error("--regime requires a value")
+            regime = String(args[i + 1])
+            i += 1
+        elif args[i] == "--group":
+            if i + 1 >= len(args):
+                raise Error("--group requires a value")
+            group = String(args[i + 1])
+            i += 1
+        elif args[i] == "--print-relative" or args[i] == "--overwrite" or args[i] == "--validate-only":
+            pass
+        else:
+            raise Error(t"Unknown benchmark argument: {args[i]}")
+        i += 1
+
+    if regime != "core" and regime != "hot-path" and regime != "extended":
+        raise Error(t"Unknown benchmark regime: {regime}")
+
+    if regime == "hot-path":
+        if group == "":
+            raise Error("--regime hot-path requires --group")
+        if (
+            group != "connection"
+            and group != "execute"
+            and group != "statement"
+            and group != "query"
+            and group != "transaction"
+            and group != "functions"
+            and group != "vtab"
+        ):
+            raise Error(t"Unknown hot-path group: {group}")
+    elif group != "":
+        raise Error("--group is only valid with --regime hot-path")
+
 
 def run_benchmarks(mut m: Bench) raises:
     var args = argv()
@@ -296,108 +412,178 @@ def _build_insert_iteration_bench_data_sql[count: Int]() -> String:
     return sql^
 
 
-def run[func: def (mut Bencher, String) raises capturing, name: String](mut m: Bench, data: String) raises:
-    m.bench_with_input[String, func](BenchId(name), data, [get_gbs_measure(data)])
-
-
-def run[func: def (mut Bencher) raises capturing, name: String](mut m: Bench) raises:
-    m.bench_function[func](BenchId(name))
-
-
 def _bytes_measure(n_bytes: Int) raises -> ThroughputMeasure:
     return ThroughputMeasure(BenchMetric.bytes, n_bytes)
 
 
-def run[
-    func: def (mut Bencher, String) raises capturing,
-    name: String,
-](mut m: Bench, csv_path: String, file_bytes: Int) raises:
-    m.bench_with_input[String, func](BenchId(name), csv_path, [_bytes_measure(file_bytes)])
-
-
-comptime CSVTabBenchFn[origin: ImmOrigin] = def (mut Bencher, CSVTabBenchContext[origin]) raises capturing thin
-
-def run_with_context[
-    origin: ImmOrigin, //,
-    func: CSVTabBenchFn[origin],
-    name: String,
-](mut m: Bench, ctx: CSVTabBenchContext[origin]) raises:
-    m.bench_with_input[T=CSVTabBenchContext[origin], bench_fn=func](BenchId(name), ctx, [_bytes_measure(ctx.file_bytes)])
-
-
-comptime ExecuteBenchFn = def (mut Bencher, Connection) raises capturing
-
-def run[
-    func: def (mut Bencher, Connection) raises capturing,
-    name: String,
-](mut m: Bench, conn: Connection) raises:
-    m.bench_with_input[T=Connection, bench_fn=func](BenchId(name), conn)
-
-
 def main() raises:
-    var config = BenchConfig()
+    _validate_cli_args()
+    var args = argv()
+    for i in range(len(args)):
+        if args[i] == "--validate-only":
+            print("Benchmark CLI arguments are valid.")
+            return
+
+    # Use multiple independent repetitions so min/mean/max describe a sample
+    # distribution rather than collapsing to one identical measurement.
+    var config = BenchConfig(num_repetitions=5)
     config.verbose_timing = True
     config.flush_denormals = True
     config.show_progress = True
     var bench = Bench(config^)
 
-    var csv_path = String(pathlib._dir_of_current_file()) + "/data/bench.csv"
-    var file_bytes: Int
-    with open(csv_path, "r") as f:
-        file_bytes = f.read().byte_length()
-    
-    with Connection.open_in_memory() as conn:
-        load_module(conn)
-        conn.execute_batch(
-            t"CREATE VIRTUAL TABLE t USING csv(filename='{csv_path}', header=yes)"
-        )
+    if _benchmark_selected("csvtab_full_scan"):
+        var csv_path = String(pathlib._dir_of_current_file()) + "/data/bench.csv"
+        var file_bytes: Int
+        with open(csv_path, "r") as f:
+            file_bytes = f.read().byte_length()
+        
+        with Connection.open_in_memory() as conn:
+            load_module(conn)
+            conn.execute_batch(
+                t"CREATE VIRTUAL TABLE t USING csv(filename='{csv_path}', header=yes)"
+            )
 
-        var csv_tab_context = CSVTabBenchContext(csv_path, file_bytes, Pointer(to=conn))
-        run_with_context[bench_csvtab_full_scan[origin_of(conn)], "csvtab_full_scan"](bench, csv_tab_context)
-        run_with_context[bench_csvtab_count[origin_of(conn)], "csvtab_count"](bench, csv_tab_context)
-        run_with_context[bench_csvtab_filter[origin_of(conn)], "csvtab_filter"](bench, csv_tab_context)
-        run_with_context[bench_csvtab_create_and_drop[origin_of(conn)], "csvtab_connect"](bench, csv_tab_context)
+            
+            def csvtab_full_scan_bench(mut b: Bencher) raises {mut conn}:
+                @always_inline
+                def do() raises {mut conn}:
+                    var stmt = conn.prepare("SELECT id, name, value, category FROM t", PrepFlag.NONE)
+                    for _ in stmt.query():
+                        pass
+                b.iter(do)
 
-    # execute / execute_batch
-    with Connection.open_in_memory() as conn:
-        conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
-        run[bench_connect_overhead, "connect_overhead"](bench)
-        run[bench_execute_single_insert, "execute_single_insert"](bench, conn)
-        run[bench_execute_batch, "execute_batch"](bench, conn)
+            def csvtab_count_bench(mut b: Bencher) raises {mut conn}:
+                @always_inline
+                def do() raises {mut conn}:
+                    var stmt = conn.prepare("SELECT COUNT(*) FROM t", PrepFlag.NONE)
+                    for _ in stmt.query():
+                        pass
+                b.iter(do)
 
-    # prepare / bind / reset
-    with Connection.open_in_memory() as conn:
-        conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
-        run[bench_prepare, "statement_prepare"](bench, conn)
-        run[bench_bind_positional, "statement_bind_positional"](bench, conn)
-        run[bench_bind_named, "statement_bind_named"](bench, conn)
-        run[bench_reset_and_rebind, "statement_reset_and_rebind"](bench, conn)
+            def csvtab_filter_bench(mut b: Bencher) raises {mut conn}:
+                @always_inline
+                def do() raises {mut conn}:
+                    var stmt = conn.prepare(
+                        "SELECT id, name FROM t WHERE CAST(value AS INTEGER) > 498", PrepFlag.NONE
+                    )
+                    for _ in stmt.query():
+                        pass
+                b.iter(do)
 
-    # row iteration / mapping
-    with Connection.open_in_memory() as conn:
-        conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
-        comptime sql = _build_insert_iteration_bench_data_sql[200]()
-        conn.execute_batch(sql)
-        run[bench_query_raw_rows, "query_raw_rows"](bench, conn)
-        run[bench_query_mapped, "query_mapped"](bench, conn)
-        run[bench_query_typed_reflection, "query_typed_reflection"](bench, conn)
-        run[bench_one_row, "query_one_row"](bench, conn)
+            def csvtab_connect_bench(mut b: Bencher) raises {mut conn, imm csv_path}:
+                @always_inline
+                def do() raises {mut conn, imm csv_path}:
+                    conn.execute_batch(
+                        t"""CREATE VIRTUAL TABLE t2 USING csv(filename='{csv_path}', header=yes);
+                        DROP TABLE IF EXISTS t2;"""
+                    )
+                b.iter(do)
 
-    # transactions / savepoints
-    with Connection.open_in_memory() as conn:
-        conn.execute_batch("CREATE TABLE t (id INTEGER)")
-        run[bench_transaction_commit, "transaction_commit"](bench, conn)
-        run[bench_transaction_rollback, "transaction_rollback"](bench, conn)
-        run[bench_savepoint_nested, "savepoint_nested"](bench, conn)
+            if _benchmark_selected("csvtab_full_scan"):
+                bench.bench_function(csvtab_full_scan_bench, BenchId("csvtab_full_scan"))
+            if _benchmark_selected("csvtab_count"):
+                bench.bench_function(csvtab_count_bench, BenchId("csvtab_count"))
+            if _benchmark_selected("csvtab_filter"):
+                bench.bench_function(csvtab_filter_bench, BenchId("csvtab_filter"))
+            if _benchmark_selected("csvtab_connect"):
+                bench.bench_function(csvtab_connect_bench, BenchId("csvtab_connect"))
 
-    # scalar / aggregate / window functions
-    with Connection.open_in_memory() as conn:
-        comptime sql = _build_insert_function_bench_data_sql[200]()
-        conn.execute_batch("CREATE TABLE t (value INTEGER)")
-        conn.execute_batch(sql)
-        run[bench_udf_registration, "udf_registration"](bench)
-        run[bench_scalar_udf, "scalar_udf"](bench, conn)
-        run[bench_aggregate_udf, "aggregate_udf"](bench, conn)
-        run[bench_window_udf, "window_udf"](bench, conn)
+    if _benchmark_selected("connect_overhead") or _benchmark_selected("execute_single_insert"):
+        # execute / execute_batch
+        with Connection.open_in_memory() as conn:
+            conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, value REAL)")
+            if _benchmark_selected("connect_overhead"):
+                bench.bench_function(bench_connect_overhead, BenchId("connect_overhead"))
+            def execute_single_insert_bench(mut b: Bencher) raises {mut conn}:
+                bench_execute_single_insert(b, conn)
+            def execute_batch_bench(mut b: Bencher) raises {mut conn}:
+                bench_execute_batch(b, conn)
+            if _benchmark_selected("execute_single_insert"):
+                bench.bench_function(execute_single_insert_bench, BenchId("execute_single_insert"))
+            if _benchmark_selected("execute_batch"):
+                bench.bench_function(execute_batch_bench, BenchId("execute_batch"))
+
+    if _benchmark_selected("statement_prepare"):
+        # prepare / bind / reset
+        with Connection.open_in_memory() as conn:
+            conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, value REAL)")
+            def statement_prepare_bench(mut b: Bencher) raises {mut conn}:
+                bench_prepare(b, conn)
+            def statement_bind_positional_bench(mut b: Bencher) raises {mut conn}:
+                bench_bind_positional(b, conn)
+            def statement_bind_named_bench(mut b: Bencher) raises {mut conn}:
+                bench_bind_named(b, conn)
+            def statement_reset_and_rebind_bench(mut b: Bencher) raises {mut conn}:
+                bench_reset_and_rebind(b, conn)
+            if _benchmark_selected("statement_prepare"):
+                bench.bench_function(statement_prepare_bench, BenchId("statement_prepare"))
+            if _benchmark_selected("statement_bind_positional"):
+                bench.bench_function(statement_bind_positional_bench, BenchId("statement_bind_positional"))
+            if _benchmark_selected("statement_bind_named"):
+                bench.bench_function(statement_bind_named_bench, BenchId("statement_bind_named"))
+            if _benchmark_selected("statement_reset_and_rebind"):
+                bench.bench_function(statement_reset_and_rebind_bench, BenchId("statement_reset_and_rebind"))
+
+    if _benchmark_selected("query_raw_rows"):
+        # row iteration / mapping
+        with Connection.open_in_memory() as conn:
+            conn.execute_batch("CREATE TABLE t (id INTEGER, name TEXT, value REAL)")
+            comptime sql = _build_insert_iteration_bench_data_sql[200]()
+            conn.execute_batch(sql)
+            def query_raw_rows_bench(mut b: Bencher) raises {mut conn}:
+                bench_query_raw_rows(b, conn)
+            def query_mapped_bench(mut b: Bencher) raises {mut conn}:
+                bench_query_mapped(b, conn)
+            def query_typed_reflection_bench(mut b: Bencher) raises {mut conn}:
+                bench_query_typed_reflection(b, conn)
+            def query_one_row_bench(mut b: Bencher) raises {mut conn}:
+                bench_one_row(b, conn)
+            if _benchmark_selected("query_raw_rows"):
+                bench.bench_function(query_raw_rows_bench, BenchId("query_raw_rows"))
+            if _benchmark_selected("query_mapped"):
+                bench.bench_function(query_mapped_bench, BenchId("query_mapped"))
+            if _benchmark_selected("query_typed_reflection"):
+                bench.bench_function(query_typed_reflection_bench, BenchId("query_typed_reflection"))
+            if _benchmark_selected("query_one_row"):
+                bench.bench_function(query_one_row_bench, BenchId("query_one_row"))
+
+    if _benchmark_selected("transaction_commit"):
+        # transactions / savepoints
+        with Connection.open_in_memory() as conn:
+            conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+            def transaction_commit_bench(mut b: Bencher) raises {mut conn}:
+                bench_transaction_commit(b, conn)
+            def transaction_rollback_bench(mut b: Bencher) raises {mut conn}:
+                bench_transaction_rollback(b, conn)
+            def savepoint_nested_bench(mut b: Bencher) raises {mut conn}:
+                bench_savepoint_nested(b, conn)
+            if _benchmark_selected("transaction_commit"):
+                bench.bench_function(transaction_commit_bench, BenchId("transaction_commit"))
+            if _benchmark_selected("transaction_rollback"):
+                bench.bench_function(transaction_rollback_bench, BenchId("transaction_rollback"))
+            if _benchmark_selected("savepoint_nested"):
+                bench.bench_function(savepoint_nested_bench, BenchId("savepoint_nested"))
+
+    if _benchmark_selected("udf_registration"):
+        # scalar / aggregate / window functions
+        with Connection.open_in_memory() as conn:
+            comptime sql = _build_insert_function_bench_data_sql[200]()
+            conn.execute_batch("CREATE TABLE t (value INTEGER)")
+            conn.execute_batch(sql)
+            if _benchmark_selected("udf_registration"):
+                bench.bench_function(bench_udf_registration, BenchId("udf_registration"))
+            def scalar_udf_bench(mut b: Bencher) raises {mut conn}:
+                bench_scalar_udf(b, conn)
+            def aggregate_udf_bench(mut b: Bencher) raises {mut conn}:
+                bench_aggregate_udf(b, conn)
+            def window_udf_bench(mut b: Bencher) raises {mut conn}:
+                bench_window_udf(b, conn)
+            if _benchmark_selected("scalar_udf"):
+                bench.bench_function(scalar_udf_bench, BenchId("scalar_udf"))
+            if _benchmark_selected("aggregate_udf"):
+                bench.bench_function(aggregate_udf_bench, BenchId("aggregate_udf"))
+            if _benchmark_selected("window_udf"):
+                bench.bench_function(window_udf_bench, BenchId("window_udf"))
 
     run_benchmarks(bench)
