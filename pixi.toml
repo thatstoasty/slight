@@ -25,6 +25,7 @@ all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "ca
 # Linting and Formatting
 [feature.lint.tasks]
 lint_docs = "python3 scripts/lint_docs.py"
+check_imports = "python3 utils/check_unused_imports.py"
 mojo_format = "mojo format slight --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"
 format = [{ task = "mojo_format" }, { task = "sort_imports" }]

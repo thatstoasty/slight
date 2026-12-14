@@ -9,13 +9,19 @@ repos:
     hooks:
       - id: mojo-format
         name: mojo-format
-        entry: pixi -e lint run format
+        entry: pixi run -e lint format
         language: system
         pass_filenames: false
         stages: [pre-commit]
       - id: mojo-docs
         name: mojo-docs
         entry: pixi run lint_docs
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: mojo-unused-imports
+        name: mojo-unused-imports
+        entry: pixi run -e lint check_imports
         language: system
         pass_filenames: false
         stages: [pre-commit]
