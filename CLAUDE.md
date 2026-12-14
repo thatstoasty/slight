@@ -76,10 +76,6 @@ Several types use `@explicit_destroy` (e.g. `RawStatement`, `ExtensionLoadGuard`
 
 `slight` does **not** statically link sqlite3. `sqlite_ffi()` (`slight/api.mojo`) lazily loads `libsqlite3.{dylib,so}` once per process via `_get_global`, resolving the library path in this order: `-D SQLITE_LIB_PATH=...` compile-time flag → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Only core C API functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are resolved when used — check `sqlite3.sqlite3_has_function(...)`. Every other module gets at the C API by calling `sqlite_ffi()`, never by linking directly.
 
-### `rusqlite/` directory
-
-This is a vendored copy of the upstream Rust `rusqlite` crate, kept as a design reference (the README states this project is heavily inspired by `rusqlite`). It is not part of the Mojo package and is not built or tested by any pixi task — don't treat changes there as part of this project's source.
-
 ## Untracked TODOs worth knowing about
 
 The README's TODO section documents several intentional, currently-accepted API limitations (loose `AnyType` + comptime-assert trait checking for `Params`/`Row.get`/`ToSQL`/`FromSQL`, no `collect()` on row iterators pending conditional conformance, some possibly-incorrect origins on `ValueRef`). These are deliberate trade-offs given current Mojo trait/extension system limitations, not oversights — read that section before "fixing" any of them.
