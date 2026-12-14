@@ -11,7 +11,8 @@ The caller is responsible for:
 - Calling ``fclose`` exactly once per successfully opened handle.
 """
 
-from std.ffi import external_call, c_char, c_int
+from std.ffi import c_char, c_int, external_call
+
 
 comptime CPointer[T: AnyType, origin: Origin] = Optional[Pointer[T, origin]]
 """A nullable pointer type matching C's `T *` (POSIX `NULL` is `None`).

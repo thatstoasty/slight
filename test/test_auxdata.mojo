@@ -1,7 +1,7 @@
 from slight.connection import Connection
 from slight.context import Context
-from slight.row import Row
 from slight.ffi.types import MutExternalPointer
+from slight.row import Row
 from slight.util import _ptr_move
 from std.testing import TestSuite, assert_equal
 

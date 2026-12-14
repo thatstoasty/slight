@@ -2,9 +2,10 @@
 
 from slight.connection import Connection
 from slight.context import Context
-from slight.types import ValueArray, PointerRef, ToSQL, ToSQLOutput, Value
 from slight.vtab.array import load_module
 from std.testing import TestSuite, assert_equal, assert_raises
+
+from slight.types import PointerRef, ToSQL, ToSQLOutput, Value, ValueArray
 
 
 def _db() raises -> Connection:

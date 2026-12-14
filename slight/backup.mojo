@@ -9,11 +9,11 @@ See the official documentation for more information:
 - https://www.sqlite.org/c3ref/backup_finish.html
 """
 
-from std.time import sleep
-from slight.ffi.types import MutExternalPointer, sqlite3_backup
 from slight.connection import Connection
-from slight.result import SqliteResult
 from slight.error import SqliteError
+from slight.ffi.types import MutExternalPointer, sqlite3_backup
+from slight.result import SqliteResult
+from std.time import sleep
 
 
 @fieldwise_init

@@ -3,7 +3,7 @@
 from std import os
 from std.os.path import join
 from std.tempfile import mkdtemp
-from std.testing import assert_equal, assert_false, assert_true, assert_raises, TestSuite
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 from slight import Connection, Row
 

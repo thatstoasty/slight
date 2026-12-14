@@ -1,6 +1,4 @@
 """SQLite Result wrapper."""
-from slight.ffi import sqlite3
-from slight.util import _c_char_ptr_to_string_span
 from slight.ffi.types import (
     SQLITE_ABORT,
     SQLITE_ABORT_ROLLBACK,
@@ -116,6 +114,9 @@ from slight.ffi.types import (
     SQLITE_WARNING,
     SQLITE_WARNING_AUTOINDEX,
 )
+from slight.util import _c_char_ptr_to_string_span
+
+from slight.ffi import sqlite3
 
 
 struct SqliteResult(Equatable, Intable, TrivialRegisterPassable, Writable):

@@ -1,14 +1,16 @@
 """Raw SQLite statment wrapper."""
-from slight.ffi.sqlite3 import FunctionUnavailableError
-from std.ffi import c_int, c_char, CStringSpan
-from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
-from slight.ffi import sqlite3
-from slight.sqlite_buffer import SqliteMallocString
-from slight.result import SqliteResult
+from slight.enums import DataType, StatementIsExplain, TextEncoding
 from slight.error import SqliteError, decode_error
-from slight.enums import DataType, TextEncoding, StatementIsExplain
+from slight.ffi.sqlite3 import FunctionUnavailableError
+from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
+from slight.result import SqliteResult
+from slight.sqlite_buffer import SqliteMallocString
 from slight.trace import StatementStatus
-from slight.util import _ptr_to_sqlite_malloc_string, _c_char_ptr_to_string_span
+from slight.util import _c_char_ptr_to_string_span, _ptr_to_sqlite_malloc_string
+from std.ffi import CStringSpan, c_char, c_int
+
+from slight.ffi import sqlite3
+
 
 struct RawStatement(
     not Deinitable else "RawStatement must be explicitly destroyed. Use self.finalize() to destroy.", Movable
@@ -276,7 +278,9 @@ struct RawStatement(
             destructor_callback,
         )
 
-    def bind_blob(mut self, index: UInt, value: ImmSpan[Byte, _], destructor_callback: ResultDestructorFn) -> SqliteResult:
+    def bind_blob(
+        mut self, index: UInt, value: ImmSpan[Byte, _], destructor_callback: ResultDestructorFn
+    ) -> SqliteResult:
         """Binds a blob value to the specified parameter.
 
         Args:
@@ -320,7 +324,9 @@ struct RawStatement(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_bind_pointer`.
         """
-        return sqlite3.sqlite3_bind_pointer(self.unsafe_ptr(), c_int(index), value, type_name.ptr(), destructor_callback)
+        return sqlite3.sqlite3_bind_pointer(
+            self.unsafe_ptr(), c_int(index), value, type_name.ptr(), destructor_callback
+        )
 
     def sql(self) -> Optional[StringSpan[origin_of(self)]]:
         """Returns the original SQL text of the prepared statement.
@@ -398,7 +404,9 @@ struct RawStatement(
         """
         return sqlite3.sqlite3_bind_parameter_name(self.unsafe_ptr(), c_int(index)).map(_c_char_ptr_to_string_span)
 
-    def column_decltype(mut self, idx: UInt) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+    def column_decltype(
+        mut self, idx: UInt
+    ) raises FunctionUnavailableError -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Returns the declared type of a result column, from its table's `CREATE TABLE`.
 
         Args:
@@ -438,7 +446,7 @@ struct RawStatement(
         return (
             CStringSpan(unsafe_from_ptr=db.value()),
             CStringSpan(unsafe_from_ptr=table.value()),
-            CStringSpan(unsafe_from_ptr=column.value())
+            CStringSpan(unsafe_from_ptr=column.value()),
         )
 
     def column_name(self, idx: UInt) -> Optional[CStringSpan[ImmUntrackedOrigin]]:

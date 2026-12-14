@@ -1,7 +1,8 @@
 """SQLite String Wrapper."""
 from slight.ffi.types import MutExternalPointer
+from std.ffi import CStringSpan, c_char, c_int, c_uchar
+
 from slight.ffi import sqlite3
-from std.ffi import c_char, c_uchar, c_int, CStringSpan
 
 
 @fieldwise_init

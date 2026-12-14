@@ -8,11 +8,13 @@ missing one now raises `FunctionUnavailableError`.
 The library is chosen once per process, so this file sets `SQLITE_LIB_PATH`
 in `main` before anything touches SQLite, and must stay a separate test file.
 """
+from slight.connection import Connection
 from std import os
 from std.ffi import CompilationTarget
-from slight.ffi import sqlite3
-from slight.connection import Connection
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+
+from slight.ffi import sqlite3
+
 
 comptime SYSTEM_SQLITE = "/usr/lib/libsqlite3.dylib"
 

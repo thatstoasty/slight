@@ -4,16 +4,16 @@ Defines the flags passed to `sqlite3_serialize` and `sqlite3_deserialize`. See
 `Connection.serialize`, `Connection.unsafe_serialize_no_copy` and
 `Connection.deserialize`.
 """
-from std.ffi import c_uint, c_uchar, CStringSpan
+from slight.ffi.types import (
+    SQLITE_DESERIALIZE_FREEONCLOSE,
+    SQLITE_DESERIALIZE_READONLY,
+    SQLITE_DESERIALIZE_RESIZEABLE,
+    SQLITE_SERIALIZE_NOCOPY,
+    MutExternalPointer,
+)
+from std.ffi import CStringSpan, c_uchar, c_uint
 
 from slight.ffi import sqlite3
-from slight.ffi.types import (
-    MutExternalPointer,
-    SQLITE_SERIALIZE_NOCOPY,
-    SQLITE_DESERIALIZE_FREEONCLOSE,
-    SQLITE_DESERIALIZE_RESIZEABLE,
-    SQLITE_DESERIALIZE_READONLY,
-)
 
 
 struct SerializationFlag:

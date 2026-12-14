@@ -1,35 +1,36 @@
 """SQLite statment wrapper."""
-from std.sys import stderr
-from std.utils import Variant
-from std.ffi import c_char, CStringSpan
-from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
-from slight.ffi.sqlite3 import FunctionUnavailableError
-from slight.sqlite_buffer import SqliteMallocString, _sqlite_str_to_string
-from slight.connection import Connection
-from slight.params import List, Params
-from slight.raw_statement import RawStatement
-from slight.trace import StatementStatus
-from slight.result import SqliteResult
-from slight.experimental import Cursor
 from slight.column import ColumnSource
-from slight.row import MappedRows, Row, Rows, TypedRows, RowTransformFn
-from slight.types.from_sql import FromSQL
-from slight.types.to_sql import ToSQL, ToSQLOutput, ToSQLError
-from slight.types.pointer import PointerRef
-from slight.types import value, value_ref
-from slight.types.value_ref import ValueRef
-from slight.util import as_byte, MoveDestructible
+from slight.connection import Connection
 from slight.enums import DataType, DestructorHint, StatementIsExplain
 from slight.error import (
-    SqliteError,
-    SlightError,
-    StatementChangedRowsError,
+    BindError,
+    ColumnError,
     ExecuteReturnedResultsError,
     QueryReturnedMoreThanOneRowError,
     QueryReturnedNoRowsError,
-    ColumnError,
-    BindError,
+    SlightError,
+    SqliteError,
+    StatementChangedRowsError,
 )
+from slight.ffi.sqlite3 import FunctionUnavailableError
+from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
+from slight.params import List, Params
+from slight.raw_statement import RawStatement
+from slight.result import SqliteResult
+from slight.row import MappedRows, Row, Rows, RowTransformFn, TypedRows
+from slight.sqlite_buffer import SqliteMallocString, _sqlite_str_to_string
+from slight.trace import StatementStatus
+from slight.types.from_sql import FromSQL
+from slight.types.pointer import PointerRef
+from slight.types.to_sql import ToSQL, ToSQLError, ToSQLOutput
+from slight.types.value_ref import ValueRef
+from slight.util import MoveDestructible, as_byte
+from std.ffi import CStringSpan, c_char
+from std.sys import stderr
+from std.utils import Variant
+
+from slight.experimental import Cursor
+from slight.types import value, value_ref
 
 
 @fieldwise_init

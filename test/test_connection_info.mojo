@@ -1,18 +1,16 @@
 """Tests for statement and connection introspection: parameter names, column declared types and
 sources, `db_config`, transaction state, attached databases, memory, and the library version."""
 
-from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
-from slight.ffi.types import MutExternalPointer
-
 from slight.config import DbConfig
 from slight.connection import Connection
-from slight.transaction import TransactionState
+from slight.error import SlightError
+from slight.ffi.types import MutExternalPointer
+from slight.result import SqliteResult
+from slight.transaction import TransactionBehavior, TransactionState
 from slight.version import version, version_number
 from std import tempfile
 from std.pathlib import Path
-from slight.error import SlightError
-from slight.result import SqliteResult
-from slight.transaction import TransactionBehavior
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 
 def _db() raises -> Connection:

@@ -1,11 +1,11 @@
 """Tests for Connection.backup / Connection.backup_to."""
 
-from std.testing import assert_equal, assert_raises, assert_true, TestSuite
-
-from slight import Connection, Row
+from slight.backup import Progress
 from std import tempfile
 from std.pathlib import Path
-from slight.backup import Progress
+from std.testing import TestSuite, assert_equal, assert_raises, assert_true
+
+from slight import Connection, Row
 
 
 def test_backup_to_copies_table_contents() raises:

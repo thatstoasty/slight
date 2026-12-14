@@ -1,9 +1,10 @@
 """Runtime limits."""
 from slight.connection import Connection
-from slight.ffi import sqlite3
-from slight.ffi.types import ExtensionEntrypointCallbackFn
 from slight.error import SlightError, SqliteError
+from slight.ffi.types import ExtensionEntrypointCallbackFn
 from slight.result import SqliteResult
+
+from slight.ffi import sqlite3
 
 
 @fieldwise_init

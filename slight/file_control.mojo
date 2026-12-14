@@ -5,8 +5,8 @@ so most fail with `SQLITE_NOTFOUND` for an in-memory database.
 See https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html.
 """
 
-from std.ffi import c_int
-from slight.ffi import sqlite3
+from slight.connection import Connection
+from slight.error import SlightError, SqliteError
 from slight.ffi.types import (
     SQLITE_FCNTL_CHUNK_SIZE,
     SQLITE_FCNTL_DATA_VERSION,
@@ -18,9 +18,10 @@ from slight.ffi.types import (
     SQLITE_FCNTL_SIZE_HINT,
     SQLITE_FCNTL_SIZE_LIMIT,
 )
-from slight.connection import Connection
-from slight.error import SlightError, SqliteError
 from slight.result import SqliteResult
+from std.ffi import c_int
+
+from slight.ffi import sqlite3
 
 
 struct DatabaseFile[conn: MutOrigin]:
@@ -65,7 +66,10 @@ struct DatabaseFile[conn: MutOrigin]:
         var name = self.db_name.copy()
         self.connection[].raise_if_error(
             sqlite3.sqlite3_file_control(
-                self.connection[].db.unsafe_ptr(), name.as_c_string_span().ptr(), op, Pointer(to=v).unsafe_bitcast[NoneType]()
+                self.connection[].db.unsafe_ptr(),
+                name.as_c_string_span().ptr(),
+                op,
+                Pointer(to=v).unsafe_bitcast[NoneType](),
             )
         )
         return v^

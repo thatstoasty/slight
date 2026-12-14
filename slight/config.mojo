@@ -1,6 +1,5 @@
 """Per-connection options set with `sqlite3_db_config`: see `Connection.db_config`."""
 
-from std.ffi import c_int
 from slight.ffi.types import (
     SQLITE_DBCONFIG_DEFENSIVE,
     SQLITE_DBCONFIG_DQS_DDL,
@@ -24,6 +23,7 @@ from slight.ffi.types import (
     SQLITE_DBCONFIG_TRUSTED_SCHEMA,
     SQLITE_DBCONFIG_WRITABLE_SCHEMA,
 )
+from std.ffi import c_int
 
 
 @fieldwise_init

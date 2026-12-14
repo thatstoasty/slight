@@ -1,6 +1,6 @@
 """Tests for Connection.interrupt / Connection.is_interrupted."""
 
-from std.testing import assert_false, TestSuite
+from std.testing import TestSuite, assert_false
 
 from slight import Connection
 

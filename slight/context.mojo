@@ -1,17 +1,18 @@
 """SQLite Function Evaluation Context."""
-from std.memory import ImmOpaquePointer, MutOpaquePointer
-from slight.ffi.sqlite3 import FunctionUnavailableError
-from std.ffi import c_int, c_char, CStringSpan
-from slight.ffi.types import MutExternalPointer, sqlite3_connection, sqlite3_context, sqlite3_value, ResultDestructorFn
-from slight.ffi import sqlite3
-from slight.types import value_ref, value
-from std.builtin.rebind import downcast
-from slight.types.value_ref import ValueRef
-from slight.types.from_sql import FromSQL, FromSQLError
 from slight.enums import DataType, DestructorHint, TextEncoding
+from slight.ffi.sqlite3 import FunctionUnavailableError
+from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_connection, sqlite3_context, sqlite3_value
+from slight.types.from_sql import FromSQL, FromSQLError
+from slight.types.pointer import PointerRef, _value_pointer
 from slight.types.to_sql import ToSQLOutput
 from slight.types.value import Value
-from slight.types.pointer import PointerRef, _value_pointer
+from slight.types.value_ref import ValueRef
+from std.builtin.rebind import downcast
+from std.ffi import CStringSpan, c_char, c_int
+from std.memory import ImmOpaquePointer, MutOpaquePointer
+
+from slight.ffi import sqlite3
+from slight.types import value, value_ref
 
 
 @fieldwise_init
@@ -239,7 +240,7 @@ struct Context(Boolable, Movable, Sized):
         # live as long as the context is alive. That conveys more information than using an external origin.
         return Span(
             unsafe_ptr=ptr.unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](),
-            length=Int(sqlite3.sqlite3_value_bytes(value))
+            length=Int(sqlite3.sqlite3_value_bytes(value)),
         )
 
     def get_subtype(self, idx: Int) raises FunctionUnavailableError -> UInt32:
@@ -430,7 +431,9 @@ struct Context(Boolable, Movable, Sized):
         """
         try:
             # SQLite owns the box from here on.
-            sqlite3.sqlite3_result_pointer(self.unsafe_ptr(), value._into_raw(), value.type_name.ptr(), value._destructor)
+            sqlite3.sqlite3_result_pointer(
+                self.unsafe_ptr(), value._into_raw(), value.type_name.ptr(), value._destructor
+            )
         except e:
             self.result_error(String(e))
 

@@ -26,15 +26,17 @@ Writes are logged but change nothing, so the table always reads the same. An INS
 reports `rows` as the new rowid.
 """
 
-from std.ffi import c_int
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.connection import Connection
 from slight.context import Context
 from slight.error import SlightError
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.vtab.csvtab import _dequote
 from slight.vtab.index_info import FilterArgs, IndexInfo
 from slight.vtab.update import UpdateArgs
+from std.ffi import c_int
+
 from slight.vtab.vtab import VTabConnection, VTabConnectResult
+
 
 comptime _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 """Column `i` of row `r` reads as `_LETTERS[i]` followed by `r`."""

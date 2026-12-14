@@ -1,18 +1,19 @@
-from std.testing import assert_equal, assert_true, TestSuite
 from slight.connection import Connection
 from slight.vtab.csvtab import (
-    CsvState,
     CsvCursor,
-    csv_connect,
+    CsvState,
     csv_best_index,
-    csv_open,
+    csv_column,
+    csv_connect,
+    csv_eof,
     csv_filter,
     csv_next,
-    csv_eof,
-    csv_column,
+    csv_open,
     csv_rowid,
     load_module,
 )
+from std.testing import TestSuite, assert_equal, assert_true
+
 
 # Path to the test CSV (relative to workspace root; tests run from project root).
 comptime TEST_CSV = "test/data/test.csv"

@@ -1,10 +1,7 @@
 """Safe views over the data SQLite passes to a virtual table's xBestIndex and xFilter callbacks."""
-from std.ffi import c_int, c_uchar, CStringSpan
-from slight.ffi import sqlite3
+from slight.enums import DataType
+from slight.error import SqliteError
 from slight.ffi.types import (
-    MutExternalPointer,
-    sqlite3_index_info,
-    sqlite3_value,
     SQLITE_INDEX_CONSTRAINT_EQ,
     SQLITE_INDEX_CONSTRAINT_FUNCTION,
     SQLITE_INDEX_CONSTRAINT_GE,
@@ -23,16 +20,19 @@ from slight.ffi.types import (
     SQLITE_INDEX_CONSTRAINT_OFFSET,
     SQLITE_INDEX_CONSTRAINT_REGEXP,
     SQLITE_INDEX_SCAN_UNIQUE,
+    MutExternalPointer,
+    sqlite3_index_info,
+    sqlite3_value,
 )
-from slight.enums import DataType
-from std.builtin.rebind import downcast
-from slight.types.value_ref import ValueRef
+from slight.result import SqliteResult
+from slight.sqlite_buffer import _sqlite_buffer
 from slight.types.from_sql import FromSQL, FromSQLError
 from slight.types.pointer import _value_pointer
-from slight.error import SqliteError
-from slight.sqlite_buffer import _sqlite_buffer
-from slight.result import SqliteResult
-from slight.ffi.types import sqlite3_value
+from slight.types.value_ref import ValueRef
+from std.builtin.rebind import downcast
+from std.ffi import CStringSpan, c_int, c_uchar
+
+from slight.ffi import sqlite3
 
 
 __enum DistinctMode(Equatable, ImplicitlyCopyable, Writable):

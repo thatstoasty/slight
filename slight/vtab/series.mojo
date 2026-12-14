@@ -20,12 +20,13 @@ The module is eponymous-only: it is used as a function in `FROM` and cannot be c
 `CREATE VIRTUAL TABLE`. It is marked innocuous, so it can also be used in triggers and views.
 """
 
-from std.ffi import c_int
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.connection import Connection
 from slight.context import Context
 from slight.error import SlightError
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.vtab.index_info import FilterArgs, IndexConstraintOp, IndexInfo
+from std.ffi import c_int
+
 from slight.vtab.vtab import VTabConfig, VTabConnection, VTabConnectResult
 
 

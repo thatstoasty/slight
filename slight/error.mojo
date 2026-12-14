@@ -1,19 +1,20 @@
 """Error handling."""
-from std.ffi import c_int, CStringSpan
-
-from slight.ffi import sqlite3
+from slight.bind import BindIndexError
+from slight.ffi.sqlite3 import FunctionUnavailableError
 from slight.ffi.types import MutExternalPointer, sqlite3_connection
+from slight.params import InvalidParameterCountError
+from slight.pragma import InvalidPragmaKeywordError, InvalidPragmaValueError
+from slight.result import SqliteResult
+from slight.row import RowTransformError
+from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
+from slight.transaction import SavepointClosedUnexpectedlyError, TransactionClosedUnexpectedlyError
 from slight.types.from_sql import FromSQLError
 from slight.types.to_sql import ToSQLError
-from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
-from slight.result import SqliteResult
-from slight.params import InvalidParameterCountError
-from slight.bind import BindIndexError
-from slight.transaction import TransactionClosedUnexpectedlyError, SavepointClosedUnexpectedlyError
-from slight.pragma import InvalidPragmaValueError, InvalidPragmaKeywordError
-from slight.ffi.sqlite3 import FunctionUnavailableError
-from slight.row import RowTransformError
 from slight.util import _c_char_ptr_to_string_span
+from std.ffi import CStringSpan, c_int
+
+from slight.ffi import sqlite3
+
 
 def _get_detailed_error_code(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) -> SqliteResult:
     """Returns the extended result code for `code` when the connection recorded it.
@@ -33,7 +34,9 @@ def _get_detailed_error_code(db: ImmPointer[sqlite3_connection, _], code: Sqlite
     return code
 
 
-def _get_error_msg(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+def _get_error_msg(
+    db: ImmPointer[sqlite3_connection, _], code: SqliteResult
+) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
     """Checks for the error message set in sqlite3, or what the description of the provided code is.
 
     Args:

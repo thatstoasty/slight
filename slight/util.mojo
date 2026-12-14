@@ -1,9 +1,10 @@
 """Helper utilities."""
-from std.pathlib import Path
-from std.ffi import CStringSpan, c_int, c_char, c_uchar
-from std.memory.alloc import unsafe_alloc
-from slight.ffi.types import MutExternalPointer, ImmExternalPointer
+from slight.ffi.types import ImmExternalPointer, MutExternalPointer
 from slight.sqlite_buffer import SqliteMallocString
+from std.ffi import CStringSpan, c_char, c_int, c_uchar
+from std.memory.alloc import unsafe_alloc
+from std.pathlib import Path
+
 
 comptime CopyDestructible = Copyable & Deinitable
 """Trait alias for types that are both `Copyable` and `Deinitable`."""
@@ -112,6 +113,7 @@ def _opt_int_to_ptr[o: MutOrigin, //](ref[o] x: Optional[c_int]) -> Optional[Mut
     if x:
         return Pointer(to=x.unsafe_value()).unsafe_origin_cast[o]()
     return None
+
 
 def _sized_text(ptr: ImmExternalPointer[c_uchar], n: c_int) -> StringSpan[ImmUntrackedOrigin]:
     """Views `n` bytes of SQLite-owned UTF-8 text, NUL bytes included."""

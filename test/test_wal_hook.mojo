@@ -3,13 +3,12 @@
 WAL mode needs a real file, so these tests use a temporary directory.
 """
 
-from std import tempfile
-from std.pathlib import Path
-from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
-
 from slight.checkpoint import CheckpointMode
 from slight.connection import Connection
 from slight.hooks import Wal
+from std import tempfile
+from std.pathlib import Path
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 
 def _wal_db(path: Path) raises -> Connection:

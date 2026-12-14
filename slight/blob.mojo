@@ -7,14 +7,14 @@ into memory.
 See the official documentation for more information:
 - https://www.sqlite.org/c3ref/blob_open.html
 """
-from std import os
-
-from std.ffi import c_int
-from slight.ffi import sqlite3
-from slight.error import SqliteError, SlightError, FunctionUnavailableError
-from slight.ffi.types import MutExternalPointer, sqlite3_blob
 from slight.connection import Connection
+from slight.error import FunctionUnavailableError, SlightError, SqliteError
+from slight.ffi.types import MutExternalPointer, sqlite3_blob
 from slight.result import SqliteResult
+from std import os
+from std.ffi import c_int
+
+from slight.ffi import sqlite3
 
 
 def _blob_c_int(value: Int) raises SqliteError -> c_int:

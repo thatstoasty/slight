@@ -1,10 +1,10 @@
 """Result rows."""
-from std.builtin.rebind import downcast
-from slight.types.from_sql import FromSQL, FromSQLError
+from slight.error import ColumnConversionError, ColumnError, SlightError, SqliteError
 from slight.statement import InvalidColumnIndexError, Statement
+from slight.types.from_sql import FromSQL, FromSQLError
 from slight.types.value_ref import ValueRef
-from slight.error import SlightError, SqliteError, ColumnConversionError, ColumnError
 from slight.util import MoveDestructible
+from std.builtin.rebind import downcast
 
 
 trait RowIndex:

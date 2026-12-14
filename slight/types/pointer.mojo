@@ -5,10 +5,11 @@ code asking for the same type tag (`sqlite3_value_pointer`) gets it back, e.g. a
 like `rarray`, or an application-defined function.
 """
 
+from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_value
 from std.ffi import CStringSpan
 from std.memory.alloc import unsafe_alloc
+
 from slight.ffi import sqlite3
-from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_value
 
 
 comptime _BoxCopyFn = def(MutExternalPointer[NoneType]) thin -> MutExternalPointer[NoneType]

@@ -15,25 +15,26 @@ See:
 - https://www.sqlite.org/c3ref/preupdate_blobwrite.html
 """
 
-from std.ffi import c_char, c_int, CStringSpan
-from std.os import abort
-from std.memory import MutPointer
-from slight.ffi import sqlite3
+from slight.checkpoint import CheckpointMode
+from slight.error import SlightError, SqliteError
 from slight.ffi.types import (
-    MutExternalPointer,
     CommitHookCallbackFn,
+    MutExternalPointer,
+    PreupdateHookCallbackFn,
     RollbackHookCallbackFn,
     UpdateHookCallbackFn,
-    PreupdateHookCallbackFn,
     WALHookCallbackFn,
     sqlite3_connection,
     sqlite3_value,
 )
-from slight.error import SlightError, SqliteError
 from slight.result import SqliteResult
-from slight.checkpoint import CheckpointMode
 from slight.statement import InvalidColumnIndexError
 from slight.types.value_ref import ValueRef
+from std.ffi import CStringSpan, c_char, c_int
+from std.memory import MutPointer
+from std.os import abort
+
+from slight.ffi import sqlite3
 
 
 # ── Update operation codes ─────────────────────────────────────────────

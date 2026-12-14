@@ -19,8 +19,9 @@ Usage::
 Port of ``rusqlite/src/vtab/csvtab.rs``.
 """
 
-from std.ffi import c_char, c_int
-from std.memory import stack_allocation
+from slight.c.stdio import SEEK_CUR, SEEK_SET, CPointer, fclose, fgetc, fopen, fread, fseek, ftell
+from slight.connection import Connection
+from slight.context import Context
 from slight.ffi.types import (
     ImmUntrackedOrigin,
     MutExternalPointer,
@@ -28,32 +29,23 @@ from slight.ffi.types import (
     sqlite3_index_info,
     sqlite3_value,
 )
-from slight.c.stdio import (
-    SEEK_SET,
-    SEEK_CUR,
-    fopen,
-    fclose,
-    fseek,
-    ftell,
-    fread,
-    fgetc,
-    CPointer,
-)
-from slight.connection import Connection
-from slight.context import Context
+from slight.util import as_byte
+from std.ffi import c_char, c_int
+from std.memory import stack_allocation
+
 from slight.vtab.vtab import (
-    VTabConnectFn,
     VTabBestIndexFn,
-    VTabOpenFn,
+    VTabColumnFn,
+    VTabConnectFn,
+    VTabConnection,
+    VTabConnectResult,
+    VTabEofFn,
     VTabFilterFn,
     VTabNextFn,
-    VTabEofFn,
-    VTabColumnFn,
+    VTabOpenFn,
     VTabRowidFn,
-    VTabConnectResult,
-    VTabConnection,
 )
-from slight.util import as_byte
+
 
 # Read buffer size for streaming (bytes per fread call).
 comptime _READ_BUF_SIZE: Int = 4096

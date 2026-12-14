@@ -1,12 +1,11 @@
 """Tests for how `SlightError` groups errors, and for the `sqlite_error()` / `code()` helpers."""
 
-from std.testing import TestSuite, assert_equal, assert_false, assert_true
-
 from slight.connection import Connection
 from slight.error import BindError, ColumnError, PrepareError, SlightError, SqliteCallError
 from slight.result import SqliteResult
 from slight.row import Row
 from slight.statement import Statement
+from std.testing import TestSuite, assert_equal, assert_false, assert_true
 
 
 def _db() raises -> Connection:

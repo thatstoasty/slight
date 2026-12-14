@@ -1,19 +1,32 @@
-from std import pathlib, time, benchmark
-from std.benchmark import Bench, BenchConfig, Bencher, BenchId, BenchMetric, ThroughputMeasure
-from std.python import Python, PythonObject
-from std.sys import argv
-from std.pathlib import Path
-
-from slight import Connection
+from functions.bench_csvtab import (
+    CSVTabBenchContext,
+    bench_csvtab_count,
+    bench_csvtab_create_and_drop,
+    bench_csvtab_filter,
+    bench_csvtab_full_scan,
+)
+from functions.bench_execute import bench_connect_overhead, bench_execute_batch, bench_execute_single_insert
+from functions.bench_functions import bench_aggregate_udf, bench_scalar_udf, bench_udf_registration, bench_window_udf
+from functions.bench_query import bench_one_row, bench_query_mapped, bench_query_raw_rows, bench_query_typed_reflection
+from functions.bench_statement import (
+    bench_bind_named,
+    bench_bind_positional,
+    bench_bind_positional_cached,
+    bench_prepare,
+    bench_prepare_cached,
+    bench_reset_and_rebind,
+)
+from functions.bench_transaction import bench_savepoint_nested, bench_transaction_commit, bench_transaction_rollback
 from slight.ffi.types import MutExternalPointer
 from slight.vtab.csvtab import load_module
+from std import benchmark, pathlib, time
+from std.benchmark import Bench, BenchConfig, Bencher, BenchId, BenchMetric, ThroughputMeasure
+from std.pathlib import Path
+from std.python import Python, PythonObject
+from std.sys import argv
 
-from functions.bench_csvtab import CSVTabBenchContext, bench_csvtab_full_scan, bench_csvtab_count, bench_csvtab_filter, bench_csvtab_create_and_drop
-from functions.bench_execute import bench_connect_overhead, bench_execute_single_insert, bench_execute_batch
-from functions.bench_statement import bench_prepare, bench_prepare_cached, bench_bind_positional, bench_bind_positional_cached, bench_bind_named, bench_reset_and_rebind
-from functions.bench_query import bench_query_raw_rows, bench_query_mapped, bench_query_typed_reflection, bench_one_row
-from functions.bench_transaction import bench_transaction_commit, bench_transaction_rollback, bench_savepoint_nested
-from functions.bench_functions import bench_udf_registration, bench_scalar_udf, bench_aggregate_udf, bench_window_udf
+from slight import Connection
+
 
 comptime BenchResults = Dict[String, Float64]
 

@@ -1,109 +1,116 @@
 """SQLite Inner DB Connection."""
-from std.ffi import c_char, c_uchar, c_int, CStringSpan
-from std.atomic import Atomic
-from std.utils.lock import SpinWaiter
-from std.memory.alloc import Allocation, dealloc
-from std.memory import unsafe_memcpy
-from std.pathlib import Path
-from slight.config import DbConfig
-from slight.transaction import TransactionState
-from slight.ffi.types import (
-    MutExternalPointer,
-    sqlite3_module,
-    WindowValueCallback,
-    CollationCompareCallbackFn,
-    CommitHookCallbackFn,
-    RollbackHookCallbackFn,
-    UpdateHookCallbackFn,
-    sqlite3_context,
-    sqlite3_value,
-    sqlite3_connection,
-    sqlite3_stmt,
-    sqlite3_backup,
-    sqlite3_blob,
-    SQLITE_TXN_READ,
-    SQLITE_TXN_WRITE,
-    SQLITE_LOCKED,
-    SQLITE_LOCKED_SHAREDCACHE,
-)
-from slight.connection import Connection
-from slight.statement import Statement
-from slight.raw_statement import RawStatement
-from slight.checkpoint import CheckpointMode
+from slight.authorizer import AuthorizerFn, _authorizer_callback
 from slight.blob import Blob
 from slight.busy import BusyHandlerFn, _busy_handler_callback
-from slight.ffi import sqlite3
-from slight.ffi.sqlite3 import FunctionUnavailableError, _NULL_PTR
-from slight.trace import TraceFn, TraceEventCodes, _trace_v2_callback
-from slight.session import _apply_conflict_trampoline_ptr, _apply_filter_trampoline_ptr
-from slight.hooks import (
-    CommitHookFn,
-    RollbackHookFn,
-    UpdateHookFn,
-    PreupdateHookFn,
-    WalHookFn,
-    _commit_hook_trampoline_ptr,
-    _wal_hook_trampoline_ptr,
-    _preupdate_hook_trampoline_ptr,
-    _rollback_hook_trampoline_ptr,
-    _update_hook_trampoline_ptr,
-)
+from slight.checkpoint import CheckpointMode
 from slight.collation import (
     CollationCompareFn,
     CollationNeededFn,
-    _collation_needed_trampoline_ptr,
     _collation_compare_callback,
+    _collation_needed_trampoline_ptr,
     _no_op_collation_destructor,
 )
-from slight.progress import ProgressHandlerFn, _progress_handler_callback
-from slight.authorizer import AuthorizerFn, _authorizer_callback
-from slight.limits import Limit
-from slight.functions import (
-    ScalarUDF,
-    AggregateInitUDF,
-    AggregateStepUDF,
-    AggregateFinalUDF,
-    WindowAggregateValueUDF,
-    WindowAggregateInverseUDF,
-)
-from slight.types.to_sql import ToSQL
-from slight.error import raise_if_error, SqliteError, SqliteCallError, SlightError, _get_error_msg, decode_error
-from slight.functions import (
-    _call_scalar_callback,
-    _call_step_callback,
-    _call_final_callback,
-    _call_value_callback,
-    _call_inverse_callback,
-    _typed_destructor,
+from slight.config import DbConfig
+from slight.connection import Connection
+from slight.context import Context
+from slight.enums import DestructorHint
+from slight.error import SlightError, SqliteCallError, SqliteError, _get_error_msg, decode_error, raise_if_error
+from slight.ffi.sqlite3 import _NULL_PTR, FunctionUnavailableError
+from slight.ffi.types import (
+    SQLITE_LOCKED,
+    SQLITE_LOCKED_SHAREDCACHE,
+    SQLITE_TXN_READ,
+    SQLITE_TXN_WRITE,
+    CollationCompareCallbackFn,
+    CommitHookCallbackFn,
+    MutExternalPointer,
+    RollbackHookCallbackFn,
+    UpdateHookCallbackFn,
+    WindowValueCallback,
+    sqlite3_backup,
+    sqlite3_blob,
+    sqlite3_connection,
+    sqlite3_context,
+    sqlite3_module,
+    sqlite3_stmt,
+    sqlite3_value,
 )
 from slight.flags import OpenFlag, PrepFlag
-from slight.functions import FunctionFlags
-from slight.context import Context
+from slight.functions import (
+    AggregateFinalUDF,
+    AggregateInitUDF,
+    AggregateStepUDF,
+    FunctionFlags,
+    ScalarUDF,
+    WindowAggregateInverseUDF,
+    WindowAggregateValueUDF,
+    _call_final_callback,
+    _call_inverse_callback,
+    _call_scalar_callback,
+    _call_step_callback,
+    _call_value_callback,
+    _typed_destructor,
+)
+from slight.hooks import (
+    CommitHookFn,
+    PreupdateHookFn,
+    RollbackHookFn,
+    UpdateHookFn,
+    WalHookFn,
+    _commit_hook_trampoline_ptr,
+    _preupdate_hook_trampoline_ptr,
+    _rollback_hook_trampoline_ptr,
+    _update_hook_trampoline_ptr,
+    _wal_hook_trampoline_ptr,
+)
+from slight.limits import Limit
+from slight.progress import ProgressHandlerFn, _progress_handler_callback
+from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
-from slight.util import CopyDestructible, MoveDestructible, _ptr_move, _str_span_to_path, _c_char_ptr_to_string_span, _c_char_ptr_to_path, _string_to_c_char_ptr
+from slight.serialize import DeserializationFlag, SerializationFlag
+from slight.session import _apply_conflict_trampoline_ptr, _apply_filter_trampoline_ptr
+from slight.sqlite_buffer import SqliteMallocBuffer
+from slight.statement import Statement
+from slight.trace import TraceEventCodes, TraceFn, _trace_v2_callback
+from slight.transaction import TransactionState
+from slight.types.to_sql import ToSQL
+from slight.unlock_notify import _unlock_notify_cb
+from slight.util import (
+    CopyDestructible,
+    MoveDestructible,
+    _c_char_ptr_to_path,
+    _c_char_ptr_to_string_span,
+    _ptr_move,
+    _str_span_to_path,
+    _string_to_c_char_ptr,
+)
+from std.atomic import Atomic
+from std.ffi import CStringSpan, c_char, c_int, c_uchar
+from std.memory import unsafe_memcpy
+from std.memory.alloc import Allocation, dealloc
+from std.pathlib import Path
+from std.utils.lock import SpinWaiter
+
+from slight.ffi import sqlite3
 from slight.vtab import (
-    VTabConnectFn,
     VTabBestIndexFn,
-    VTabOpenFn,
-    VTabFilterFn,
-    VTabNextFn,
-    VTabEofFn,
     VTabColumnFn,
-    VTabRowidFn,
+    VTabConnectFn,
     VTabDeleteFn,
-    VTabInsertFn,
-    VTabUpdateFn,
     VTabDestroyFn,
+    VTabEofFn,
+    VTabFilterFn,
+    VTabInsertFn,
+    VTabNextFn,
+    VTabOpenFn,
+    VTabRowidFn,
     VTabTransactionFn,
+    VTabUpdateFn,
     make_read_only_module,
     make_update_module,
     no_destroy,
     no_transaction,
 )
-from slight.serialize import SerializationFlag, DeserializationFlag
-from slight.sqlite_buffer import SqliteMallocBuffer
-from slight.enums import DestructorHint
-from slight.unlock_notify import _unlock_notify_cb
 
 
 def _free_module(var module: Allocation[sqlite3_module]):
@@ -158,7 +165,7 @@ struct InnerConnection(
             path.as_c_string_span().ptr(),
             Pointer(to=maybe_db),
             flags.value,
-            Optional(vfs.value().as_c_string_span().ptr()) if vfs else None
+            Optional(vfs.value().as_c_string_span().ptr()) if vfs else None,
         )
 
         if result != SqliteResult.OK:
@@ -303,7 +310,9 @@ struct InnerConnection(
 
         try:
             self.raise_if_error(
-                sqlite3.sqlite3_prepare_v3(self.unsafe_ptr(), str, Int32(sql.byte_length()), flags.value, Pointer(to=stmt), c_tail),
+                sqlite3.sqlite3_prepare_v3(
+                    self.unsafe_ptr(), str, Int32(sql.byte_length()), flags.value, Pointer(to=stmt), c_tail
+                ),
             )
         except e:
             if stmt:
@@ -332,8 +341,7 @@ struct InnerConnection(
             The file path of the database, or None if the database is in-memory.
         """
         var db_name = "main"
-        return sqlite3.sqlite3_db_filename(self.unsafe_ptr(), db_name.as_c_string_span().ptr()) \
-            .map(_c_char_ptr_to_path) \
+        return sqlite3.sqlite3_db_filename(self.unsafe_ptr(), db_name.as_c_string_span().ptr()).map(_c_char_ptr_to_path)
 
     def db_config(mut self, option: DbConfig, value: c_int) -> Tuple[SqliteResult, Bool]:
         """Reads or sets an on/off `sqlite3_db_config` option.
@@ -363,7 +371,9 @@ struct InnerConnection(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_txn_state`.
         """
-        var state = sqlite3.sqlite3_txn_state(self.unsafe_ptr(), Optional(db_name.value().as_c_string_span().ptr()) if db_name else None)
+        var state = sqlite3.sqlite3_txn_state(
+            self.unsafe_ptr(), Optional(db_name.value().as_c_string_span().ptr()) if db_name else None
+        )
         if state < 0:
             return None
         elif state == SQLITE_TXN_READ:
@@ -966,7 +976,7 @@ struct InnerConnection(
                 module_name.as_c_string_span().ptr(),
                 module.unsafe_ptr(),
                 _NULL_PTR,
-                DestructorHint.static.destructor()
+                DestructorHint.static.destructor(),
             )
         except FunctionUnavailableError as e:
             # `sqlite3_create_module_v2` is unavailable, so SQLite never saw the module.
@@ -1465,7 +1475,9 @@ struct InnerConnection(
         """
         var size: Int64 = 0
         try:
-            guard case .some(buf) = sqlite3.sqlite3_serialize(self.unsafe_ptr(), schema.as_c_string_span().ptr(), Pointer(to=size), SerializationFlag.NO_COPY) else:
+            guard case .some(buf) = sqlite3.sqlite3_serialize(
+                self.unsafe_ptr(), schema.as_c_string_span().ptr(), Pointer(to=size), SerializationFlag.NO_COPY
+            ) else:
                 return None
             return Span(unsafe_ptr=buf, length=Int(size))
         except:
@@ -1489,7 +1501,9 @@ struct InnerConnection(
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         var size: Int64 = 0
-        guard case .some(buf) = sqlite3.sqlite3_serialize(self.unsafe_ptr(), schema.as_c_string_span().ptr(), Pointer(to=size), 0) else:
+        guard case .some(buf) = sqlite3.sqlite3_serialize(
+            self.unsafe_ptr(), schema.as_c_string_span().ptr(), Pointer(to=size), 0
+        ) else:
             raise self.decode_error(SqliteResult.NO_MEM)
 
         return SqliteMallocBuffer(Span(unsafe_ptr=buf, length=Int(size)))
@@ -1532,7 +1546,9 @@ struct InnerConnection(
 
         var result: SqliteResult
         try:
-            result = sqlite3.sqlite3_deserialize(self.unsafe_ptr(), schema.as_c_string_span().ptr(), buf, Int64(size), Int64(max(size, 1)), flags)
+            result = sqlite3.sqlite3_deserialize(
+                self.unsafe_ptr(), schema.as_c_string_span().ptr(), buf, Int64(size), Int64(max(size, 1)), flags
+            )
         except e:
             # `sqlite3_deserialize` is unavailable, so SQLite never took ownership of `buf`.
             sqlite3.sqlite3_free(raw)
@@ -1550,7 +1566,11 @@ struct InnerConnection(
             SqliteError: If the underlying SQLite call fails.
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
-        self.raise_if_error(sqlite3.sqlite3_wal_checkpoint(self.unsafe_ptr(), Optional(schema.value().as_c_string_span().ptr()) if schema else None))
+        self.raise_if_error(
+            sqlite3.sqlite3_wal_checkpoint(
+                self.unsafe_ptr(), Optional(schema.value().as_c_string_span().ptr()) if schema else None
+            )
+        )
 
     def wal_checkpoint_v2(
         mut self, mode: CheckpointMode, mut schema: Optional[String]
@@ -1665,7 +1685,7 @@ struct InnerConnection(
             The total number of pages in the source database.
         """
         return sqlite3.sqlite3_backup_pagecount(p)
-    
+
     def wait_for_unlock_notify(mut self) -> SqliteResult:
         """Block until an unlock-notify callback fires, then return SQLITE_OK.
 
@@ -1718,4 +1738,7 @@ struct InnerConnection(
         """
         if rc == SQLITE_LOCKED_SHAREDCACHE:
             return True
-        return rc.value & 0xFF == SQLITE_LOCKED and sqlite3.sqlite3_extended_errcode(self.unsafe_ptr()) == SqliteResult.LOCKED_SHAREDCACHE
+        return (
+            rc.value & 0xFF == SQLITE_LOCKED
+            and sqlite3.sqlite3_extended_errcode(self.unsafe_ptr()) == SqliteResult.LOCKED_SHAREDCACHE
+        )

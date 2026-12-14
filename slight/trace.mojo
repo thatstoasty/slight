@@ -14,12 +14,19 @@ See:
 - https://www.sqlite.org/c3ref/c_stmtstatus_counter.html
 """
 
-from std.ffi import c_char, c_int, CStringSpan
 from slight.error import SqliteError
-from slight.ffi.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer, sqlite3_connection, sqlite3_stmt
-from slight.ffi import sqlite3
 from slight.ffi.sqlite3 import _NULL_PTR
+from slight.ffi.types import (
+    ImmExternalPointer,
+    ImmExternalStringSpan,
+    MutExternalPointer,
+    sqlite3_connection,
+    sqlite3_stmt,
+)
 from slight.result import SqliteResult
+from std.ffi import CStringSpan, c_char, c_int
+
+from slight.ffi import sqlite3
 
 
 # ── Trace event codes (bitmask) ────────────────────────────────────────

@@ -17,12 +17,12 @@ From the workspace root::
     pixi run benchmarks
 """
 
-from std import pathlib
-from std.benchmark import Bench, BenchConfig, Bencher, BenchId, BenchMetric, ThroughputMeasure
-from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
+from slight.ffi.types import MutExternalPointer
 from slight.flags import PrepFlag
 from slight.vtab.csvtab import load_module
+from std import pathlib
+from std.benchmark import Bench, BenchConfig, Bencher, BenchId, BenchMetric, ThroughputMeasure
 
 
 @fieldwise_init

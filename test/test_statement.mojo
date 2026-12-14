@@ -1,13 +1,14 @@
-from slight.ffi import sqlite3
 from slight.connection import Connection
-from slight.result import SqliteResult
-from slight.row import Row
 from slight.enums import StatementIsExplain
 from slight.error import SlightError
+from slight.ffi.types import sqlite3_stmt
+from slight.result import SqliteResult
+from slight.row import Row
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
 from slight.trace import StatementStatus
-from slight.ffi.types import sqlite3_stmt
 from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+
+from slight.ffi import sqlite3
 
 
 def test_execute_named() raises:

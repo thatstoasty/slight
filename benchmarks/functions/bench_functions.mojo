@@ -21,11 +21,11 @@ From the workspace root::
     pixi run benchmarks
 """
 
-from std.benchmark import Bencher
-from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
+from slight.ffi.types import MutExternalPointer
 from slight.flags import PrepFlag
 from slight.functions import Context, FunctionFlags
+from std.benchmark import Bencher
 
 
 def halve(ctx: Context) raises -> Float64:

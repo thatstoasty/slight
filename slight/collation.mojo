@@ -10,17 +10,18 @@ The primary entry points are `Connection.create_collation()` and
 See: https://www.sqlite.org/c3ref/create_collation.html
 """
 
-from std.ffi import c_char, c_int, CStringSpan
-from slight.ffi import sqlite3
+from slight.error import SqliteError
 from slight.ffi.types import (
+    SQLITE_UTF8,
     CollationNeededCallbackFn,
     ImmExternalPointer,
     MutExternalPointer,
-    SQLITE_UTF8,
     sqlite3_connection,
 )
-from slight.error import SqliteError
 from slight.result import SqliteResult
+from std.ffi import CStringSpan, c_char, c_int
+
+from slight.ffi import sqlite3
 
 
 comptime CollationCompareFn = def(Span[Byte, ImmUntrackedOrigin], Span[Byte, ImmUntrackedOrigin]) thin -> Int
@@ -104,7 +105,12 @@ struct CollationNeeded:
         var fn_val = compare
         var ctx = MutExternalPointer[NoneType](unsafe_from_address=Pointer(to=fn_val).unsafe_bitcast[Int]()[])
         var rc = sqlite3.sqlite3_create_collation_v2(
-            self._db, self.name.as_c_string_span().ptr(), SQLITE_UTF8, ctx, _collation_compare_callback, _no_op_collation_destructor
+            self._db,
+            self.name.as_c_string_span().ptr(),
+            SQLITE_UTF8,
+            ctx,
+            _collation_compare_callback,
+            _no_op_collation_destructor,
         )
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not create collation ", self.name))

@@ -5,8 +5,8 @@ interface (see `PointerRef`): binding a `ValueArray` hands SQLite another refere
 (no copying), which the `rarray` virtual table (`slight.vtab.array`) then reads back as rows.
 """
 
-from std.memory import ArcPointer
 from slight.types.value import Value
+from std.memory import ArcPointer
 
 
 comptime ARRAY_POINTER_TYPE = "rarray".as_c_string_span()

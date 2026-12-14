@@ -1,14 +1,8 @@
 """Tests for trace event codes, statement status, and trace_v2."""
 
 from slight.connection import Connection
-from slight.trace import (
-    StatementStatus,
-    TraceEvent,
-    TraceEventCodes,
-    TraceFn,
-    log,
-)
-from std.testing import TestSuite, assert_equal, assert_true, assert_false
+from slight.trace import StatementStatus, TraceEvent, TraceEventCodes, TraceFn, log
+from std.testing import TestSuite, assert_equal, assert_false, assert_true
 
 
 # ===----------------------------------------------------------------------=== #

@@ -1,12 +1,13 @@
-from std import tempfile
-from slight.ffi import sqlite3
-from slight.ffi.types import SQLITE_BUSY, SQLITE_OK, sqlite3_stmt
 from slight.connection import Connection
+from slight.ffi.types import SQLITE_BUSY, SQLITE_OK, sqlite3_stmt
 from slight.flags import OpenFlag
 from slight.row import Row
 from slight.statement import eq_ignore_ascii_case
+from std import tempfile
 from std.pathlib import Path
 from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+
+from slight.ffi import sqlite3
 
 
 def test_eq_ignore_ascii_case_test() raises:

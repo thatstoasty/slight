@@ -1,52 +1,52 @@
-from std import os
-from std.memory import MutOpaquePointer, ImmOpaquePointer
-from std.ffi import c_char, c_int, c_uchar, c_uint, CompilationTarget
-
 from slight.ffi.api import sqlite
 from slight.ffi.types import (
-    ImmExternalPointer,
-    MutExternalPointer,
+    SQLITE_CONFIG_LOG,
     AggFinalCallback,
     AggStepCallback,
     AuthCallbackFn,
-    ResultDestructorFn,
-    ScalarFnCallback,
-    WindowInverseCallback,
-    WindowValueCallback,
-    ExtensionEntrypointCallbackFn,
-    TraceCallbackFn,
-    LogCallbackFn,
-    SQLITE_CONFIG_LOG,
-    TraceV2CallbackFn,
-    ProfileCallbackFn,
-    QueryProgressCallbackFn,
+    BusyHandlerCallbackFn,
+    CancelExtensionCallbackFn,
+    ChangeSetConflictCallbackFn,
     CollationCompareCallbackFn,
     CollationNeededCallbackFn,
-    UpdateHookCallbackFn,
-    PreupdateHookCallbackFn,
     CommitHookCallbackFn,
-    RollbackHookCallbackFn,
-    CancelExtensionCallbackFn,
-    UnlockNotifyCallbackFn,
-    WALHookCallbackFn,
-    BusyHandlerCallbackFn,
+    ExtensionEntrypointCallbackFn,
+    ImmExternalPointer,
+    LogCallbackFn,
     MemoryAlarmCallbackFn,
+    MutExternalPointer,
+    PreupdateHookCallbackFn,
+    ProfileCallbackFn,
+    QueryProgressCallbackFn,
+    ResultDestructorFn,
+    RollbackHookCallbackFn,
+    ScalarFnCallback,
+    SessionTableFilterCallbackFn,
+    TraceCallbackFn,
+    TraceV2CallbackFn,
+    UnlockNotifyCallbackFn,
+    UpdateHookCallbackFn,
+    WALHookCallbackFn,
+    WindowInverseCallback,
+    WindowValueCallback,
     sqlite3_backup,
     sqlite3_blob,
     sqlite3_changegroup,
     sqlite3_changeset_iter,
-    sqlite3_session,
-    SessionTableFilterCallbackFn,
-    ChangeSetConflictCallbackFn,
     sqlite3_connection,
     sqlite3_context,
     sqlite3_file,
     sqlite3_index_info,
     sqlite3_module,
+    sqlite3_session,
     sqlite3_snapshot,
     sqlite3_stmt,
     sqlite3_value,
 )
+from std import os
+from std.ffi import CompilationTarget, c_char, c_int, c_uchar, c_uint
+from std.memory import ImmOpaquePointer, MutOpaquePointer
+
 
 # Typed NULL constants for optional C pointer arguments.
 #
@@ -72,6 +72,7 @@ the callee looks for them.
 """
 comptime _VARIADIC_PAD: Int64 = 0
 """Filler for an argument register the callee never reads (see `_VARIADIC_ARGS_ON_STACK`)."""
+
 
 @fieldwise_init
 struct FunctionUnavailableError(Copyable, Writable):

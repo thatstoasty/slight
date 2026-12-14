@@ -12,8 +12,8 @@ See:
 - https://www.sqlite.org/c3ref/c_alter_table.html
 """
 
-from std.ffi import c_char, c_int, CStringSpan
-from slight.ffi.types import MutExternalPointer, ImmExternalPointer, ImmExternalStringSpan
+from slight.ffi.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
+from std.ffi import CStringSpan, c_char, c_int
 
 
 # ── Authorizer action codes ─────────────────────────────────────────────

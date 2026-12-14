@@ -1,78 +1,78 @@
 """SQLite DB Connection."""
-from std.ffi import c_char, c_int, c_uchar, CStringSpan
-from std.pathlib import Path
-from slight.ffi.types import sqlite3_blob, sqlite3_connection, sqlite3_stmt, MutExternalPointer, ImmExternalPointer
-from slight.busy import BusyHandlerFn
-from slight.cache import StatementCache
-from slight.session import ApplyFlags, ChangeSet, ConflictHandlerFn, Session, TableFilterFn, _ApplyContext
-from slight.file_control import DatabaseFile
-from slight.ffi import sqlite3
-from slight.ffi.sqlite3 import _NULL_PTR
+from slight.authorizer import AuthorizerFn
 from slight.backup import Backup, BackupProgressFn
 from slight.blob import Blob
+from slight.busy import BusyHandlerFn
+from slight.cache import StatementCache
 from slight.checkpoint import CheckpointMode
-from slight.trace import TraceFn, TraceEventCodes
-from slight.hooks import CommitHookFn, PreupdateHookFn, RollbackHookFn, UpdateHookFn, WalHookFn
 from slight.collation import CollationCompareFn, CollationNeededFn
-from slight.progress import ProgressHandlerFn
-from slight.authorizer import AuthorizerFn
 from slight.column import ColumnMetadata
-from slight.context import Context
-from slight.experimental import Cursor
-from slight.flags import OpenFlag, PrepFlag
-from slight.functions import FunctionFlags
-from slight.inner_connection import InnerConnection
-from slight.limits import Limit
-from slight.params import Params
-from slight.pragma import Sql
-from slight.raw_statement import RawStatement
-from slight.result import SqliteResult
-from slight.row import Int, Row, RowTransformFn, RowTransformError  # RowIndex extension for Int
-from slight.statement import Statement
-from slight.transaction import Savepoint, Transaction, TransactionBehavior, TransactionState
-from slight.types.pointer import _box_value, _free_moved_box
 from slight.config import DbConfig
-from slight.types.from_sql import FromSQL
-from slight.types.to_sql import ToSQL
-from slight.load_extension import ExtensionLoadGuard
-from slight.util import CopyDestructible, MoveDestructible, _str_span_to_string
-from slight.functions import (
-    ScalarUDF,
-    AggregateInitUDF,
-    AggregateStepUDF,
-    AggregateFinalUDF,
-    WindowAggregateValueUDF,
-    WindowAggregateInverseUDF,
-)
-from slight.vtab import (
-    VTabConnectFn,
-    VTabBestIndexFn,
-    VTabOpenFn,
-    VTabFilterFn,
-    VTabNextFn,
-    VTabEofFn,
-    VTabColumnFn,
-    VTabRowidFn,
-    VTabDeleteFn,
-    VTabInsertFn,
-    VTabUpdateFn,
-    VTabDestroyFn,
-    VTabTransactionFn,
-    no_destroy,
-    no_transaction,
-)
-from slight.ffi.sqlite3 import FunctionUnavailableError
+from slight.context import Context
 from slight.error import (
-    SqliteError,
     MultipleStatementError,
     NoStatementError,
+    PrepareError,
     QueryReturnedNoRowsError,
     SlightError,
     SQLInputError,
-    PrepareError,
     SqliteCallError,
+    SqliteError,
 )
+from slight.ffi.sqlite3 import _NULL_PTR, FunctionUnavailableError
+from slight.ffi.types import ImmExternalPointer, MutExternalPointer, sqlite3_blob, sqlite3_connection, sqlite3_stmt
+from slight.file_control import DatabaseFile
+from slight.flags import OpenFlag, PrepFlag
+from slight.functions import (
+    AggregateFinalUDF,
+    AggregateInitUDF,
+    AggregateStepUDF,
+    FunctionFlags,
+    ScalarUDF,
+    WindowAggregateInverseUDF,
+    WindowAggregateValueUDF,
+)
+from slight.hooks import CommitHookFn, PreupdateHookFn, RollbackHookFn, UpdateHookFn, WalHookFn
+from slight.inner_connection import InnerConnection
+from slight.limits import Limit
+from slight.load_extension import ExtensionLoadGuard
+from slight.params import Params
+from slight.pragma import Sql
+from slight.progress import ProgressHandlerFn
+from slight.raw_statement import RawStatement
+from slight.result import SqliteResult
+from slight.row import Int, Row, RowTransformError, RowTransformFn  # RowIndex extension for Int
+from slight.session import ApplyFlags, ChangeSet, ConflictHandlerFn, Session, TableFilterFn, _ApplyContext
 from slight.sqlite_buffer import SqliteMallocBuffer
+from slight.statement import Statement
+from slight.trace import TraceEventCodes, TraceFn
+from slight.transaction import Savepoint, Transaction, TransactionBehavior, TransactionState
+from slight.types.from_sql import FromSQL
+from slight.types.pointer import _box_value, _free_moved_box
+from slight.types.to_sql import ToSQL
+from slight.util import CopyDestructible, MoveDestructible, _str_span_to_string
+from std.ffi import CStringSpan, c_char, c_int, c_uchar
+from std.pathlib import Path
+
+from slight.experimental import Cursor
+from slight.ffi import sqlite3
+from slight.vtab import (
+    VTabBestIndexFn,
+    VTabColumnFn,
+    VTabConnectFn,
+    VTabDeleteFn,
+    VTabDestroyFn,
+    VTabEofFn,
+    VTabFilterFn,
+    VTabInsertFn,
+    VTabNextFn,
+    VTabOpenFn,
+    VTabRowidFn,
+    VTabTransactionFn,
+    VTabUpdateFn,
+    no_destroy,
+    no_transaction,
+)
 
 
 struct Connection(Movable):
@@ -1015,7 +1015,11 @@ struct Connection(Movable):
             SqliteError: If SQLite rejects the call.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_errmsg` (3.51+).
         """
-        var rc = sqlite3.sqlite3_set_errmsg(self.unsafe_ptr(), code.value, Optional(message.value().as_c_string_span().ptr().unsafe_mut_cast[False]()) if message else None)
+        var rc = sqlite3.sqlite3_set_errmsg(
+            self.unsafe_ptr(),
+            code.value,
+            Optional(message.value().as_c_string_span().ptr().unsafe_mut_cast[False]()) if message else None,
+        )
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("sqlite3_set_errmsg failed"))
 
@@ -1037,7 +1041,9 @@ struct Connection(Movable):
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
         # From here SQLite owns the box: it calls the destructor even if storing fails.
-        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr(), _box_value(value^), _free_moved_box[T])
+        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(
+            self.unsafe_ptr(), name.as_c_string_span().ptr(), _box_value(value^), _free_moved_box[T]
+        )
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not store client data ", name))
 
@@ -1051,7 +1057,9 @@ struct Connection(Movable):
             SqliteError: If SQLite rejects the call.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
-        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr(), _NULL_PTR, None)
+        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(
+            self.unsafe_ptr(), name.as_c_string_span().ptr(), _NULL_PTR, None
+        )
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not remove client data ", name))
 
@@ -2072,9 +2080,7 @@ struct Connection(Movable):
             FunctionUnavailableError: If the loaded libsqlite3 was built without the session extension.
         """
         var ctx = _ApplyContext(conflict, filter)
-        var rc = self.db.apply_changeset(
-            changeset.as_bytes(), Pointer(to=ctx).unsafe_bitcast[NoneType](), flags.value
-        )
+        var rc = self.db.apply_changeset(changeset.as_bytes(), Pointer(to=ctx).unsafe_bitcast[NoneType](), flags.value)
         if ctx.error:
             raise ctx.error.take()
         self.raise_if_error(rc)
@@ -2322,7 +2328,9 @@ struct Connection(Movable):
         """
         return self.db.serialize_copy(schema)
 
-    def unsafe_serialize_no_copy(mut self, var schema: String = "main") -> Optional[Span[Byte, ImmOrigin(origin_of(self))]]:
+    def unsafe_serialize_no_copy(
+        mut self, var schema: String = "main"
+    ) -> Optional[Span[Byte, ImmOrigin(origin_of(self))]]:
         """Returns a view of SQLite's own buffer for the database, without copying it.
 
         This only works for a database whose content is a single in-memory buffer, in
@@ -2613,7 +2621,7 @@ struct Connection(Movable):
             column.as_c_string_span().ptr(),
             row_id,
             flags,
-            ppBlob_ptr
+            ppBlob_ptr,
         )
         if rc != SqliteResult.OK:
             raise self.decode_error(rc)

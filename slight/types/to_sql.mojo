@@ -3,13 +3,14 @@
 This module provides the ToSQL trait which allows converting Mojo types
 into SQLite-compatible values for binding to prepared statements.
 """
-from slight.types import value
-from slight.types.value_ref import ValueRef
-from slight.types.value import Value
-from slight.types.array import ValueArray, ARRAY_POINTER_TYPE
-from slight.types.pointer import PointerRef
+from slight.types.array import ARRAY_POINTER_TYPE, ValueArray
 from slight.types.int128 import INT128_SIGN_BIT, to_be_bytes
+from slight.types.pointer import PointerRef
+from slight.types.value import Value
+from slight.types.value_ref import ValueRef
 from std.sys import size_of
+
+from slight.types import value
 
 
 __union ToSQLError(Copyable, Writable):

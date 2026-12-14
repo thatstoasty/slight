@@ -1,20 +1,21 @@
 """Arguments and conflict modes for writable virtual tables (xUpdate)."""
-from std.ffi import c_int
-from slight.ffi import sqlite3
+from slight.enums import DataType
 from slight.ffi.types import (
-    MutExternalPointer,
     SQLITE_ABORT,
     SQLITE_FAIL,
     SQLITE_IGNORE,
     SQLITE_REPLACE,
     SQLITE_ROLLBACK,
+    MutExternalPointer,
     sqlite3_connection,
     sqlite3_value,
 )
-from slight.enums import DataType
-from std.builtin.rebind import downcast
-from slight.types.value_ref import ValueRef
 from slight.types.from_sql import FromSQL, FromSQLError
+from slight.types.value_ref import ValueRef
+from std.builtin.rebind import downcast
+from std.ffi import c_int
+
+from slight.ffi import sqlite3
 
 
 __enum ConflictMode(Equatable, ImplicitlyCopyable, Writable):

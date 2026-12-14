@@ -6,14 +6,15 @@ reads the list back as rows. Its other columns report what the table saw: how ma
 xFilter ran, the constraint's right-hand side at planning time, and the DISTINCT mode.
 """
 
+from slight.connection import Connection
+from slight.context import Context
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from std.ffi import c_int
 from std.testing import TestSuite, assert_equal, assert_true
 
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
-from slight.connection import Connection
-from slight.context import Context
 from slight.vtab import FilterArgs, IndexConstraintOp, IndexInfo
 from slight.vtab.vtab import VTabConnection, VTabConnectResult
+
 
 comptime _LIST = 1
 """idx_num: argument 0 is a whole IN list."""

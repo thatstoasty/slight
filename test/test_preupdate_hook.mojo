@@ -1,12 +1,13 @@
 """Tests for the pre-update hook."""
 
+from slight.connection import Connection
+from slight.ffi.types import MutExternalPointer
+from slight.hooks import PreupdateCase, UpdateOperation
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
-from slight.ffi import sqlite3
-from slight.ffi.types import MutExternalPointer
-from slight.connection import Connection
-from slight.hooks import PreupdateCase, UpdateOperation
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+
+from slight.ffi import sqlite3
 
 
 # ===----------------------------------------------------------------------=== #

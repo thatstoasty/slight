@@ -5,8 +5,8 @@ callback wrapper used to bridge user-defined Mojo functions to the SQLite
 `sqlite3_busy_handler()` API.
 """
 
+from slight.ffi.types import BusyHandlerFn, MutExternalPointer
 from std.ffi import c_int
-from slight.ffi.types import MutExternalPointer, BusyHandlerFn
 
 
 def _busy_handler_callback(p_arg: MutExternalPointer[NoneType], count: c_int) abi("C") -> c_int:

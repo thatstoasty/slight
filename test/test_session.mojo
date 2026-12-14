@@ -1,11 +1,8 @@
 """Tests for the session extension."""
 
-from std.ffi import _get_global
-from std.memory.alloc import unsafe_alloc
-from slight.ffi import sqlite3
-from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
+from slight.ffi.types import MutExternalPointer
 from slight.hooks import PreupdateCase, UpdateOperation
 from slight.result import SqliteResult
 from slight.session import (
@@ -19,7 +16,11 @@ from slight.session import (
 )
 from slight.types.value import Value
 from slight.types.value_ref import ValueRef
+from std.ffi import _get_global
+from std.memory.alloc import unsafe_alloc
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+
+from slight.ffi import sqlite3
 
 
 # ===----------------------------------------------------------------------=== #

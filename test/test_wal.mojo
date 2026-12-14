@@ -4,12 +4,12 @@ WAL mode requires a real file on disk (it does not apply to in-memory
 databases), so these tests use a temporary directory.
 """
 
+from slight.checkpoint import CheckpointMode
 from std import tempfile
 from std.pathlib import Path
-from std.testing import assert_equal, assert_true, TestSuite
+from std.testing import TestSuite, assert_equal, assert_true
 
 from slight import Connection, Row
-from slight.checkpoint import CheckpointMode
 
 
 def test_wal_checkpoint_passive() raises:

@@ -3,11 +3,13 @@
 Used for scalar/aggregate function arguments and other places that read a
 SQLite-owned value without copying it.
 """
-from slight.ffi.types import sqlite3_value, MutExternalPointer
-from slight.ffi import sqlite3
 from slight.enums import DataType
+from slight.ffi.types import MutExternalPointer, sqlite3_value
 from slight.types.from_sql import FromSQLError, InvalidTypeError
 from slight.util import _sized_text
+
+from slight.ffi import sqlite3
+
 
 __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
     """A non-owning dynamic type value. Typically, the memory backing this value is owned by SQLite.
@@ -54,7 +56,11 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
                     # SQLite returns a NULL pointer for a zero-length BLOB too; only the type tells them apart.
                     match DataType(sqlite3.sqlite3_value_type(value)):
                         case DataType.blob:
-                            self = ValueRef[ImmUntrackedOrigin].blob(Span[Byte, ImmUntrackedOrigin]()).unsafe_origin_cast[Self.stmt]()
+                            self = (
+                                ValueRef[ImmUntrackedOrigin]
+                                .blob(Span[Byte, ImmUntrackedOrigin]())
+                                .unsafe_origin_cast[Self.stmt]()
+                            )
                             return
                         case _:
                             self = Self.null()

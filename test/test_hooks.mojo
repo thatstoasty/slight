@@ -1,11 +1,11 @@
 """Tests for commit, rollback, and update hooks."""
 
-from std.ffi import _get_global
-from std.memory.alloc import unsafe_alloc
-from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
+from slight.ffi.types import MutExternalPointer
 from slight.hooks import UpdateOperation
 from slight.row import Row
+from std.ffi import _get_global
+from std.memory.alloc import unsafe_alloc
 from std.testing import TestSuite, assert_equal, assert_raises
 
 

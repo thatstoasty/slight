@@ -35,24 +35,10 @@ is used. The session extension must be compiled into the loaded libsqlite3
 See: https://www.sqlite.org/sessionintro.html
 """
 
-from std.ffi import c_char, c_int, c_uchar, CStringSpan
-from std.os import abort
-from slight.ffi import sqlite3
-from slight.ffi.sqlite3 import FunctionUnavailableError, _NULL_PTR
+from slight.connection import Connection
+from slight.error import SlightError, SqliteError
+from slight.ffi.sqlite3 import _NULL_PTR, FunctionUnavailableError
 from slight.ffi.types import (
-    MutExternalPointer,
-    ImmExternalPointer,
-    sqlite3_changegroup,
-    sqlite3_changeset_iter,
-    sqlite3_session,
-    sqlite3_value,
-    ChangeSetConflictCallbackFn,
-    SessionTableFilterCallbackFn,
-    SQLITE_CHANGESETAPPLY_FKNOACTION,
-    SQLITE_CHANGESETAPPLY_IGNORENOOP,
-    SQLITE_CHANGESETAPPLY_INVERT,
-    SQLITE_CHANGESETAPPLY_NOSAVEPOINT,
-    SQLITE_CHANGESETSTART_INVERT,
     SQLITE_CHANGESET_ABORT,
     SQLITE_CHANGESET_CONFLICT,
     SQLITE_CHANGESET_CONSTRAINT,
@@ -61,18 +47,33 @@ from slight.ffi.types import (
     SQLITE_CHANGESET_NOTFOUND,
     SQLITE_CHANGESET_OMIT,
     SQLITE_CHANGESET_REPLACE,
+    SQLITE_CHANGESETAPPLY_FKNOACTION,
+    SQLITE_CHANGESETAPPLY_IGNORENOOP,
+    SQLITE_CHANGESETAPPLY_INVERT,
+    SQLITE_CHANGESETAPPLY_NOSAVEPOINT,
+    SQLITE_CHANGESETSTART_INVERT,
     SQLITE_SESSION_OBJCONFIG_ROWID,
     SQLITE_SESSION_OBJCONFIG_SIZE,
+    ChangeSetConflictCallbackFn,
+    ImmExternalPointer,
+    MutExternalPointer,
+    SessionTableFilterCallbackFn,
+    sqlite3_changegroup,
+    sqlite3_changeset_iter,
+    sqlite3_session,
+    sqlite3_value,
 )
-from slight.connection import Connection
-from slight.error import SlightError, SqliteError
 from slight.hooks import UpdateOperation
 from slight.result import SqliteResult
-from slight.statement import InvalidColumnIndexError
-from slight.types.value_ref import ValueRef
-from slight.types.value import Value
 from slight.row import BorrowedIterator, FallibleIterator, OwnedIterator
 from slight.sqlite_buffer import SqliteMallocBuffer
+from slight.statement import InvalidColumnIndexError
+from slight.types.value import Value
+from slight.types.value_ref import ValueRef
+from std.ffi import CStringSpan, c_char, c_int, c_uchar
+from std.os import abort
+
+from slight.ffi import sqlite3
 
 
 # ── Callback types ──────────────────────────────────────────────────────
@@ -1078,9 +1079,7 @@ struct Session[conn: MutOrigin](Movable):
             )
         var session: Optional[MutExternalPointer[sqlite3_session]] = None
         var rc = sqlite3.sqlite3session_create(
-            connection[].unsafe_ptr(),
-            db_name.as_c_string_span().ptr(),
-            Pointer(to=session)
+            connection[].unsafe_ptr(), db_name.as_c_string_span().ptr(), Pointer(to=session)
         )
         if rc != SqliteResult.OK or not session:
             raise connection[].decode_error(rc)
@@ -1107,7 +1106,11 @@ struct Session[conn: MutOrigin](Movable):
             SqliteError: If SQLite fails.
             FunctionUnavailableError: If the session extension is not available.
         """
-        self.connection[].raise_if_error(sqlite3.sqlite3session_attach(self.session, Optional(table.value().as_c_string_span().ptr()) if table else None))
+        self.connection[].raise_if_error(
+            sqlite3.sqlite3session_attach(
+                self.session, Optional(table.value().as_c_string_span().ptr()) if table else None
+            )
+        )
 
     def set_table_filter(mut self, filter: TableFilterFn) raises FunctionUnavailableError:
         """Records only the tables `filter` accepts, when tables are attached with `attach()` (no argument).
@@ -1183,7 +1186,9 @@ struct Session[conn: MutOrigin](Movable):
             FunctionUnavailableError: If the session extension is not available.
         """
         var maybe_errmsg: Optional[MutExternalPointer[c_char]] = None
-        var rc = sqlite3.sqlite3session_diff(self.session, from_db.as_c_string_span().ptr(), table.as_c_string_span().ptr(), Pointer(to=maybe_errmsg))
+        var rc = sqlite3.sqlite3session_diff(
+            self.session, from_db.as_c_string_span().ptr(), table.as_c_string_span().ptr(), Pointer(to=maybe_errmsg)
+        )
         if rc == SqliteResult.OK:
             return
 

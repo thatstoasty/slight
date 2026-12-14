@@ -4,10 +4,8 @@
 arguments itself (see `_VARIADIC_ARGS_ON_STACK` in `slight/c/raw_bindings.mojo`).
 These tests check that the arguments arrive where SQLite reads them.
 """
-from std.ffi import _get_global, c_char, c_int
-from std.memory.alloc import unsafe_alloc
-from std.testing import TestSuite, assert_equal, assert_raises, assert_true
-
+from slight.connection import Connection
+from slight.context import Context
 from slight.ffi.types import (
     ImmExternalPointer,
     ImmExternalStringSpan,
@@ -15,8 +13,11 @@ from slight.ffi.types import (
     sqlite3_index_info,
     sqlite3_value,
 )
-from slight.connection import Connection
 from slight.trace import clear_config_log, config_log, log
+from std.ffi import _get_global, c_char, c_int
+from std.memory.alloc import unsafe_alloc
+from std.testing import TestSuite, assert_equal, assert_raises, assert_true
+
 from slight.vtab.vtab import (
     VTabBestIndexFn,
     VTabColumnFn,
@@ -30,7 +31,6 @@ from slight.vtab.vtab import (
     VTabOpenFn,
     VTabRowidFn,
 )
-from slight.context import Context
 
 
 # ===----------------------------------------------------------------------=== #

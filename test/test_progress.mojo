@@ -1,9 +1,9 @@
 """Tests for the query progress handler."""
 
+from slight.connection import Connection
+from slight.ffi.types import MutExternalPointer
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
-from slight.ffi.types import MutExternalPointer
-from slight.connection import Connection
 from std.testing import TestSuite, assert_raises, assert_true
 
 

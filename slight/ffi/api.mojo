@@ -1,8 +1,8 @@
 """SQLite FFI Binding."""
+from slight.ffi.handle import sqlite3_handle
+from slight.ffi.types import MutExternalPointer
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
-from slight.ffi.types import MutExternalPointer
-from slight.ffi.handle import sqlite3_handle
 
 
 def _init_global() -> Optional[MutExternalPointer[NoneType]]:

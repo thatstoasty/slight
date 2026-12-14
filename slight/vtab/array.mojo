@@ -19,13 +19,14 @@ Anything other than a bound `ValueArray` (a literal, NULL, another type) yields 
 eponymous-only and innocuous.
 """
 
-from std.ffi import c_int
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.connection import Connection
 from slight.context import Context
 from slight.error import SlightError
-from slight.types.array import ValueArray, ARRAY_POINTER_TYPE
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.types.array import ARRAY_POINTER_TYPE, ValueArray
 from slight.vtab.index_info import FilterArgs, IndexConstraintOp, IndexInfo
+from std.ffi import c_int
+
 from slight.vtab.vtab import VTabConfig, VTabConnection, VTabConnectResult
 
 

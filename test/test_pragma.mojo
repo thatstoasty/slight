@@ -1,9 +1,9 @@
 from slight.pragma import Sql, is_identifier
+from slight.types.to_sql import ToSQL, ToSQLOutput
+from slight.types.value import Value
 from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
 
 from slight import Connection, Row
-from slight.types.to_sql import ToSQL, ToSQLOutput
-from slight.types.value import Value
 
 
 def test_pragma_query_value() raises:

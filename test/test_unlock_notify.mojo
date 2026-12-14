@@ -4,8 +4,9 @@ from slight.connection import Connection
 from slight.flags import OpenFlag
 from slight.result import SqliteResult
 from slight.transaction import TransactionBehavior
-from slight import Row
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+
+from slight import Row
 
 
 # ===----------------------------------------------------------------------=== #

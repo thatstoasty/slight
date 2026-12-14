@@ -4,9 +4,9 @@ vtablog prints every call SQLite makes to it, so running this file also shows th
 The assertions check what the table returns and which arguments it accepts.
 """
 
+from slight.connection import Connection
 from std.testing import TestSuite, assert_equal, assert_raises
 
-from slight.connection import Connection
 from slight.vtab import vtablog
 
 

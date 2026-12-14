@@ -1,7 +1,7 @@
 """`FromSQL` trait: SQLite → Mojo type conversion for reading columns."""
 from slight.enums import DataType
-from slight.types.value_ref import ValueRef
 from slight.types.int128 import INT128_BLOB_SIZE, INT128_SIGN_BIT, from_be_bytes
+from slight.types.value_ref import ValueRef
 from std.builtin.rebind import downcast
 from std.sys import size_of
 

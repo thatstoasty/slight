@@ -1,8 +1,8 @@
 """Tests for busy handler (when the database is locked)."""
 
-from std import tempfile
 from slight.connection import Connection
 from slight.result import SqliteResult
+from std import tempfile
 from std.pathlib import Path
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 

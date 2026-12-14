@@ -1,9 +1,9 @@
 """Tests for ExtensionLoadGuard lifecycle and extension loading behavior."""
 
-from std.testing import assert_true, assert_raises, TestSuite
+from slight.load_extension import ExtensionLoadGuard
+from std.testing import TestSuite, assert_raises, assert_true
 
 from slight import Connection
-from slight.load_extension import ExtensionLoadGuard
 
 
 def test_enable_extension_loading_returns_guard() raises:

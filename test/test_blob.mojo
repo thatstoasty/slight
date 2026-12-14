@@ -1,8 +1,8 @@
 """Tests for Connection.blob_open and incremental BLOB I/O."""
 
-from std.testing import assert_equal, assert_raises, TestSuite
-
 from std.ffi import c_int
+from std.testing import TestSuite, assert_equal, assert_raises
+
 from slight import Connection, Row
 from slight.ffi import sqlite3
 
