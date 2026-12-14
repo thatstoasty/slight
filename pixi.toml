@@ -20,6 +20,7 @@ examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "exampl
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
 test_readme_examples = "python3 utils/test_readme_examples.py"
 cabi_check = "python3 utils/cabi_check.py"
+all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
 
 # Linting and Formatting
 [feature.lint.tasks]
@@ -30,7 +31,7 @@ format = [{ task = "mojo_format" }, { task = "sort_imports" }]
 
 [package]
 name = "slight"
-version = "0.4.0"
+version = "0.5.0"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = "0.*" }
