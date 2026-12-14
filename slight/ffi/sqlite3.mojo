@@ -98,6 +98,26 @@ struct FunctionUnavailableError(Copyable, Writable):
         )
 
 
+def sqlite3_has_function(name: String) -> Bool:
+    """Returns whether the loaded SQLite library provides the given C API function.
+
+    Core functions are always present: the library fails to load without them. Functions that
+    are deprecated, depend on compile-time options (such as `sqlite3_load_extension` or
+    `sqlite3_unlock_notify`), or were added in recent SQLite versions may be missing. Using a
+    feature whose function is missing raises `FunctionUnavailableError`.
+
+    Optional functions are looked up once when the library loads, so checking one is a field
+    read rather than a symbol lookup.
+
+    Args:
+        name: The C function name, e.g. `"sqlite3_load_extension"`.
+
+    Returns:
+        True if the loaded library exports the function.
+    """
+    return sqlite().has_symbol(name)
+
+
 def sqlite3_libversion() -> ImmExternalPointer[c_char]:
     """Get the SQLite library version string.
 

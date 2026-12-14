@@ -170,7 +170,7 @@ struct InnerConnection(
                 if case .some(msg_ptr) = sqlite3.sqlite3_errmsg(db):
                     detail = String(": ", StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=msg_ptr)))
                 _ = sqlite3.sqlite3_close(db)
-            raise Error(t"Could not open database: {String(result)}{detail}")
+            raise Error(t"Could not open database: {SqliteResult(result)}{detail}")
 
         guard case .some(db) = maybe_db else:
             raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
@@ -347,7 +347,7 @@ struct InnerConnection(
         """
         var out = c_int(0)
         var result = sqlite3.sqlite3_db_config_int(self.unsafe_ptr(), option.value, value, Pointer(to=out))
-        return (result[0], result[1] != 0)
+        return (SqliteResult(result), out != 0)
 
     def transaction_state(
         self, mut db_name: Optional[String]
@@ -418,9 +418,9 @@ struct InnerConnection(
             Error: If the database name is invalid or if there is an error checking the database mode.
         """
         var state = sqlite3.sqlite3_db_readonly(self.unsafe_ptr(), database.as_c_string_span().ptr())
-        if state == 0:
+        if state == 1:
             return True
-        elif state == 1:
+        elif state == 0:
             return False
         else:
             # TODO: Sqlite should only return -1 here, but I'm not going to handle the scenario where it doesn't
@@ -446,8 +446,9 @@ struct InnerConnection(
         """
         try:
             var offset = sqlite3.sqlite3_error_offset(self.unsafe_ptr())
-            if offset and offset.value() >= 0:
-                return Int(offset.value())
+            # -1 means no offset is known; 0 is a real offset (an error at the start of the SQL).
+            if offset >= 0:
+                return Int(offset)
         except:
             pass  # sqlite3_error_offset is 3.38+.
         return None
@@ -1389,7 +1390,9 @@ struct InnerConnection(
             err_code: An SQLite error code to associate with the message.
             msg: The log message text.
         """
-        sqlite3.sqlite3_log(err_code, msg.as_c_string_span().ptr())
+        # Log through "%s" so `%` sequences in the message are not read as format directives.
+        var fmt = String("%s")
+        sqlite3.sqlite3_log(err_code, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
 
     def set_extension_loading(mut self, *, enable: Bool) raises FunctionUnavailableError -> SqliteResult:
         """Enable or disable the ability to load SQLite extensions.

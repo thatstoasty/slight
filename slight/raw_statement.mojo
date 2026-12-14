@@ -124,9 +124,11 @@ struct RawStatement(
         guard case .some(text) = sqlite3.sqlite3_column_text(self.unsafe_ptr(), c_int(idx)) else:
             raise self._column_data_error(idx)
 
+        # Size by `sqlite3_column_bytes` (called after `sqlite3_column_text`), not `strlen`, so NUL bytes are kept.
+        var n = sqlite3.sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx))
         return StringSpan(
-            unsafe_from_utf8=CStringSpan(
-                unsafe_from_ptr=text.unsafe_bitcast[c_char]().unsafe_origin_cast[origin_of(self)]()
+            unsafe_from_utf8=Span(
+                unsafe_ptr=text.unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](), length=Int(max(n, 0))
             )
         )
 

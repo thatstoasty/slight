@@ -204,9 +204,11 @@ struct Context(Boolable, Movable, Sized):
 
         # We're laundering the origin here. It should be safe because the value should
         # live as long as the context is alive. That conveys more information than using an external origin.
+        # Size by `sqlite3_value_bytes` (called after `sqlite3_value_text`), not `strlen`, so NUL bytes are kept.
+        var n = sqlite3.sqlite3_value_bytes(self._args[idx])
         return StringSpan(
-            unsafe_from_utf8=CStringSpan(
-                unsafe_from_ptr=text.unsafe_origin_cast[origin_of(self)]().unsafe_bitcast[c_char]()
+            unsafe_from_utf8=Span(
+                unsafe_ptr=text.unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](), length=Int(max(n, 0))
             )
         )
 

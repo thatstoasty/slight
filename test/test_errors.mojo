@@ -169,7 +169,7 @@ def test_more_than_one_row_is_a_query_error() raises:
             raise Error(t"expected SlightError.query(.more_than_one_row), got {error.value()}")
 
 
-def _column_metadata_error(db: Connection) -> Optional[SqliteCallError]:
+def _column_metadata_error(mut db: Connection) -> Optional[SqliteCallError]:
     try:
         _ = db.column_metadata("missing", "x")
     except e:

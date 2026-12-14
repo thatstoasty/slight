@@ -942,7 +942,7 @@ struct Connection(Movable):
             self.unsafe_ptr(),
             Optional(db.value().as_c_string_span().ptr()) if db else None,
             table.as_c_string_span().ptr(),
-            Optional(column.value().as_c_string_span().ptr()) if db else None,
+            Optional(column.value().as_c_string_span().ptr()) if column else None,
             Pointer(to=dt_ptr),
             Pointer(to=coll_seq_ptr),
             Pointer(to=not_null),

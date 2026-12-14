@@ -431,7 +431,9 @@ def log(err_code: Int32, var msg: String):
         err_code: An SQLite error code to associate with the message.
         msg: The log message text.
     """
-    sqlite3.sqlite3_log(err_code, msg.as_c_string_span().ptr())
+    # Log through "%s" so `%` sequences in the message are not read as format directives.
+    var fmt = String("%s")
+    sqlite3.sqlite3_log(err_code, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
 
 
 # ── Error log callback ─────────────────────────────────────────────────
