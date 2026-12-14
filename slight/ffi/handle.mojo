@@ -1,51 +1,14 @@
 """Raw `extern "C"` FFI declarations matching `sqlite3.h`, loaded via `DLHandle`."""
 from slight.ffi.types import (
-    SQLITE_CONFIG_LOG,
-    AggFinalCallback,
-    AggStepCallback,
-    AuthCallbackFn,
-    BusyHandlerCallbackFn,
-    CancelExtensionCallbackFn,
-    ChangeSetConflictCallbackFn,
-    CollationCompareCallbackFn,
-    CollationNeededCallbackFn,
-    CommitHookCallbackFn,
-    ExtensionEntrypointCallbackFn,
     ImmExternalPointer,
-    LogCallbackFn,
-    MemoryAlarmCallbackFn,
     MutExternalPointer,
-    PreupdateHookCallbackFn,
-    ProfileCallbackFn,
-    QueryProgressCallbackFn,
-    ResultDestructorFn,
-    RollbackHookCallbackFn,
-    ScalarFnCallback,
-    SessionTableFilterCallbackFn,
-    TraceCallbackFn,
-    TraceV2CallbackFn,
-    UnlockNotifyCallbackFn,
-    UpdateHookCallbackFn,
-    WALHookCallbackFn,
-    WindowInverseCallback,
-    WindowValueCallback,
     sqlite3_backup,
-    sqlite3_blob,
-    sqlite3_changegroup,
-    sqlite3_changeset_iter,
     sqlite3_connection,
-    sqlite3_context,
-    sqlite3_file,
-    sqlite3_index_info,
-    sqlite3_module,
-    sqlite3_session,
-    sqlite3_snapshot,
     sqlite3_stmt,
     sqlite3_value,
 )
 from std import os
 from std.ffi import RTLD, CompilationTarget, OwnedDLHandle, _DLCallable, c_char, c_int, c_uchar, c_uint
-from std.memory import ImmOpaquePointer, MutOpaquePointer
 from std.sys.defines import get_defined_string
 
 

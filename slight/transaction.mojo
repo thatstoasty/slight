@@ -1,10 +1,7 @@
 """SQLite transactions and savepoints."""
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
-from slight.params import Params
 from slight.row import RowTransformFn
-from slight.types.from_sql import FromSQL
-from std.os import abort
 
 
 __enum TransactionBehavior(Equatable, ImplicitlyCopyable):

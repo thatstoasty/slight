@@ -4,7 +4,7 @@ The compile-time guarantees (a view can't outlive the row it came from) can't be
 tested from inside a passing program; these cover the runtime behavior.
 """
 from slight.connection import Connection
-from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises
 
 from slight.experimental import Cursor
 

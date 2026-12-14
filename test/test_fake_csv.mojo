@@ -1,21 +1,10 @@
 """Debug test to isolate crash."""
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import MutExternalPointer, sqlite3_connection, sqlite3_index_info, sqlite3_value
-from std.ffi import c_char, c_int
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from std.ffi import c_int
 
-from slight.vtab.vtab import (
-    VTabBestIndexFn,
-    VTabColumnFn,
-    VTabConnectFn,
-    VTabConnection,
-    VTabConnectResult,
-    VTabEofFn,
-    VTabFilterFn,
-    VTabNextFn,
-    VTabOpenFn,
-    VTabRowidFn,
-)
+from slight.vtab.vtab import VTabConnection, VTabConnectResult
 
 
 @fieldwise_init

@@ -1,8 +1,8 @@
 from slight.connection import Connection
-from slight.transaction import DeleteBehavior, Savepoint, Transaction, TransactionBehavior
-from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+from slight.transaction import DeleteBehavior, TransactionBehavior
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
-from slight import SIMD, Bool, Int, Params, Row, String
+from slight import SIMD, Bool, Int, Row, String
 
 
 def assert_current_sum(x: Int, mut conn: Connection) raises:

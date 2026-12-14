@@ -7,32 +7,7 @@ from slight.ffi.types import (
     SQLITE_READONLY,
     ImmExternalPointer,
     MutExternalPointer,
-    VtabBeginCallbackFn,
-    VtabBestIndexCallbackFn,
-    VtabCloseCallbackFn,
-    VtabColumnCallbackFn,
-    VtabCommitCallbackFn,
-    VtabConnectCallbackFn,
     VtabCreateCallbackFn,
-    VtabDestroyCallbackFn,
-    VtabDisconnectCallbackFn,
-    VtabEofCallbackFn,
-    VtabFilterCallbackFn,
-    VtabFindFunctionCallbackFn,
-    VtabIntegrityCallbackFn,
-    VtabNextCallbackFn,
-    VtabOpenCallbackFn,
-    VtabReleaseCallbackFn,
-    VtabRenameCallbackFn,
-    VtabRollbackCallbackFn,
-    VtabRollbackToCallbackFn,
-    VtabRowidCallbackFn,
-    VtabSavepointCallbackFn,
-    VtabShadowNameCallbackFn,
-    VtabSyncCallbackFn,
-    VtabUpdateCallbackFn,
-    _sqlite3_index_info_sqlite3_index_constraint,
-    _sqlite3_index_info_sqlite3_index_constraint_usage,
     sqlite3_connection,
     sqlite3_context,
     sqlite3_index_info,
@@ -41,12 +16,11 @@ from slight.ffi.types import (
     sqlite3_vtab,
     sqlite3_vtab_cursor,
 )
-from slight.result import SqliteResult
 from slight.sqlite_buffer import _sqlite_buffer
 from slight.util import MoveDestructible
 from slight.vtab.update import UpdateArgs
 from std.ffi import CStringSpan, c_char, c_int
-from std.memory.alloc import Allocation, Layout, alloc, dealloc, unsafe_alloc
+from std.memory.alloc import Allocation, Layout, alloc, unsafe_alloc
 
 from slight.ffi import sqlite3
 

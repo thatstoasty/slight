@@ -5,7 +5,6 @@ from slight.ffi.types import (
     AggStepCallback,
     AuthCallbackFn,
     BusyHandlerCallbackFn,
-    CancelExtensionCallbackFn,
     ChangeSetConflictCallbackFn,
     CollationCompareCallbackFn,
     CollationNeededCallbackFn,
@@ -35,15 +34,12 @@ from slight.ffi.types import (
     sqlite3_changeset_iter,
     sqlite3_connection,
     sqlite3_context,
-    sqlite3_file,
     sqlite3_index_info,
     sqlite3_module,
     sqlite3_session,
-    sqlite3_snapshot,
     sqlite3_stmt,
     sqlite3_value,
 )
-from std import os
 from std.ffi import CompilationTarget, c_char, c_int, c_uchar, c_uint
 from std.memory import ImmOpaquePointer, MutOpaquePointer
 

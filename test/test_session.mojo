@@ -15,12 +15,9 @@ from slight.session import (
     ConflictType,
 )
 from slight.types.value import Value
-from slight.types.value_ref import ValueRef
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
-
-from slight.ffi import sqlite3
 
 
 # ===----------------------------------------------------------------------=== #

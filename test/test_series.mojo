@@ -2,7 +2,7 @@
 
 from slight.connection import Connection
 from slight.vtab.series import load_module
-from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises
 
 
 def _db() raises -> Connection:

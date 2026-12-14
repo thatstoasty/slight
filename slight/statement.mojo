@@ -13,21 +13,18 @@ from slight.error import (
     StatementChangedRowsError,
 )
 from slight.ffi.sqlite3 import FunctionUnavailableError
-from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
 from slight.params import List, Params
 from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
-from slight.row import MappedRows, Row, Rows, RowTransformFn, TypedRows
-from slight.sqlite_buffer import SqliteMallocString, _sqlite_str_to_string
+from slight.row import MappedRows, Rows, RowTransformFn, TypedRows
+from slight.sqlite_buffer import _sqlite_str_to_string
 from slight.trace import StatementStatus
 from slight.types.from_sql import FromSQL
 from slight.types.pointer import PointerRef
-from slight.types.to_sql import ToSQL, ToSQLError, ToSQLOutput
+from slight.types.to_sql import ToSQL
 from slight.types.value_ref import ValueRef
 from slight.util import MoveDestructible, as_byte
-from std.ffi import CStringSpan, c_char
-from std.sys import stderr
-from std.utils import Variant
+from std.ffi import CStringSpan
 
 from slight.experimental import Cursor
 from slight.types import value, value_ref

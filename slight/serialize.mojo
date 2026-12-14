@@ -9,11 +9,8 @@ from slight.ffi.types import (
     SQLITE_DESERIALIZE_READONLY,
     SQLITE_DESERIALIZE_RESIZEABLE,
     SQLITE_SERIALIZE_NOCOPY,
-    MutExternalPointer,
 )
-from std.ffi import CStringSpan, c_uchar, c_uint
-
-from slight.ffi import sqlite3
+from std.ffi import c_uint
 
 
 struct SerializationFlag:

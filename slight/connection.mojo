@@ -8,7 +8,6 @@ from slight.checkpoint import CheckpointMode
 from slight.collation import CollationCompareFn, CollationNeededFn
 from slight.column import ColumnMetadata
 from slight.config import DbConfig
-from slight.context import Context
 from slight.error import (
     MultipleStatementError,
     NoStatementError,
@@ -41,7 +40,7 @@ from slight.pragma import Sql
 from slight.progress import ProgressHandlerFn
 from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
-from slight.row import Int, Row, RowTransformError, RowTransformFn  # RowIndex extension for Int
+from slight.row import Int, RowTransformError, RowTransformFn  # RowIndex extension for Int
 from slight.session import ApplyFlags, ChangeSet, ConflictHandlerFn, Session, TableFilterFn, _ApplyContext
 from slight.sqlite_buffer import SqliteMallocBuffer
 from slight.statement import Statement
@@ -51,7 +50,7 @@ from slight.types.from_sql import FromSQL
 from slight.types.pointer import _box_value, _free_moved_box
 from slight.types.to_sql import ToSQL
 from slight.util import CopyDestructible, MoveDestructible, _str_span_to_string
-from std.ffi import CStringSpan, c_char, c_int, c_uchar
+from std.ffi import c_char, c_int, c_uchar
 from std.pathlib import Path
 
 from slight.experimental import Cursor

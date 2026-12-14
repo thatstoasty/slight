@@ -1,7 +1,7 @@
 """Tests for ExtensionLoadGuard lifecycle and extension loading behavior."""
 
 from slight.load_extension import ExtensionLoadGuard
-from std.testing import TestSuite, assert_raises, assert_true
+from std.testing import TestSuite, assert_raises
 
 from slight import Connection
 

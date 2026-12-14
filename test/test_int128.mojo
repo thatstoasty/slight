@@ -1,7 +1,7 @@
 """Tests for 128-bit integers: `Int128` and `UInt128` are stored as 16-byte BLOBs that sort
 numerically (rusqlite's `i128_blob` format), and also read from INTEGER columns."""
 
-from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises
 
 from slight import Connection
 

@@ -1,10 +1,9 @@
-from slight.bind import BindIndex, BindIndexError
+from slight.bind import BindIndex  # Brings the BindIndex extensions (`.bind_idx()`) for Int and String into scope.
 from slight.connection import Connection
 from slight.row import Row
-from slight.statement import eq_ignore_ascii_case
 from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
-from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_not_equal, assert_raises, assert_true
 
 
 def test_bind_index_with_int() raises:

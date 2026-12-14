@@ -1,7 +1,7 @@
 """Error handling."""
 from slight.bind import BindIndexError
 from slight.ffi.sqlite3 import FunctionUnavailableError
-from slight.ffi.types import MutExternalPointer, sqlite3_connection
+from slight.ffi.types import sqlite3_connection
 from slight.params import InvalidParameterCountError
 from slight.pragma import InvalidPragmaKeywordError, InvalidPragmaValueError
 from slight.result import SqliteResult
@@ -11,7 +11,7 @@ from slight.transaction import SavepointClosedUnexpectedlyError, TransactionClos
 from slight.types.from_sql import FromSQLError
 from slight.types.to_sql import ToSQLError
 from slight.util import _c_char_ptr_to_string_span
-from std.ffi import CStringSpan, c_int
+from std.ffi import CStringSpan
 
 from slight.ffi import sqlite3
 

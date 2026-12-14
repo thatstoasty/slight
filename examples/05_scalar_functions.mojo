@@ -1,6 +1,4 @@
-from slight.ffi.types import MutExternalPointer, sqlite3_context, sqlite3_value
-from slight.functions import Context, FunctionFlags
-from std.ffi import c_int
+from slight.functions import Context
 from std.math import sqrt
 
 from slight import Connection, Row

@@ -1,6 +1,5 @@
 """Opaque pointer and callback typedefs matching SQLite3's C types."""
 from std.ffi import c_char, c_int, c_uchar, c_uint
-from std.memory import OpaquePointer
 from std.utils import StaticTuple
 
 

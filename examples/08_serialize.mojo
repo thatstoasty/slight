@@ -6,7 +6,6 @@ database that has no backing file on disk.
 """
 
 from slight.connection import Connection
-from slight.row import Row
 
 
 def example_serialize_and_deserialize() raises:

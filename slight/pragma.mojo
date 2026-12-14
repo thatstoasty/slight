@@ -5,7 +5,6 @@ as well as helper methods for common pragma operations.
 """
 
 from slight.error import SlightError
-from slight.ffi.types import SQLITE_MISUSE
 from slight.types.to_sql import ToSQL
 
 

@@ -8,8 +8,7 @@ from slight.types.to_sql import ToSQLOutput
 from slight.types.value import Value
 from slight.types.value_ref import ValueRef
 from std.builtin.rebind import downcast
-from std.ffi import CStringSpan, c_char, c_int
-from std.memory import ImmOpaquePointer, MutOpaquePointer
+from std.ffi import CStringSpan, c_int
 
 from slight.ffi import sqlite3
 from slight.types import value, value_ref

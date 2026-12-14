@@ -8,7 +8,7 @@ from slight.connection import Connection
 from slight.context import Context
 from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from std.ffi import c_int
-from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from slight.vtab import ConflictMode, UpdateArgs
 from slight.vtab.vtab import VTabConnection, VTabConnectResult

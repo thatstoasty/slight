@@ -2,7 +2,7 @@
 
 from slight.connection import Connection
 from slight.limits import Limit
-from std.testing import TestSuite, assert_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_raises
 
 
 # ===----------------------------------------------------------------------=== #

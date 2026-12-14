@@ -1,8 +1,7 @@
 """Result rows."""
 from slight.error import ColumnConversionError, ColumnError, SlightError, SqliteError
 from slight.statement import InvalidColumnIndexError, Statement
-from slight.types.from_sql import FromSQL, FromSQLError
-from slight.types.value_ref import ValueRef
+from slight.types.from_sql import FromSQL
 from slight.util import MoveDestructible
 from std.builtin.rebind import downcast
 

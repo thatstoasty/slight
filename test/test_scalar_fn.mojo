@@ -1,12 +1,10 @@
 from slight.connection import Connection
 from slight.context import Context
 from slight.enums import DataType
-from slight.functions import FunctionFlags
 from slight.row import Row
 from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
-from slight.types.value_ref import ValueRef
-from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 
 # ===----------------------------------------------------------------------=== #

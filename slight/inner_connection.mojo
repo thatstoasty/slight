@@ -1,6 +1,5 @@
 """SQLite Inner DB Connection."""
 from slight.authorizer import AuthorizerFn, _authorizer_callback
-from slight.blob import Blob
 from slight.busy import BusyHandlerFn, _busy_handler_callback
 from slight.checkpoint import CheckpointMode
 from slight.collation import (
@@ -11,10 +10,8 @@ from slight.collation import (
     _no_op_collation_destructor,
 )
 from slight.config import DbConfig
-from slight.connection import Connection
-from slight.context import Context
 from slight.enums import DestructorHint
-from slight.error import SlightError, SqliteCallError, SqliteError, _get_error_msg, decode_error, raise_if_error
+from slight.error import SqliteCallError, SqliteError, _get_error_msg, decode_error, raise_if_error
 from slight.ffi.sqlite3 import _NULL_PTR, FunctionUnavailableError
 from slight.ffi.types import (
     SQLITE_LOCKED,
@@ -22,18 +19,11 @@ from slight.ffi.types import (
     SQLITE_TXN_READ,
     SQLITE_TXN_WRITE,
     CollationCompareCallbackFn,
-    CommitHookCallbackFn,
     MutExternalPointer,
-    RollbackHookCallbackFn,
-    UpdateHookCallbackFn,
-    WindowValueCallback,
     sqlite3_backup,
-    sqlite3_blob,
     sqlite3_connection,
-    sqlite3_context,
     sqlite3_module,
     sqlite3_stmt,
-    sqlite3_value,
 )
 from slight.flags import OpenFlag, PrepFlag
 from slight.functions import (
@@ -65,25 +55,15 @@ from slight.hooks import (
 )
 from slight.limits import Limit
 from slight.progress import ProgressHandlerFn, _progress_handler_callback
-from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
 from slight.serialize import DeserializationFlag, SerializationFlag
 from slight.session import _apply_conflict_trampoline_ptr, _apply_filter_trampoline_ptr
 from slight.sqlite_buffer import SqliteMallocBuffer
-from slight.statement import Statement
 from slight.trace import TraceEventCodes, TraceFn, _trace_v2_callback
 from slight.transaction import TransactionState
 from slight.types.to_sql import ToSQL
 from slight.unlock_notify import _unlock_notify_cb
-from slight.util import (
-    CopyDestructible,
-    MoveDestructible,
-    _c_char_ptr_to_path,
-    _c_char_ptr_to_string_span,
-    _ptr_move,
-    _str_span_to_path,
-    _string_to_c_char_ptr,
-)
+from slight.util import CopyDestructible, MoveDestructible, _c_char_ptr_to_path, _ptr_move
 from std.atomic import Atomic
 from std.ffi import CStringSpan, c_char, c_int, c_uchar
 from std.memory import unsafe_memcpy

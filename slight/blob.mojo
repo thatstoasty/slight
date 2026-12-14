@@ -11,7 +11,6 @@ from slight.connection import Connection
 from slight.error import FunctionUnavailableError, SlightError, SqliteError
 from slight.ffi.types import MutExternalPointer, sqlite3_blob
 from slight.result import SqliteResult
-from std import os
 from std.ffi import c_int
 
 from slight.ffi import sqlite3

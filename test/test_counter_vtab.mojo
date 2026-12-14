@@ -1,28 +1,10 @@
 """Test generate_series with CREATE VIRTUAL TABLE."""
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import (
-    MutExternalPointer,
-    _sqlite3_index_info_sqlite3_index_constraint_usage,
-    sqlite3_connection,
-    sqlite3_index_info,
-    sqlite3_value,
-)
-from std.ffi import c_int, c_uchar
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from std.ffi import c_int
 
-from slight.ffi import sqlite3
-from slight.vtab.vtab import (
-    VTabBestIndexFn,
-    VTabColumnFn,
-    VTabConnectFn,
-    VTabConnection,
-    VTabConnectResult,
-    VTabEofFn,
-    VTabFilterFn,
-    VTabNextFn,
-    VTabOpenFn,
-    VTabRowidFn,
-)
+from slight.vtab.vtab import VTabConnection, VTabConnectResult
 
 
 @fieldwise_init

@@ -6,7 +6,7 @@ See https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html.
 """
 
 from slight.connection import Connection
-from slight.error import SlightError, SqliteError
+from slight.error import SqliteError
 from slight.ffi.types import (
     SQLITE_FCNTL_CHUNK_SIZE,
     SQLITE_FCNTL_DATA_VERSION,
@@ -18,7 +18,6 @@ from slight.ffi.types import (
     SQLITE_FCNTL_SIZE_HINT,
     SQLITE_FCNTL_SIZE_LIMIT,
 )
-from slight.result import SqliteResult
 from std.ffi import c_int
 
 from slight.ffi import sqlite3

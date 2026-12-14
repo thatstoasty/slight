@@ -1,6 +1,6 @@
 """Params trait for binding parameter values to prepared statements."""
 from slight.bind import BindIndex
-from slight.error import BindError, SlightError
+from slight.error import BindError
 from slight.statement import Statement
 from slight.types.to_sql import ToSQL
 from std.builtin.constrained import _constrained_conforms_to

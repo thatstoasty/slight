@@ -19,10 +19,9 @@ from functions.bench_statement import (
 from functions.bench_transaction import bench_savepoint_nested, bench_transaction_commit, bench_transaction_rollback
 from slight.ffi.types import MutExternalPointer
 from slight.vtab.csvtab import load_module
-from std import benchmark, pathlib, time
+from std import benchmark, pathlib
 from std.benchmark import Bench, BenchConfig, Bencher, BenchId, BenchMetric, ThroughputMeasure
-from std.pathlib import Path
-from std.python import Python, PythonObject
+from std.python import Python
 from std.sys import argv
 
 from slight import Connection

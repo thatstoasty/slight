@@ -31,7 +31,6 @@ from slight.result import SqliteResult
 from slight.statement import InvalidColumnIndexError
 from slight.types.value_ref import ValueRef
 from std.ffi import CStringSpan, c_char, c_int
-from std.memory import MutPointer
 from std.os import abort
 
 from slight.ffi import sqlite3
