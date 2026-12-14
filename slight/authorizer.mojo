@@ -13,7 +13,7 @@ See:
 """
 
 from std.ffi import c_char, c_int, CStringSpan
-from slight.c.types import MutExternalPointer, ImmExternalPointer, ImmExternalStringSpan
+from slight.ffi.types import MutExternalPointer, ImmExternalPointer, ImmExternalStringSpan
 
 
 # ── Authorizer action codes ─────────────────────────────────────────────

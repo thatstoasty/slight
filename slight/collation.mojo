@@ -11,8 +11,8 @@ See: https://www.sqlite.org/c3ref/create_collation.html
 """
 
 from std.ffi import c_char, c_int, CStringSpan
-from slight.api import sqlite_ffi
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.types import (
     CollationNeededCallbackFn,
     ImmExternalPointer,
     MutExternalPointer,
@@ -103,9 +103,8 @@ struct CollationNeeded:
         """
         var fn_val = compare
         var ctx = MutExternalPointer[NoneType](unsafe_from_address=Pointer(to=fn_val).unsafe_bitcast[Int]()[])
-        var name = self.name.copy()
-        var rc = sqlite_ffi()[].create_collation_v2(
-            self._db, name, SQLITE_UTF8, ctx, _collation_compare_callback, _no_op_collation_destructor
+        var rc = sqlite3.sqlite3_create_collation_v2(
+            self._db, self.name.as_c_string_span().ptr(), SQLITE_UTF8, ctx, _collation_compare_callback, _no_op_collation_destructor
         )
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not create collation ", self.name))

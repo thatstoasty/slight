@@ -2,7 +2,7 @@
 from std.ffi import c_int
 from std.memory.alloc import unsafe_alloc
 from std.sys import size_of
-from slight.c.types import MutExternalPointer, sqlite3_context, sqlite3_value
+from slight.ffi.types import MutExternalPointer, sqlite3_context, sqlite3_value
 from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value_ref import ValueRef
 from slight.context import Context

@@ -3,11 +3,11 @@
 Used for scalar/aggregate function arguments and other places that read a
 SQLite-owned value without copying it.
 """
-from slight.c.types import sqlite3_value, MutExternalPointer
-from slight.api import sqlite_ffi
+from slight.ffi.types import sqlite3_value, MutExternalPointer
+from slight.ffi import sqlite3
 from slight.enums import DataType
 from slight.types.from_sql import FromSQLError, InvalidTypeError
-
+from slight.util import _sized_text
 
 __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
     """A non-owning dynamic type value. Typically, the memory backing this value is owned by SQLite.
@@ -36,23 +36,32 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
         Args:
             value: A pointer to the sqlite3_value representing the SQL value.
         """
-        match DataType(sqlite_ffi()[].value_type(value)):
+        match DataType(sqlite3.sqlite3_value_type(value)):
             case .null:
                 self = Self.null()
             case .integer:
-                self = Self.integer(sqlite_ffi()[].value_int64(value))
+                self = Self.integer(sqlite3.sqlite3_value_int64(value))
             case .float:
-                self = Self.real(sqlite_ffi()[].value_double(value))
+                self = Self.real(sqlite3.sqlite3_value_double(value))
             case .text:
-                guard case .some(text) = sqlite_ffi()[].value_text(value) else:
+                guard case .some(ptr) = sqlite3.sqlite3_value_text(value) else:
                     self = Self.null()
                     return
-                self = ValueRef[ImmUntrackedOrigin].text(text).unsafe_origin_cast[Self.stmt]()
+                var n = sqlite3.sqlite3_value_bytes(value)
+                self = ValueRef[ImmUntrackedOrigin].text(_sized_text(ptr, n)).unsafe_origin_cast[Self.stmt]()
             case .blob:
-                guard case .some(blob) = sqlite_ffi()[].value_blob(value) else:
-                    self = Self.null()
-                    return
-                self = ValueRef[ImmUntrackedOrigin].blob(blob).unsafe_origin_cast[Self.stmt]()
+                guard case .some(ptr) = sqlite3.sqlite3_value_blob(value) else:
+                    # SQLite returns a NULL pointer for a zero-length BLOB too; only the type tells them apart.
+                    match DataType(sqlite3.sqlite3_value_type(value)):
+                        case DataType.blob:
+                            self = ValueRef[ImmUntrackedOrigin].blob(Span[Byte, ImmUntrackedOrigin]()).unsafe_origin_cast[Self.stmt]()
+                            return
+                        case _:
+                            self = Self.null()
+                            return
+
+                var bytes = Span(unsafe_ptr=ptr.unsafe_bitcast[Byte](), length=Int(sqlite3.sqlite3_value_bytes(value)))
+                self = ValueRef[ImmUntrackedOrigin].blob(bytes).unsafe_origin_cast[Self.stmt]()
 
     def unsafe_origin_cast[target: ImmOrigin](self) -> ValueRef[target]:
         """Re-labels the origin of the borrowed TEXT or BLOB memory.

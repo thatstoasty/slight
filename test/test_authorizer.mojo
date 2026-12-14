@@ -2,7 +2,7 @@
 
 from slight.authorizer import AuthAction, AuthResult
 from slight.connection import Connection
-from slight.c.types import ImmExternalStringSpan
+from slight.ffi.types import ImmExternalStringSpan
 from std.testing import TestSuite, assert_equal, assert_raises
 
 

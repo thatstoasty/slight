@@ -1,6 +1,6 @@
 """SQLite String Wrapper."""
-from slight.c.types import MutExternalPointer
-from slight.api import sqlite_ffi
+from slight.ffi.types import MutExternalPointer
+from slight.ffi import sqlite3
 from std.ffi import c_char, c_uchar, c_int, CStringSpan
 
 
@@ -15,7 +15,7 @@ struct SqliteMallocString(Writable):
 
     def __deinit__(deinit self):
         """Frees the C string using `sqlite3_free` when the `SqliteMallocString` is deleted."""
-        sqlite_ffi()[].free(self.ptr.unsafe_bitcast[NoneType]())
+        sqlite3.sqlite3_free(self.ptr.unsafe_bitcast[NoneType]())
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -78,7 +78,7 @@ def _sqlite_buffer(message: String) -> Optional[MutExternalPointer[c_char]]:
     """
     var bytes = message.as_bytes()
     var n = len(bytes)
-    var mem = sqlite_ffi()[].malloc64(UInt64(n + 1))
+    var mem = sqlite3.sqlite3_malloc64(UInt64(n + 1))
     if not mem:
         return None
     var dst = mem.value().unsafe_bitcast[UInt8]()
@@ -119,7 +119,7 @@ struct SqliteMallocBuffer[T: AnyType](Movable, Sized):
         """
         if len(self.buf) == 0:
             return
-        sqlite_ffi()[].free(self.buf.unsafe_ptr().unsafe_bitcast[NoneType]())
+        sqlite3.sqlite3_free(self.buf.unsafe_ptr().unsafe_bitcast[NoneType]())
 
     def __len__(self) -> Int:
         """Returns the size of the buffer in bytes.

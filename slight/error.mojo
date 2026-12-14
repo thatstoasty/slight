@@ -1,8 +1,8 @@
 """Error handling."""
 from std.ffi import c_int, CStringSpan
 
-from slight.api import sqlite_ffi
-from slight.c.types import MutExternalPointer, sqlite3_connection
+from slight.ffi import sqlite3
+from slight.ffi.types import MutExternalPointer, sqlite3_connection
 from slight.types.from_sql import FromSQLError
 from slight.types.to_sql import ToSQLError
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
@@ -11,13 +11,11 @@ from slight.params import InvalidParameterCountError
 from slight.bind import BindIndexError
 from slight.transaction import TransactionClosedUnexpectedlyError, SavepointClosedUnexpectedlyError
 from slight.pragma import InvalidPragmaValueError, InvalidPragmaKeywordError
-from slight.c.raw_bindings import FunctionUnavailableError
+from slight.ffi.sqlite3 import FunctionUnavailableError
 from slight.row import RowTransformError
+from slight.util import _c_char_ptr_to_string_span
 
-
-def _get_detailed_error_code[
-    conn_origin: ImmOrigin, //
-](db: ImmPointer[sqlite3_connection, conn_origin], code: SqliteResult) -> SqliteResult:
+def _get_detailed_error_code(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) -> SqliteResult:
     """Returns the extended result code for `code` when the connection recorded it.
 
     SQLite API calls return primary result codes, but the connection keeps the extended code of
@@ -30,14 +28,12 @@ def _get_detailed_error_code[
     Returns:
         The extended code if it belongs to this error, otherwise `code` unchanged.
     """
-    if sqlite_ffi()[].errcode(db) == code.value:
-        return sqlite_ffi()[].extended_errcode(db)
+    if sqlite3.sqlite3_errcode(db) == code.value:
+        return sqlite3.sqlite3_extended_errcode(db)
     return code
 
 
-def _get_error_msg[
-    conn_origin: ImmOrigin, //
-](db: ImmPointer[sqlite3_connection, conn_origin], code: SqliteResult) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
+def _get_error_msg(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
     """Checks for the error message set in sqlite3, or what the description of the provided code is.
 
     Args:
@@ -47,15 +43,13 @@ def _get_error_msg[
     Returns:
         An optional string containing the error message, or None if not found.
     """
-    if sqlite_ffi()[].errcode(db) != code:
-        return sqlite_ffi()[].errstr(code.value)
+    if sqlite3.sqlite3_errcode(db) != code:
+        return sqlite3.sqlite3_errstr(code.value).map(_c_char_ptr_to_string_span)
 
-    return sqlite_ffi()[].errmsg(db)
+    return sqlite3.sqlite3_errmsg(db).map(_c_char_ptr_to_string_span)
 
 
-def raise_if_error[
-    conn_origin: ImmOrigin, //
-](db: ImmPointer[sqlite3_connection, conn_origin], code: SqliteResult) raises SqliteError:
+def raise_if_error(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) raises SqliteError:
     """Raises if the SQLite error code is not `SQLITE_OK`.
 
     Args:
@@ -69,9 +63,7 @@ def raise_if_error[
         raise SqliteError(code=_get_detailed_error_code(db, code), message=_get_error_msg(db, code))
 
 
-def decode_error[
-    conn_origin: ImmOrigin, //
-](db: ImmPointer[sqlite3_connection, conn_origin], code: SqliteResult) -> SqliteError:
+def decode_error(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) -> SqliteError:
     """Returns an Error if the SQLite error code is not `SQLITE_OK`.
 
     Args:

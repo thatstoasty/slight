@@ -6,8 +6,8 @@ Defines the flags passed to `sqlite3_serialize` and `sqlite3_deserialize`. See
 """
 from std.ffi import c_uint, c_uchar, CStringSpan
 
-from slight.api import sqlite_ffi
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.types import (
     MutExternalPointer,
     SQLITE_SERIALIZE_NOCOPY,
     SQLITE_DESERIALIZE_FREEONCLOSE,

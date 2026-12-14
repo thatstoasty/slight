@@ -16,9 +16,9 @@ See:
 
 from std.ffi import c_char, c_int, CStringSpan
 from slight.error import SqliteError
-from slight.c.raw_bindings import sqlite3_connection, sqlite3_stmt
-from slight.c.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
-from slight.api import sqlite_ffi
+from slight.ffi.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer, sqlite3_connection, sqlite3_stmt
+from slight.ffi import sqlite3
+from slight.ffi.sqlite3 import _NULL_PTR
 from slight.result import SqliteResult
 
 
@@ -314,7 +314,7 @@ struct TraceEvent:
             The statement's SQL text, or an empty string if unavailable.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        guard case .some(sql) = sqlite_ffi()[].sql(stmt) else:
+        guard case .some(sql) = sqlite3.sqlite3_sql(stmt) else:
             return ""
         return String(sql)
 
@@ -330,9 +330,9 @@ struct TraceEvent:
             Error: If the expanded SQL string cannot be allocated due to an OOM error.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        guard case .some(str) = sqlite_ffi()[].expanded_sql(stmt) else:
+        guard case .some(s) = sqlite3.sqlite3_expanded_sql(stmt) else:
             raise SqliteError(SqliteResult.NO_MEM, "")
-        return String(str.as_string_span())
+        return String(unsafe_from_utf8_ptr=s)
 
     def duration_ns(self) -> Int64:
         """Return elapsed wall-clock time in nanoseconds.
@@ -343,8 +343,7 @@ struct TraceEvent:
         Returns:
             Elapsed nanoseconds as `Int64`.
         """
-        var ns_ptr = self._x.unsafe_bitcast[Int64]()
-        return ns_ptr[]
+        return self._x.unsafe_bitcast[Int64]()[]
 
     def get_status(self, status: StatementStatus) -> Int32:
         """Read a statement status counter.
@@ -358,7 +357,7 @@ struct TraceEvent:
             The current value of the counter.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        return sqlite_ffi()[].stmt_status(stmt, status.value, 0)
+        return sqlite3.sqlite3_stmt_status(stmt, status.value, 0)
 
     def is_autocommit(self) -> Bool:
         """Test whether the connection is in auto-commit mode.
@@ -369,7 +368,7 @@ struct TraceEvent:
             True if the connection is in auto-commit mode.
         """
         var db = self._p.unsafe_bitcast[sqlite3_connection]()
-        return sqlite_ffi()[].get_autocommit(db)
+        return sqlite3.sqlite3_get_autocommit(db) != 0
 
     def db_filename(self) -> Optional[String]:
         """Return the filename of the main database.
@@ -381,10 +380,10 @@ struct TraceEvent:
         """
         var db = self._p.unsafe_bitcast[sqlite3_connection]()
         var db_name = "main"
-        guard case .some(file) = sqlite_ffi()[].db_filename(db, db_name) else:
+        guard case .some(file) = sqlite3.sqlite3_db_filename(db, db_name.as_c_string_span().ptr()) else:
             return None
 
-        var s = String(file)
+        var s = String(unsafe_from_utf8_ptr=file)
         if s.byte_length() == 0:
             return None
 
@@ -422,7 +421,7 @@ def _trace_v2_callback(
     return 0
 
 
-def log(err_code: Int32, mut msg: String):
+def log(err_code: Int32, var msg: String):
     """Write a message into the SQLite error log.
 
     The message goes to the callback set with `config_log()`, and nowhere if
@@ -432,7 +431,7 @@ def log(err_code: Int32, mut msg: String):
         err_code: An SQLite error code to associate with the message.
         msg: The log message text.
     """
-    sqlite_ffi()[].log(err_code, msg)
+    sqlite3.sqlite3_log(err_code, msg.as_c_string_span().ptr())
 
 
 # ── Error log callback ─────────────────────────────────────────────────
@@ -483,7 +482,7 @@ def config_log(callback: LogFn) raises SqliteError:
     # Transmute: store the def pointer VALUE as the void pointer address.
     var fn_as_int = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
     var arg = MutExternalPointer[NoneType](unsafe_from_address=fn_as_int)
-    _raise_if_config_log_failed(sqlite_ffi()[].config_log(_log_callback, arg))
+    _raise_if_config_log_failed(sqlite3.sqlite3_config_log(_log_callback, arg))
 
 
 def clear_config_log() raises SqliteError:
@@ -494,7 +493,7 @@ def clear_config_log() raises SqliteError:
     Raises:
         SqliteError: With `SQLITE_MISUSE` if the loaded SQLite is older than 3.42 and already initialized.
     """
-    _raise_if_config_log_failed(sqlite_ffi()[].config_log(None, None))
+    _raise_if_config_log_failed(sqlite3.sqlite3_config_log(None, _NULL_PTR))
 
 
 def _raise_if_config_log_failed(result: SqliteResult) raises SqliteError:

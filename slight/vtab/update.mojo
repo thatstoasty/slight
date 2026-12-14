@@ -1,7 +1,7 @@
 """Arguments and conflict modes for writable virtual tables (xUpdate)."""
 from std.ffi import c_int
-from slight.api import sqlite_ffi
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.types import (
     MutExternalPointer,
     SQLITE_ABORT,
     SQLITE_FAIL,
@@ -207,7 +207,7 @@ struct UpdateArgs(Sized):
         Returns:
             The argument's SQLite type.
         """
-        return DataType(sqlite_ffi()[].value_type(self.raw(i)))
+        return DataType(sqlite3.sqlite3_value_type(self.raw(i)))
 
     def is_null(self, i: Int) -> Bool:
         """Returns whether argument `i` is NULL.
@@ -229,7 +229,7 @@ struct UpdateArgs(Sized):
         Returns:
             The argument as an integer.
         """
-        return sqlite_ffi()[].value_int64(self.raw(i))
+        return sqlite3.sqlite3_value_int64(self.raw(i))
 
     def no_change(self, i: Int) -> Bool:
         """Returns whether argument `i` is a column the UPDATE doesn't change.
@@ -245,7 +245,7 @@ struct UpdateArgs(Sized):
             True if the column is unchanged.
         """
         try:
-            return sqlite_ffi()[].value_nochange(self.raw(i)).value != 0
+            return sqlite3.sqlite3_value_nochange(self.raw(i)) != 0
         except:
             # Without sqlite3_value_nochange, xColumn always set a value, so every column is real.
             return False
@@ -257,6 +257,6 @@ struct UpdateArgs(Sized):
             The mode, `abort` if the statement didn't specify one.
         """
         try:
-            return ConflictMode._from_code(sqlite_ffi()[].vtab_on_conflict(self._db).value)
+            return ConflictMode._from_code(sqlite3.sqlite3_vtab_on_conflict(self._db))
         except:
             return ConflictMode.abort

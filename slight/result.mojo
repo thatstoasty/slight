@@ -1,6 +1,6 @@
 """SQLite Result wrapper."""
-from slight.api import sqlite_ffi
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.types import (
     SQLITE_ABORT,
     SQLITE_ABORT_ROLLBACK,
     SQLITE_AUTH,
@@ -655,7 +655,7 @@ struct SqliteResult(Equatable, Intable, TrivialRegisterPassable, Writable):
             writer: The writer to write to.
         """
         writer.write("[", self.name(), " (", self.value, ")] ")
-        var description = sqlite_ffi()[].errstr(self.value)
+        var description = sqlite3.sqlite3_errstr(self.value)
         if description:
             writer.write(description.value())
         else:

@@ -1,12 +1,13 @@
 """SQLite DB Connection."""
-from std.ffi import c_int, c_uchar, CStringSpan
+from std.ffi import c_char, c_int, c_uchar, CStringSpan
 from std.pathlib import Path
-from slight.c.types import sqlite3_blob, sqlite3_connection, sqlite3_stmt, MutExternalPointer
+from slight.ffi.types import sqlite3_blob, sqlite3_connection, sqlite3_stmt, MutExternalPointer, ImmExternalPointer
 from slight.busy import BusyHandlerFn
 from slight.cache import StatementCache
 from slight.session import ApplyFlags, ChangeSet, ConflictHandlerFn, Session, TableFilterFn, _ApplyContext
 from slight.file_control import DatabaseFile
-from slight.api import sqlite_ffi
+from slight.ffi import sqlite3
+from slight.ffi.sqlite3 import _NULL_PTR
 from slight.backup import Backup, BackupProgressFn
 from slight.blob import Blob
 from slight.checkpoint import CheckpointMode
@@ -60,7 +61,7 @@ from slight.vtab import (
     no_destroy,
     no_transaction,
 )
-from slight.c.raw_bindings import FunctionUnavailableError
+from slight.ffi.sqlite3 import FunctionUnavailableError
 from slight.error import (
     SqliteError,
     MultipleStatementError,
@@ -287,6 +288,10 @@ struct Connection(Movable):
 
         Cached statements are finalized first, since SQLite refuses to close a
         connection that still has unfinalized statements.
+
+        Returns:
+            SQLite's result code: `SqliteResult.OK`, or `SqliteResult.BUSY` if a statement, BLOB
+            handle or backup on this connection is still open.
         """
         self.cache^.finalize()
         return self.db^.close()
@@ -384,12 +389,12 @@ struct Connection(Movable):
                 var tail_sql = String(sql[byte = Int(tail) :])
                 tail_stmt = self.db.prepare(tail_sql, flags)[0]
             except e:
-                _ = sqlite_ffi()[].finalize(stmt)
+                _ = sqlite3.sqlite3_finalize(stmt)
                 raise e^
 
             if tail_stmt:
-                _ = sqlite_ffi()[].finalize(tail_stmt.value())
-                _ = sqlite_ffi()[].finalize(stmt)
+                _ = sqlite3.sqlite3_finalize(tail_stmt.value())
+                _ = sqlite3.sqlite3_finalize(stmt)
                 raise MultipleStatementError()
 
         return RawStatement(stmt)
@@ -535,6 +540,9 @@ struct Connection(Movable):
 
     def execute_batch[*Ts: Writable](mut self, *sql: *Ts) raises SqliteError:
         """Executes a batch of SQL statements.
+
+        Parameters:
+            Ts: The types of the SQL pieces, which are written together into one string.
 
         Args:
             sql: The batch of SQL statements to execute.
@@ -808,7 +816,7 @@ struct Connection(Movable):
         return rows.next()
 
     def column_exists(
-        self,
+        mut self,
         table: String,
         column: String,
         db: Optional[String] = None,
@@ -830,7 +838,7 @@ struct Connection(Movable):
         return self.exists(table=table, db=db, column=column)
 
     def table_exists(
-        self,
+        mut self,
         table: String,
         db: Optional[String] = None,
     ) raises SqliteCallError -> Bool:
@@ -850,7 +858,7 @@ struct Connection(Movable):
         return self.exists(table=table, db=db)
 
     def column_metadata(
-        self,
+        mut self,
         var table: String,
         var column: String,
         var db: Optional[String] = None,
@@ -874,27 +882,28 @@ struct Connection(Movable):
             SqliteError: If the underlying SQLite call fails.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_table_column_metadata`.
         """
-        # Wrapped in `Some` so SQLite is asked to fill them in; None would skip that output.
-        var not_null: Optional[Int32] = Int32(0)
-        var primary_key: Optional[Int32] = Int32(0)
-        var auto_inc: Optional[Int32] = Int32(0)
-        var data_type: Optional[String] = None
-        var coll_seq: Optional[String] = None
+        var not_null: c_int = 0
+        var primary_key: c_int = 0
+        var auto_inc: c_int = 0
+        var dt_ptr: Optional[ImmExternalPointer[c_char]] = None
+        var coll_seq_ptr: Optional[ImmExternalPointer[c_char]] = None
 
         self.raise_if_error(
-            sqlite_ffi()[].table_column_metadata(
-                self.db.db,
-                table,
-                db,
-                column,
-                data_type,
-                coll_seq,
-                not_null,
-                primary_key,
-                auto_inc,
+            sqlite3.sqlite3_table_column_metadata(
+                self.unsafe_ptr(),
+                Optional(db.value().as_c_string_span().ptr()) if db else None,
+                table.as_c_string_span().ptr(),
+                column.as_c_string_span().ptr(),
+                Pointer(to=dt_ptr),
+                Pointer(to=coll_seq_ptr),
+                Pointer(to=not_null),
+                Pointer(to=primary_key),
+                Pointer(to=auto_inc),
             )
         )
 
+        var data_type = String(unsafe_from_utf8_ptr=dt_ptr.value()) if dt_ptr else Optional[String](None)
+        var coll_seq = String(unsafe_from_utf8_ptr=coll_seq_ptr.value()) if coll_seq_ptr else Optional[String](None)
         return ColumnMetadata(
             data_type=data_type^,
             collation_sequence=coll_seq^,
@@ -904,7 +913,7 @@ struct Connection(Movable):
         )
 
     def exists(
-        self,
+        mut self,
         var table: String,
         var db: Optional[String] = None,
         var column: Optional[String] = None,
@@ -924,21 +933,21 @@ struct Connection(Movable):
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_table_column_metadata`.
         """
         # Only the result code matters here; the string outputs are discarded and the flags skipped.
-        var data_type: Optional[String] = None
-        var coll_seq: Optional[String] = None
-        var not_null: Optional[Int32] = None
-        var primary_key: Optional[Int32] = None
-        var auto_inc: Optional[Int32] = None
-        var r = sqlite_ffi()[].table_column_metadata(
-            self.db.db,
-            table,
-            db,
-            column,
-            data_type,
-            coll_seq,
-            not_null,
-            primary_key,
-            auto_inc,
+        var not_null: c_int = 0
+        var primary_key: c_int = 0
+        var auto_inc: c_int = 0
+        var dt_ptr: Optional[ImmExternalPointer[c_char]] = None
+        var coll_seq_ptr: Optional[ImmExternalPointer[c_char]] = None
+        var r = sqlite3.sqlite3_table_column_metadata(
+            self.unsafe_ptr(),
+            Optional(db.value().as_c_string_span().ptr()) if db else None,
+            table.as_c_string_span().ptr(),
+            Optional(column.value().as_c_string_span().ptr()) if db else None,
+            Pointer(to=dt_ptr),
+            Pointer(to=coll_seq_ptr),
+            Pointer(to=not_null),
+            Pointer(to=primary_key),
+            Pointer(to=auto_inc),
         )
 
         if r == SqliteResult.OK:
@@ -992,7 +1001,7 @@ struct Connection(Movable):
         """
         self._transaction_behavior = behavior
 
-    def set_errmsg(mut self, code: SqliteResult, message: Optional[String] = None) raises SqliteCallError:
+    def set_errmsg(mut self, code: SqliteResult, var message: Optional[String] = None) raises SqliteCallError:
         """Sets the connection's error code and message (`sqlite3_set_errmsg`).
 
         Lets code that works on the raw handle, e.g. a callback, leave an error for the caller
@@ -1006,7 +1015,7 @@ struct Connection(Movable):
             SqliteError: If SQLite rejects the call.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_errmsg` (3.51+).
         """
-        var rc = sqlite_ffi()[].set_errmsg(self.db.db, code.value, message.copy())
+        var rc = sqlite3.sqlite3_set_errmsg(self.unsafe_ptr(), code.value, Optional(message.value().as_c_string_span().ptr().unsafe_mut_cast[False]()) if message else None)
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("sqlite3_set_errmsg failed"))
 
@@ -1027,10 +1036,8 @@ struct Connection(Movable):
             SqliteError: If SQLite can't store it (out of memory; the value is destroyed).
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
-        if not sqlite_ffi()[].has_function("sqlite3_set_clientdata"):
-            raise FunctionUnavailableError("sqlite3_set_clientdata")
         # From here SQLite owns the box: it calls the destructor even if storing fails.
-        var rc = sqlite_ffi()[].set_clientdata(self.db.db, name, _box_value(value^), _free_moved_box[T])
+        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr(), _box_value(value^), _free_moved_box[T])
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not store client data ", name))
 
@@ -1044,7 +1051,7 @@ struct Connection(Movable):
             SqliteError: If SQLite rejects the call.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
-        var rc = sqlite_ffi()[].set_clientdata(self.db.db, name, None, None)
+        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr(), _NULL_PTR, None)
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not remove client data ", name))
 
@@ -1068,10 +1075,9 @@ struct Connection(Movable):
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_get_clientdata` (3.44+).
         """
-        var data = sqlite_ffi()[].get_clientdata(self.db.db, name)
-        if not data:
+        guard case .some(data) = sqlite3.sqlite3_get_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr()) else:
             return None
-        return data.value().unsafe_bitcast[T]()
+        return data.unsafe_bitcast[T]()
 
     def savepoint(mut self, name: Optional[String] = None) raises SlightError -> Savepoint[origin_of(self)]:
         """Begin a new savepoint with the default behavior (DEFERRED).
@@ -1368,7 +1374,7 @@ struct Connection(Movable):
         P: MoveDestructible, V: MoveDestructible, //, x_func: ScalarUDF[V]
     ](
         mut self,
-        fn_name: String,
+        var fn_name: String,
         n_arg: Int,
         var user_data: P,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
@@ -1406,7 +1412,7 @@ struct Connection(Movable):
         V: MoveDestructible, //, x_func: ScalarUDF[V]
     ](
         mut self,
-        fn_name: String,
+        var fn_name: String,
         n_arg: Int,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
     ) raises SqliteError:
@@ -1450,7 +1456,7 @@ struct Connection(Movable):
         final_fn: AggregateFinalUDF[A, T],
     ](
         mut self,
-        fn_name: String,
+        var fn_name: String,
         n_arg: Int,
         var user_data: P,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
@@ -1499,7 +1505,7 @@ struct Connection(Movable):
         final_fn: AggregateFinalUDF[A, T],
     ](
         mut self,
-        fn_name: String,
+        var fn_name: String,
         n_arg: Int,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
     ) raises SqliteError:
@@ -1548,7 +1554,7 @@ struct Connection(Movable):
         inverse_fn: WindowAggregateInverseUDF[A],
     ](
         mut self,
-        fn_name: String,
+        var fn_name: String,
         n_arg: Int,
         var user_data: P,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
@@ -1605,7 +1611,7 @@ struct Connection(Movable):
         inverse_fn: WindowAggregateInverseUDF[A],
     ](
         mut self,
-        fn_name: String,
+        var fn_name: String,
         n_arg: Int,
         flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
     ) raises SlightError:
@@ -1657,7 +1663,7 @@ struct Connection(Movable):
         column_fn: VTabColumnFn[C],
         rowid_fn: VTabRowidFn[C],
         eponymous_only: Bool = False,
-    ](mut self, module_name: String) raises SqliteCallError:
+    ](mut self, var module_name: String) raises SqliteCallError:
         """Register a read-only virtual table module with this connection.
 
         After registering, the module can be used with
@@ -1725,7 +1731,7 @@ struct Connection(Movable):
         sync_fn: VTabTransactionFn[T] = no_transaction[T],
         commit_fn: VTabTransactionFn[T] = no_transaction[T],
         rollback_fn: VTabTransactionFn[T] = no_transaction[T],
-    ](mut self, module_name: String) raises SqliteCallError:
+    ](mut self, var module_name: String) raises SqliteCallError:
         """Register a writable virtual table module with this connection.
 
         Like `create_module`, plus callbacks for INSERT, UPDATE and DELETE (SQLite's xUpdate),
@@ -2041,7 +2047,7 @@ struct Connection(Movable):
 
     def apply(
         mut self,
-        changeset: ChangeSet,
+        mut changeset: ChangeSet,
         conflict: ConflictHandlerFn,
         *,
         filter: Optional[TableFilterFn] = None,
@@ -2067,7 +2073,7 @@ struct Connection(Movable):
         """
         var ctx = _ApplyContext(conflict, filter)
         var rc = self.db.apply_changeset(
-            changeset.as_bytes(), MutExternalPointer[NoneType](unsafe_from_address=Int(Pointer(to=ctx))), flags.value
+            changeset.as_bytes(), Pointer(to=ctx).unsafe_bitcast[NoneType](), flags.value
         )
         if ctx.error:
             raise ctx.error.take()
@@ -2284,7 +2290,7 @@ struct Connection(Movable):
         """
         self.db.load_extension(dylib_path, entry_point)
 
-    def serialize(mut self, schema: String = "main") raises SqliteCallError -> SqliteMallocBuffer[c_uchar]:
+    def serialize(mut self, var schema: String = "main") raises SqliteCallError -> SqliteMallocBuffer[c_uchar]:
         """Serializes a database into an in-memory byte buffer in the standard
         SQLite file format.
 
@@ -2316,7 +2322,7 @@ struct Connection(Movable):
         """
         return self.db.serialize_copy(schema)
 
-    def unsafe_serialize_no_copy(mut self, schema: String = "main") -> Optional[Span[Byte, ImmOrigin(origin_of(self))]]:
+    def unsafe_serialize_no_copy(mut self, var schema: String = "main") -> Optional[Span[Byte, ImmOrigin(origin_of(self))]]:
         """Returns a view of SQLite's own buffer for the database, without copying it.
 
         This only works for a database whose content is a single in-memory buffer, in
@@ -2359,7 +2365,7 @@ struct Connection(Movable):
         )
 
     def deserialize(
-        mut self, data: Span[Byte, _], schema: String = "main", read_only: Bool = False
+        mut self, data: Span[Byte, _], var schema: String = "main", *, read_only: Bool = False
     ) raises SqliteCallError:
         """Deserializes a database from an in-memory byte buffer, replacing the
         current contents of the given schema.
@@ -2378,7 +2384,7 @@ struct Connection(Movable):
             SqliteError: If the buffer cannot be allocated, or if deserialization fails.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_deserialize`.
         """
-        self.db.deserialize(data, schema, read_only)
+        self.db.deserialize(data, schema, read_only=read_only)
 
     def is_locked(self, rc: SqliteResult) -> Bool:
         """Check whether a result code indicates shared-cache lock contention.
@@ -2403,7 +2409,7 @@ struct Connection(Movable):
         """
         return self.db.wait_for_unlock_notify()
 
-    def wal_checkpoint(mut self, schema: Optional[String] = None) raises SqliteCallError:
+    def wal_checkpoint(mut self, var schema: Optional[String] = None) raises SqliteCallError:
         """Checkpoints the write-ahead log using the default (passive) mode.
 
         This is equivalent to `wal_checkpoint_v2(CheckpointMode.passive, schema)`
@@ -2417,10 +2423,10 @@ struct Connection(Movable):
             SqliteError: If the underlying SQLite call fails.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_wal_checkpoint`.
         """
-        self.db.wal_checkpoint(schema.copy())
+        self.db.wal_checkpoint(schema)
 
     def wal_checkpoint_v2(
-        mut self, mode: CheckpointMode, schema: Optional[String] = None
+        mut self, mode: CheckpointMode, var schema: Optional[String] = None
     ) raises SqliteCallError -> Tuple[Int, Int]:
         """Checkpoints the write-ahead log with additional control over the
         checkpoint operation.
@@ -2447,10 +2453,10 @@ struct Connection(Movable):
             var log_frames, checkpointed_frames = conn.wal_checkpoint_v2(CheckpointMode.full)
         ```
         """
-        return self.db.wal_checkpoint_v2(mode, schema.copy())
+        return self.db.wal_checkpoint_v2(mode, schema)
 
     def backup(
-        mut self, mut dest: Connection, dest_schema: String = "main", source_schema: String = "main"
+        mut self, mut dest: Connection, var dest_schema: String = "main", var source_schema: String = "main"
     ) raises SqliteError -> Backup[origin_of(dest), origin_of(self)]:
         """Creates a handle for an incremental online backup, copying this
         connection's database into `dest`.
@@ -2474,7 +2480,7 @@ struct Connection(Movable):
         return Backup[origin_of(dest), origin_of(self)](Pointer(to=dest), Pointer(to=self), dest_schema, source_schema)
 
     def backup_to(
-        mut self, mut dest: Connection, dest_schema: String = "main", source_schema: String = "main"
+        mut self, mut dest: Connection, var dest_schema: String = "main", var source_schema: String = "main"
     ) raises SqliteError:
         """Performs a full online backup of this connection's database into
         `dest`, running to completion in a single call.
@@ -2597,10 +2603,21 @@ struct Connection(Movable):
             SqliteError: If the BLOB could not be opened.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_open`.
         """
-        var ppBlob = MutExternalPointer[sqlite3_blob].unsafe_dangling()
+        var ppBlob: Optional[MutExternalPointer[sqlite3_blob]] = None
         var flags: c_int = 0 if read_only else 1
         var ppBlob_ptr = Pointer(to=ppBlob)
-        self.raise_if_error(
-            sqlite_ffi()[].blob_open(self.unsafe_ptr(), schema, table, column, row_id, flags, ppBlob_ptr)
+        var rc = sqlite3.sqlite3_blob_open(
+            self.unsafe_ptr(),
+            schema.as_c_string_span().ptr(),
+            table.as_c_string_span().ptr(),
+            column.as_c_string_span().ptr(),
+            row_id,
+            flags,
+            ppBlob_ptr
         )
-        return Blob[origin_of(self), read_only=read_only](Pointer(to=self), ppBlob)
+        if rc != SqliteResult.OK:
+            raise self.decode_error(rc)
+
+        guard case .some(blob) = ppBlob else:
+            raise SqliteError(rc, "Sqlite returned a null blob.")
+        return Blob[origin_of(self), read_only=read_only](Pointer(to=self), blob)

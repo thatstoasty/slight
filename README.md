@@ -921,7 +921,7 @@ Register a callback invoked during statement preparation for every action that r
 
 ```mojo
 from slight.authorizer import AuthAction, AuthResult
-from slight.c.types import ImmExternalStringSpan
+from slight.ffi.types import ImmExternalStringSpan
 from slight.connection import Connection
 
 def deny_drops(

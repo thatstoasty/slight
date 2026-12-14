@@ -6,7 +6,7 @@ callback wrapper used to bridge user-defined Mojo functions to the SQLite
 """
 
 from std.ffi import c_int
-from slight.c.types import MutExternalPointer, BusyHandlerFn
+from slight.ffi.types import MutExternalPointer, BusyHandlerFn
 
 
 def _busy_handler_callback(p_arg: MutExternalPointer[NoneType], count: c_int) abi("C") -> c_int:

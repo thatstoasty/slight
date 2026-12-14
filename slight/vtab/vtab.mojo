@@ -1,8 +1,8 @@
 """Generic `VTab`/`VTabCursor` machinery for implementing SQLite virtual tables in Mojo."""
 from std.ffi import c_char, c_int, CStringSpan
 from std.memory.alloc import alloc, dealloc, Layout, Allocation, unsafe_alloc
-from slight.api import sqlite_ffi
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.types import (
     ImmExternalPointer,
     MutExternalPointer,
     SQLITE_CONSTRAINT,
@@ -174,7 +174,7 @@ struct VTabConnection(Movable):
         if config == VTabConfig.CONSTRAINT_SUPPORT:
             self.set_constraint_support(True)
             return
-        var result = sqlite_ffi()[].vtab_config(self.db, config.value)
+        var result = sqlite3.sqlite3_vtab_config(self.db, config.value)
         if result != SQLITE_OK:
             raise Error(t"sqlite3_vtab_config failed with code: {result}")
 
@@ -193,7 +193,7 @@ struct VTabConnection(Movable):
         Raises:
             Error: If the underlying `sqlite3_vtab_config` call fails.
         """
-        var result = sqlite_ffi()[].vtab_config(
+        var result = sqlite3.sqlite3_vtab_config(
             self.db, VTabConfig.CONSTRAINT_SUPPORT.value, c_int(1) if enabled else c_int(0)
         )
         if result != SQLITE_OK:
@@ -520,9 +520,9 @@ def _vtab_xConnect[
         var vtab_data = result^.take_vtab(schema)
 
         # Register the schema with SQLite — must happen inside xCreate/xConnect.
-        var rc = sqlite_ffi()[].declare_vtab(db, schema)
+        var rc = sqlite3.sqlite3_declare_vtab(db, schema.as_c_string_span().ptr())
         if rc != SQLITE_OK:
-            return rc.value
+            return rc
 
         # Allocate VTabBox[T] on the heap.
         var vtab_base = sqlite3_vtab(pModule=None, nRef=c_int(0), zErrMsg=None)
@@ -769,7 +769,7 @@ def _set_vtab_error(pVTab: MutExternalPointer[sqlite3_vtab], message: String):
         message: The message.
     """
     if pVTab[].zErrMsg:
-        sqlite_ffi()[].free(pVTab[].zErrMsg.value().unsafe_bitcast[NoneType]())
+        sqlite3.sqlite3_free(pVTab[].zErrMsg.value().unsafe_bitcast[NoneType]())
     pVTab[].zErrMsg = _sqlite_buffer(message)
 
 

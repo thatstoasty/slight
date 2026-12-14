@@ -10,7 +10,7 @@ in `main` before anything touches SQLite, and must stay a separate test file.
 """
 from std import os
 from std.ffi import CompilationTarget
-from slight.api import sqlite_ffi
+from slight.ffi import sqlite3
 from slight.connection import Connection
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
@@ -18,22 +18,22 @@ comptime SYSTEM_SQLITE = "/usr/lib/libsqlite3.dylib"
 
 
 def test_has_function() raises:
-    assert_true(sqlite_ffi()[].has_function("sqlite3_step"))
-    assert_false(sqlite_ffi()[].has_function("sqlite3_this_function_does_not_exist"))
+    assert_true(sqlite3.sqlite3_has_function("sqlite3_step"))
+    assert_false(sqlite3.sqlite3_has_function("sqlite3_this_function_does_not_exist"))
 
 
 def test_has_function_for_optional_symbols() raises:
     # Optional functions answer from the lookup done at load. These exist in every SQLite
     # release slight supports, including the macOS system library.
-    assert_true(sqlite_ffi()[].has_function("sqlite3_serialize"))
-    assert_true(sqlite_ffi()[].has_function("sqlite3_blob_open"))
+    assert_true(sqlite3.sqlite3_has_function("sqlite3_serialize"))
+    assert_true(sqlite3.sqlite3_has_function("sqlite3_blob_open"))
 
 
 def test_library_without_optional_functions_is_usable() raises:
     comptime if not CompilationTarget.is_macos():
         return
 
-    assert_false(sqlite_ffi()[].has_function("sqlite3_load_extension"))
+    assert_false(sqlite3.sqlite3_has_function("sqlite3_load_extension"))
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE t(x INTEGER); INSERT INTO t VALUES (1), (2);")
     assert_equal(db.one_column[Int64]("SELECT sum(x) FROM t"), 3)

@@ -5,7 +5,7 @@ from std.sys import argv
 from std.pathlib import Path
 
 from slight import Connection
-from slight.c.types import MutExternalPointer
+from slight.ffi.types import MutExternalPointer
 from slight.vtab.csvtab import load_module
 
 from functions.bench_csvtab import CSVTabBenchContext, bench_csvtab_full_scan, bench_csvtab_count, bench_csvtab_filter, bench_csvtab_create_and_drop

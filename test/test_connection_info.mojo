@@ -2,7 +2,7 @@
 sources, `db_config`, transaction state, attached databases, memory, and the library version."""
 
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
-from slight.c.types import MutExternalPointer
+from slight.ffi.types import MutExternalPointer
 
 from slight.config import DbConfig
 from slight.connection import Connection

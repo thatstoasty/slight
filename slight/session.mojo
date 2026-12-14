@@ -37,9 +37,9 @@ See: https://www.sqlite.org/sessionintro.html
 
 from std.ffi import c_char, c_int, c_uchar, CStringSpan
 from std.os import abort
-from slight.api import sqlite_ffi
-from slight.c.raw_bindings import FunctionUnavailableError
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.sqlite3 import FunctionUnavailableError, _NULL_PTR
+from slight.ffi.types import (
     MutExternalPointer,
     ImmExternalPointer,
     sqlite3_changegroup,
@@ -324,7 +324,7 @@ struct ChangeSet(Iterable, Movable, Sized):
             self.data = SqliteMallocBuffer[c_uchar](buf=Span[c_uchar, MutUntrackedOrigin]())
             return
 
-        var mem = sqlite_ffi()[].malloc64(UInt64(len(data)))
+        var mem = sqlite3.sqlite3_malloc64(UInt64(len(data)))
         guard case .some(ptr) = mem else:
             raise SqliteError(SqliteResult.NO_MEM, String("could not allocate a ", len(data), "-byte changeset"))
         var dst = ptr.unsafe_bitcast[c_uchar]()
@@ -363,7 +363,7 @@ struct ChangeSet(Iterable, Movable, Sized):
         """
         var size: c_int = 0
         var buf_in: Optional[MutExternalPointer[NoneType]] = None
-        var result = sqlite_ffi()[].changeset_invert(
+        var result = sqlite3.sqlite3changeset_invert(
             c_int(len(self)),
             self.as_bytes().unsafe_ptr().unsafe_bitcast[NoneType](),
             Pointer(to=size),
@@ -393,7 +393,7 @@ struct ChangeSet(Iterable, Movable, Sized):
         # `const void *`.) So `concat` borrows both changesets immutably and casts to a mutable pointer
         # only here. Taking them `mut` would add nothing and would reject `concat(x, x)` or
         # concatenating while an iterator borrows the changeset.
-        var result = sqlite_ffi()[].changeset_concat(
+        var result = sqlite3.sqlite3changeset_concat(
             c_int(len(self)),
             self.as_bytes().unsafe_ptr().unsafe_bitcast[NoneType]().unsafe_mut_cast[True](),
             c_int(len(other)),
@@ -559,7 +559,7 @@ struct ChangeSetItem(Movable):
         var op: c_int = 0
         var indirect: c_int = 0
         _check(
-            sqlite_ffi()[].changeset_op(
+            sqlite3.sqlite3changeset_op(
                 self.it, Pointer(to=table), Pointer(to=n_col), Pointer(to=op), Pointer(to=indirect)
             ),
             "sqlite3changeset_op",
@@ -585,7 +585,7 @@ struct ChangeSetItem(Movable):
         """
         var maybe_flags: Optional[MutExternalPointer[c_uchar]] = None
         var n_col: c_int = 0
-        _check(sqlite_ffi()[].changeset_pk(self.it, Pointer(to=maybe_flags), Pointer(to=n_col)), "sqlite3changeset_pk")
+        _check(sqlite3.sqlite3changeset_pk(self.it, Pointer(to=maybe_flags), Pointer(to=n_col)), "sqlite3changeset_pk")
         guard case .some(flags) = maybe_flags else:
             return []
 
@@ -670,12 +670,12 @@ struct ChangeSetItem(Movable):
 
         comptime match which:
             case .old:
-                _check(sqlite_ffi()[].changeset_old(self.it, c_int(col), Pointer(to=value)), "sqlite3changeset_old")
+                _check(sqlite3.sqlite3changeset_old(self.it, c_int(col), Pointer(to=value)), "sqlite3changeset_old")
             case .new:
-                _check(sqlite_ffi()[].changeset_new(self.it, c_int(col), Pointer(to=value)), "sqlite3changeset_new")
+                _check(sqlite3.sqlite3changeset_new(self.it, c_int(col), Pointer(to=value)), "sqlite3changeset_new")
             case .conflict:
                 _check(
-                    sqlite_ffi()[].changeset_conflict(self.it, c_int(col), Pointer(to=value)),
+                    sqlite3.sqlite3changeset_conflict(self.it, c_int(col), Pointer(to=value)),
                     "sqlite3changeset_conflict",
                 )
 
@@ -737,7 +737,7 @@ struct ChangeSetItem(Movable):
             FunctionUnavailableError: If the session extension is not available.
         """
         var n: c_int = 0
-        _check(sqlite_ffi()[].changeset_fk_conflicts(self.it, Pointer(to=n)), "sqlite3changeset_fk_conflicts")
+        _check(sqlite3.sqlite3changeset_fk_conflicts(self.it, Pointer(to=n)), "sqlite3changeset_fk_conflicts")
         return Int(n)
 
 
@@ -816,7 +816,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
         # `sqlite3changeset_start_v2` takes `void *`, but the iterator only reads the buffer (see the
         # comment in `ChangeSet.concat`), so the changeset stays immutably borrowed.
         _check(
-            sqlite_ffi()[].changeset_start_v2(
+            sqlite3.sqlite3changeset_start_v2(
                 Pointer(to=it),
                 c_int(len(bytes)),
                 bytes.unsafe_ptr().unsafe_bitcast[NoneType]().unsafe_mut_cast[True](),
@@ -832,7 +832,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
         """Finalizes the iterator, ignoring any error. Call `finalize()` to see errors."""
         if self.it:
             try:
-                _ = sqlite_ffi()[].changeset_finalize(self.it.value())
+                _ = sqlite3.sqlite3changeset_finalize(self.it.value())
             except:
                 pass
 
@@ -844,7 +844,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
             FunctionUnavailableError: If the session extension is not available.
         """
         if self.it:
-            _check(sqlite_ffi()[].changeset_finalize(self.it.value()), "sqlite3changeset_finalize")
+            _check(sqlite3.sqlite3changeset_finalize(self.it.value()), "sqlite3changeset_finalize")
 
     def next(mut self) raises SlightError -> Bool:
         """Advances to the next change.
@@ -857,7 +857,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
             FunctionUnavailableError: If the session extension is not available.
         """
         self._start()
-        var rc = sqlite_ffi()[].changeset_next(self.it.value())
+        var rc = sqlite3.sqlite3changeset_next(self.it.value())
         if rc == SqliteResult.ROW:
             return True
         if rc == SqliteResult.DONE:
@@ -943,7 +943,7 @@ struct ChangeGroup(Movable):
             FunctionUnavailableError: If the session extension is not available.
         """
         var maybe_group: Optional[MutExternalPointer[sqlite3_changegroup]] = None
-        _check(sqlite_ffi()[].changegroup_new(Pointer(to=maybe_group)), "sqlite3changegroup_new")
+        _check(sqlite3.sqlite3changegroup_new(Pointer(to=maybe_group)), "sqlite3changegroup_new")
         guard case .some(group) = maybe_group else:
             raise SqliteError(SqliteResult.NO_MEM, "sqlite3changegroup_new returned no changegroup")
         self.group = group
@@ -951,7 +951,7 @@ struct ChangeGroup(Movable):
     def __deinit__(deinit self):
         """Deletes the changegroup."""
         try:
-            sqlite_ffi()[].changegroup_delete(self.group)
+            sqlite3.sqlite3changegroup_delete(self.group)
         except:
             pass
 
@@ -968,7 +968,7 @@ struct ChangeGroup(Movable):
         # `sqlite3changegroup_add` takes `void *`, but it only parses the buffer and copies the changes
         # into the group (see the comment in `ChangeSet.concat`), so the changeset stays immutably borrowed.
         _check(
-            sqlite_ffi()[].changegroup_add(
+            sqlite3.sqlite3changegroup_add(
                 self.group,
                 c_int(len(changeset)),
                 changeset.as_bytes()
@@ -993,7 +993,7 @@ struct ChangeGroup(Movable):
         var size: c_int = 0
         var buf: Optional[MutExternalPointer[NoneType]] = None
         _check(
-            sqlite_ffi()[].changegroup_output(self.group, Pointer(to=size), Pointer(to=buf)),
+            sqlite3.sqlite3changegroup_output(self.group, Pointer(to=size), Pointer(to=buf)),
             "sqlite3changegroup_output",
         )
         return _take_changeset(size, buf)
@@ -1077,9 +1077,14 @@ struct Session[conn: MutOrigin](Movable):
                 String("cannot create a session while a pre-update hook is registered; call clear_preupdate_hook()"),
             )
         var session: Optional[MutExternalPointer[sqlite3_session]] = None
-        var rc = sqlite_ffi()[].session_create(connection[].db.unsafe_ptr(), db_name, Pointer(to=session))
+        var rc = sqlite3.sqlite3session_create(
+            connection[].unsafe_ptr(),
+            db_name.as_c_string_span().ptr(),
+            Pointer(to=session)
+        )
         if rc != SqliteResult.OK or not session:
             raise connection[].decode_error(rc)
+
         self.connection = connection
         self.session = session.value()
         self.connection[]._session_count += 1
@@ -1087,7 +1092,7 @@ struct Session[conn: MutOrigin](Movable):
     def __deinit__(deinit self):
         """Deletes the session."""
         try:
-            sqlite_ffi()[].session_delete(self.session)
+            sqlite3.sqlite3session_delete(self.session)
         except:
             pass
         self.connection[]._session_count -= 1
@@ -1102,7 +1107,7 @@ struct Session[conn: MutOrigin](Movable):
             SqliteError: If SQLite fails.
             FunctionUnavailableError: If the session extension is not available.
         """
-        self.connection[].raise_if_error(sqlite_ffi()[].session_attach(self.session, table))
+        self.connection[].raise_if_error(sqlite3.sqlite3session_attach(self.session, Optional(table.value().as_c_string_span().ptr()) if table else None))
 
     def set_table_filter(mut self, filter: TableFilterFn) raises FunctionUnavailableError:
         """Records only the tables `filter` accepts, when tables are attached with `attach()` (no argument).
@@ -1113,7 +1118,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        sqlite_ffi()[].session_table_filter(self.session, _table_filter_trampoline_ptr(), _fn_ctx(filter))
+        sqlite3.sqlite3session_table_filter(self.session, _table_filter_trampoline_ptr(), _fn_ctx(filter))
 
     def clear_table_filter(mut self) raises FunctionUnavailableError:
         """Removes the table filter.
@@ -1121,7 +1126,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        sqlite_ffi()[].session_table_filter(self.session, None, None)
+        sqlite3.sqlite3session_table_filter(self.session, None, _NULL_PTR)
 
     def changeset(mut self) raises SlightError -> ChangeSet:
         """Returns the changes recorded so far as a changeset.
@@ -1139,7 +1144,7 @@ struct Session[conn: MutOrigin](Movable):
         var size: c_int = 0
         var buf: Optional[MutExternalPointer[NoneType]] = None
         self.connection[].raise_if_error(
-            sqlite_ffi()[].session_changeset(self.session, Pointer(to=size), Pointer(to=buf))
+            sqlite3.sqlite3session_changeset(self.session, Pointer(to=size), Pointer(to=buf))
         )
         return _take_changeset(size, buf)
 
@@ -1159,7 +1164,7 @@ struct Session[conn: MutOrigin](Movable):
         var size: c_int = 0
         var buf: Optional[MutExternalPointer[NoneType]] = None
         self.connection[].raise_if_error(
-            sqlite_ffi()[].session_patchset(self.session, Pointer(to=size), Pointer(to=buf))
+            sqlite3.sqlite3session_patchset(self.session, Pointer(to=size), Pointer(to=buf))
         )
         return _take_changeset(size, buf)
 
@@ -1178,7 +1183,7 @@ struct Session[conn: MutOrigin](Movable):
             FunctionUnavailableError: If the session extension is not available.
         """
         var maybe_errmsg: Optional[MutExternalPointer[c_char]] = None
-        var rc = sqlite_ffi()[].session_diff(self.session, from_db, table, Pointer(to=maybe_errmsg))
+        var rc = sqlite3.sqlite3session_diff(self.session, from_db.as_c_string_span().ptr(), table.as_c_string_span().ptr(), Pointer(to=maybe_errmsg))
         if rc == SqliteResult.OK:
             return
 
@@ -1186,7 +1191,7 @@ struct Session[conn: MutOrigin](Movable):
             raise self.connection[].decode_error(rc)
 
         var msg = String(CStringSpan(unsafe_from_ptr=errmsg))
-        sqlite_ffi()[].free(errmsg.unsafe_bitcast[NoneType]())
+        sqlite3.sqlite3_free(errmsg.unsafe_bitcast[NoneType]())
         raise SqliteError(rc, msg^)
 
     def is_empty(self) raises FunctionUnavailableError -> Bool:
@@ -1198,7 +1203,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        return sqlite_ffi()[].session_isempty(self.session) != 0
+        return sqlite3.sqlite3session_isempty(self.session) != 0
 
     def is_enabled(self) raises FunctionUnavailableError -> Bool:
         """Returns whether the session is recording changes.
@@ -1209,7 +1214,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        return sqlite_ffi()[].session_enable(self.session, -1) != 0
+        return sqlite3.sqlite3session_enable(self.session, -1) != 0
 
     def set_enabled(mut self, enabled: Bool) raises FunctionUnavailableError:
         """Pauses or resumes recording. Sessions start enabled.
@@ -1220,7 +1225,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        _ = sqlite_ffi()[].session_enable(self.session, c_int(1) if enabled else c_int(0))
+        _ = sqlite3.sqlite3session_enable(self.session, c_int(1) if enabled else c_int(0))
 
     def is_indirect(self) raises FunctionUnavailableError -> Bool:
         """Returns whether changes are currently recorded as indirect.
@@ -1231,7 +1236,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        return sqlite_ffi()[].session_indirect(self.session, -1) != 0
+        return sqlite3.sqlite3session_indirect(self.session, -1) != 0
 
     def set_indirect(mut self, indirect: Bool) raises FunctionUnavailableError:
         """Marks changes recorded from now on as indirect (or direct again).
@@ -1244,7 +1249,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        _ = sqlite_ffi()[].session_indirect(self.session, c_int(1) if indirect else c_int(0))
+        _ = sqlite3.sqlite3session_indirect(self.session, c_int(1) if indirect else c_int(0))
 
     def set_rowid_tables(mut self, enabled: Bool) raises SlightError:
         """Records tables without a declared PRIMARY KEY too, keyed by their rowid.
@@ -1260,7 +1265,7 @@ struct Session[conn: MutOrigin](Movable):
         """
         var value = c_int(1) if enabled else c_int(0)
         self.connection[].raise_if_error(
-            sqlite_ffi()[].session_object_config(self.session, SQLITE_SESSION_OBJCONFIG_ROWID, Pointer(to=value)),
+            sqlite3.sqlite3session_object_config(self.session, SQLITE_SESSION_OBJCONFIG_ROWID, Pointer(to=value)),
         )
 
     def set_size_tracking(mut self, enabled: Bool) raises SlightError:
@@ -1275,7 +1280,7 @@ struct Session[conn: MutOrigin](Movable):
         """
         var value = c_int(1) if enabled else c_int(0)
         self.connection[].raise_if_error(
-            sqlite_ffi()[].session_object_config(self.session, SQLITE_SESSION_OBJCONFIG_SIZE, Pointer(to=value)),
+            sqlite3.sqlite3session_object_config(self.session, SQLITE_SESSION_OBJCONFIG_SIZE, Pointer(to=value)),
         )
 
     def changeset_size(self) raises FunctionUnavailableError -> Int64:
@@ -1287,7 +1292,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        return sqlite_ffi()[].session_changeset_size(self.session)
+        return sqlite3.sqlite3session_changeset_size(self.session)
 
     def memory_used(self) raises FunctionUnavailableError -> Int64:
         """Returns the heap memory the session is using.
@@ -1298,7 +1303,7 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        return sqlite_ffi()[].session_memory_used(self.session)
+        return sqlite3.sqlite3session_memory_used(self.session)
 
 
 # ── Apply ───────────────────────────────────────────────────────────────

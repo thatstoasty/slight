@@ -2,8 +2,8 @@
 
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
-from slight.api import sqlite_ffi
-from slight.c.types import MutExternalPointer
+from slight.ffi import sqlite3
+from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
 from slight.hooks import PreupdateCase, UpdateOperation
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
@@ -110,7 +110,7 @@ def test_preupdate_functions_available() raises:
         "sqlite3_preupdate_depth",
         "sqlite3_preupdate_blobwrite",
     ]:
-        assert_true(sqlite_ffi()[].has_function(name), name)
+        assert_true(sqlite3.sqlite3_has_function(name), name)
 
 
 def test_insert_update_delete() raises:

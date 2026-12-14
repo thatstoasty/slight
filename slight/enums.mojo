@@ -1,6 +1,6 @@
 """Informational Enums."""
 from std.os import abort
-from slight.c.types import ResultDestructorFn
+from slight.ffi.types import ResultDestructorFn
 
 
 __enum DataType(Equatable, ImplicitlyCopyable, Writable):

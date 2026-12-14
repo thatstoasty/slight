@@ -21,7 +21,7 @@ Port of ``rusqlite/src/vtab/csvtab.rs``.
 
 from std.ffi import c_char, c_int
 from std.memory import stack_allocation
-from slight.c.types import (
+from slight.ffi.types import (
     ImmUntrackedOrigin,
     MutExternalPointer,
     sqlite3_connection,

@@ -4,7 +4,6 @@ from slight.connection import Connection
 from slight.flags import OpenFlag
 from slight.result import SqliteResult
 from slight.transaction import TransactionBehavior
-from slight.unlock_notify import is_locked, wait_for_unlock_notify
 from slight import Row
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
 
@@ -17,7 +16,7 @@ from std.testing import TestSuite, assert_equal, assert_false, assert_true
 # ===----------------------------------------------------------------------=== #
 def test_is_locked_with_locked_sharedcache() raises:
     var db = Connection.open_in_memory()
-    assert_true(is_locked(db.db.db, SqliteResult.LOCKED_SHAREDCACHE))
+    assert_true(db.is_locked(SqliteResult.LOCKED_SHAREDCACHE))
 
 
 # ===----------------------------------------------------------------------=== #
@@ -28,11 +27,11 @@ def test_is_locked_with_locked_sharedcache() raises:
 # ===----------------------------------------------------------------------=== #
 def test_is_locked_with_non_locked_codes() raises:
     var db = Connection.open_in_memory()
-    assert_false(is_locked(db.db.db, SqliteResult.OK))
-    assert_false(is_locked(db.db.db, SqliteResult.BUSY))
-    assert_false(is_locked(db.db.db, SqliteResult.ERROR))
-    assert_false(is_locked(db.db.db, SqliteResult.DONE))
-    assert_false(is_locked(db.db.db, SqliteResult.ROW))
+    assert_false(db.is_locked(SqliteResult.OK))
+    assert_false(db.is_locked(SqliteResult.BUSY))
+    assert_false(db.is_locked(SqliteResult.ERROR))
+    assert_false(db.is_locked(SqliteResult.DONE))
+    assert_false(db.is_locked(SqliteResult.ROW))
 
 
 # ===----------------------------------------------------------------------=== #

@@ -11,7 +11,7 @@ See: https://www.sqlite.org/c3ref/progress_handler.html
 """
 
 from std.ffi import c_int
-from slight.c.types import MutExternalPointer
+from slight.ffi.types import MutExternalPointer
 
 
 comptime ProgressHandlerFn = def() thin -> Bool

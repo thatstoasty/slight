@@ -7,8 +7,8 @@ like `rarray`, or an application-defined function.
 
 from std.ffi import CStringSpan
 from std.memory.alloc import unsafe_alloc
-from slight.api import sqlite_ffi
-from slight.c.types import MutExternalPointer, ResultDestructorFn, sqlite3_value
+from slight.ffi import sqlite3
+from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_value
 
 
 comptime _BoxCopyFn = def(MutExternalPointer[NoneType]) thin -> MutExternalPointer[NoneType]
@@ -202,6 +202,6 @@ def _value_pointer[
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_value_pointer`.
     """
-    guard case .some(ptr) = sqlite_ffi()[].value_pointer(value, type_name) else:
+    guard case .some(ptr) = sqlite3.sqlite3_value_pointer(value, type_name.ptr()) else:
         return None
     return ptr.unsafe_bitcast[T]()

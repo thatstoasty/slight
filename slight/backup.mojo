@@ -10,7 +10,7 @@ See the official documentation for more information:
 """
 
 from std.time import sleep
-from slight.c.types import MutExternalPointer, sqlite3_backup
+from slight.ffi.types import MutExternalPointer, sqlite3_backup
 from slight.connection import Connection
 from slight.result import SqliteResult
 from slight.error import SqliteError
@@ -91,7 +91,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
         """
         self.dest = dest
         self.source = source
-        self.handle = source[].db.backup_init(dest[].db, dest_schema^, source_schema^)
+        self.handle = source[].db.backup_init(dest[].db, dest_schema, source_schema)
 
     def step(mut self, n_pages: Int = -1) raises SqliteError -> Bool:
         """Copies up to `n_pages` pages from the source database to the
@@ -123,7 +123,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
             The number of pages remaining to be copied, as of the most
             recent call to `step()`.
         """
-        return self.source[].db.backup_remaining(self.handle)
+        return Int(self.source[].db.backup_remaining(self.handle))
 
     def page_count(self) -> Int:
         """Returns the total number of pages in the source database.
@@ -132,7 +132,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
             The total number of pages in the source database, as of the most
             recent call to `step()`.
         """
-        return self.source[].db.backup_page_count(self.handle)
+        return Int(self.source[].db.backup_page_count(self.handle))
 
     def progress(self) -> Progress:
         """Returns the backup's progress as of the most recent `step()`.

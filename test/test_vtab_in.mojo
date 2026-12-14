@@ -9,7 +9,7 @@ xFilter ran, the constraint's right-hand side at planning time, and the DISTINCT
 from std.ffi import c_int
 from std.testing import TestSuite, assert_equal, assert_true
 
-from slight.c.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.connection import Connection
 from slight.context import Context
 from slight.vtab import FilterArgs, IndexConstraintOp, IndexInfo

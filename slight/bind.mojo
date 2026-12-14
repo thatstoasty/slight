@@ -84,10 +84,9 @@ __extension String(BindIndex):
         Raises:
             BindIndexError: If the parameter name is not found in the statement.
         """
-        var result = stmt.parameter_index(self)
-        if not result:
+        guard case .some(result) = stmt.parameter_index(self) else:
             raise BindIndexError(t"Received an invalid parameter name: {self}")
-        return result.value()
+        return result
 
 
 __extension StringSpan(BindIndex):
@@ -105,7 +104,6 @@ __extension StringSpan(BindIndex):
             Error: If the parameter name is not found in the statement.
         """
         var name = String(self)
-        var result = stmt.parameter_index(name)
-        if not result:
+        guard case .some(result) = stmt.parameter_index(name) else:
             raise BindIndexError(t"Received an invalid parameter name: {name}")
         return result.value()

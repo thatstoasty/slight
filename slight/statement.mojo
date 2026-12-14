@@ -2,8 +2,8 @@
 from std.sys import stderr
 from std.utils import Variant
 from std.ffi import c_char, CStringSpan
-from slight.c.raw_bindings import sqlite3_stmt, FunctionUnavailableError
-from slight.c.types import MutExternalPointer, ResultDestructorFn
+from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_stmt
+from slight.ffi.sqlite3 import FunctionUnavailableError
 from slight.sqlite_buffer import SqliteMallocString, _sqlite_str_to_string
 from slight.connection import Connection
 from slight.params import List, Params
@@ -457,7 +457,7 @@ struct Statement[conn: MutOrigin](Movable):
         Returns:
             The 1-based index of the parameter.
         """
-        return self.stmt.bind_parameter_index(name^)
+        return self.stmt.bind_parameter_index(name)
 
     def bind_parameter[T: AnyType](mut self, parameter: T, index: UInt) raises BindError:
         """Binds a parameter to a specific position in the statement.
@@ -815,7 +815,7 @@ struct Statement[conn: MutOrigin](Movable):
         """
         return String(self._column_name_span(idx))
 
-    def column_decltype(self, idx: UInt) raises ColumnError -> Optional[String]:
+    def column_decltype(mut self, idx: UInt) raises ColumnError -> Optional[String]:
         """Returns the declared type of a result column, as written in its table's `CREATE TABLE`.
 
         For example `VARCHAR(20)` for a column declared that way. Expressions (e.g. `count(*)`) and
@@ -836,7 +836,7 @@ struct Statement[conn: MutOrigin](Movable):
             return None
         return String(StringSpan(unsafe_from_utf8=decl))
 
-    def column_source(self, idx: UInt) raises ColumnError -> Optional[ColumnSource]:
+    def column_source(mut self, idx: UInt) raises ColumnError -> Optional[ColumnSource]:
         """Returns the database, table, and column a result column is read from.
 
         Requires a libsqlite3 built with `SQLITE_ENABLE_COLUMN_METADATA` (pixi's conda build is).
@@ -874,7 +874,7 @@ struct Statement[conn: MutOrigin](Movable):
         if idx >= self.column_count():
             raise InvalidColumnIndexError(Int(idx), Int(self.column_count()))
 
-    def parameter_name(self, index: UInt) -> Optional[String]:
+    def parameter_name(mut self, index: UInt) -> Optional[String]:
         """Returns the name of a parameter, including its prefix: `:id`, `@id`, `$id` or `?3`.
 
         The reverse of `parameter_index`.

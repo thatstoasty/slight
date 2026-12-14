@@ -2,7 +2,7 @@
 
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
-from slight.c.types import MutExternalPointer
+from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
 from slight.hooks import UpdateOperation
 from slight.row import Row

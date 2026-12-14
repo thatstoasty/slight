@@ -1,7 +1,7 @@
 """Safe views over the data SQLite passes to a virtual table's xBestIndex and xFilter callbacks."""
 from std.ffi import c_int, c_uchar, CStringSpan
-from slight.api import sqlite_ffi
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.types import (
     MutExternalPointer,
     sqlite3_index_info,
     sqlite3_value,
@@ -32,7 +32,7 @@ from slight.types.pointer import _value_pointer
 from slight.error import SqliteError
 from slight.sqlite_buffer import _sqlite_buffer
 from slight.result import SqliteResult
-from slight.c.types import sqlite3_value
+from slight.ffi.types import sqlite3_value
 
 
 __enum DistinctMode(Equatable, ImplicitlyCopyable, Writable):
@@ -256,7 +256,7 @@ struct IndexInfo:
         Raises:
             Error: If the loaded libsqlite3 does not provide `sqlite3_vtab_collation`.
         """
-        var name = sqlite_ffi()[].vtab_collation(self.ptr, c_int(i))
+        var name = sqlite3.sqlite3_vtab_collation(self.ptr, c_int(i))
         return String(name.value()) if name else String("BINARY")
 
     def order_by_count(self) -> Int:
@@ -329,7 +329,7 @@ struct IndexInfo:
         if not copy:
             raise Error("out of memory copying idx_str")
         if self.ptr[].needToFreeIdxStr != 0 and Int(self.ptr[].idxStr) != 0:
-            sqlite_ffi()[].free(self.ptr[].idxStr.unsafe_bitcast[NoneType]())
+            sqlite3.sqlite3_free(self.ptr[].idxStr.unsafe_bitcast[NoneType]())
         self.ptr[].idxStr = copy.value()
         self.ptr[].needToFreeIdxStr = 1
 
@@ -380,12 +380,12 @@ struct IndexInfo:
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_vtab_distinct` (3.38+).
         """
-        var code = sqlite_ffi()[].vtab_distinct(self.ptr).value
+        var code = sqlite3.sqlite3_vtab_distinct(self.ptr)
         if code == 1:
             return DistinctMode.grouped
-        if code == 2:
+        elif code == 2:
             return DistinctMode.distinct
-        if code == 3:
+        elif code == 3:
             return DistinctMode.distinct_ordered
         return DistinctMode.ordered
 
@@ -401,7 +401,7 @@ struct IndexInfo:
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_vtab_in` (3.38+).
         """
-        return sqlite_ffi()[].vtab_in(self.ptr, c_int(i), c_int(-1))
+        return sqlite3.sqlite3_vtab_in(self.ptr, c_int(i), c_int(-1)) != 0
 
     def set_in_constraint(mut self, i: Int, handle: Bool = True) raises -> Bool:
         """Asks for the whole `IN` list of constraint `i` in one xFilter call, or one value per call.
@@ -420,7 +420,7 @@ struct IndexInfo:
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_vtab_in` (3.38+).
         """
-        return sqlite_ffi()[].vtab_in(self.ptr, c_int(i), c_int(1) if handle else c_int(0))
+        return sqlite3.sqlite3_vtab_in(self.ptr, c_int(i), c_int(1) if handle else c_int(0)) != 0
 
     def rhs_value(self, i: Int) raises -> Optional[ValueRef[origin_of(self)]]:
         """Returns the right-hand side of constraint `i`, if it is known while planning.
@@ -439,7 +439,7 @@ struct IndexInfo:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_vtab_rhs_value` (3.38+).
         """
         var value: Optional[MutExternalPointer[sqlite3_value]] = None
-        var rc = sqlite_ffi()[].vtab_rhs_value(self.ptr, c_int(i), value)
+        var rc = sqlite3.sqlite3_vtab_rhs_value(self.ptr, c_int(i), Pointer(to=value))
         if rc == SqliteResult.NOT_FOUND or not value:
             return None
         if rc != SqliteResult.OK:
@@ -537,7 +537,7 @@ struct FilterArgs(Sized):
         Returns:
             The argument's SQLite type.
         """
-        return DataType(sqlite_ffi()[].value_type(self.raw(i)))
+        return DataType(sqlite3.sqlite3_value_type(self.raw(i)))
 
     def is_null(self, i: Int) -> Bool:
         """Returns whether argument `i` is NULL.
@@ -561,7 +561,7 @@ struct FilterArgs(Sized):
         Returns:
             The argument as an integer.
         """
-        return sqlite_ffi()[].value_int64(self.raw(i))
+        return sqlite3.sqlite3_value_int64(self.raw(i))
 
     def pointer[
         T: AnyType
@@ -646,10 +646,10 @@ struct InValues[origin: ImmOrigin]:
         var value: Optional[MutExternalPointer[sqlite3_value]] = None
         var rc: SqliteResult
         if self._started:
-            rc = sqlite_ffi()[].vtab_in_next(self._list, value)
+            rc = sqlite3.sqlite3_vtab_in_next(self._list, Pointer(to=value))
         else:
             self._started = True
-            rc = sqlite_ffi()[].vtab_in_first(self._list, value)
+            rc = sqlite3.sqlite3_vtab_in_first(self._list, Pointer(to=value))
         if rc == SqliteResult.DONE:
             return None
         if rc != SqliteResult.OK:

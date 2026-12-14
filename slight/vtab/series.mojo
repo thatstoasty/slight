@@ -21,7 +21,7 @@ The module is eponymous-only: it is used as a function in `FROM` and cannot be c
 """
 
 from std.ffi import c_int
-from slight.c.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.connection import Connection
 from slight.context import Context
 from slight.error import SlightError

@@ -27,7 +27,7 @@ reports `rows` as the new rowid.
 """
 
 from std.ffi import c_int
-from slight.c.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
 from slight.connection import Connection
 from slight.context import Context
 from slight.error import SlightError

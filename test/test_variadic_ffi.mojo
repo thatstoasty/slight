@@ -8,7 +8,7 @@ from std.ffi import _get_global, c_char, c_int
 from std.memory.alloc import unsafe_alloc
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from slight.c.types import (
+from slight.ffi.types import (
     ImmExternalPointer,
     ImmExternalStringSpan,
     MutExternalPointer,

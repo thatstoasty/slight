@@ -18,8 +18,8 @@ See:
 from std.ffi import c_char, c_int, CStringSpan
 from std.os import abort
 from std.memory import MutPointer
-from slight.api import sqlite_ffi
-from slight.c.types import (
+from slight.ffi import sqlite3
+from slight.ffi.types import (
     MutExternalPointer,
     CommitHookCallbackFn,
     RollbackHookCallbackFn,
@@ -192,7 +192,7 @@ struct PreupdateCase:
             The number of columns.
         """
         try:
-            return sqlite_ffi()[].preupdate_count(self.db)
+            return Int(sqlite3.sqlite3_preupdate_count(self.db))
         except:
             # Unreachable: `sqlite3_preupdate_count` ships with `sqlite3_preupdate_hook`,
             # which must exist for this callback to run at all.
@@ -206,7 +206,7 @@ struct PreupdateCase:
             that statement fired, 2 for a trigger fired by that trigger, and so on.
         """
         try:
-            return sqlite_ffi()[].preupdate_depth(self.db)
+            return Int(sqlite3.sqlite3_preupdate_depth(self.db))
         except:
             # Unreachable: `sqlite3_preupdate_depth` ships with `sqlite3_preupdate_hook`.
             return 0
@@ -222,9 +222,9 @@ struct PreupdateCase:
             change (and when the loaded libsqlite3, older than 3.36, cannot tell).
         """
         try:
-            var col = sqlite_ffi()[].preupdate_blobwrite(self.db)
+            var col = sqlite3.sqlite3_preupdate_blobwrite(self.db)
             if col >= 0:
-                return col
+                return Int(col)
         except:
             pass
         return None
@@ -308,12 +308,13 @@ struct PreupdateCase:
         var rc: SqliteResult
         try:
             comptime if new:
-                rc = sqlite_ffi()[].preupdate_new(self.db, Int32(col), Pointer(to=value))
+                rc = sqlite3.sqlite3_preupdate_new(self.db, Int32(col), Pointer(to=value))
             else:
-                rc = sqlite_ffi()[].preupdate_old(self.db, Int32(col), Pointer(to=value))
+                rc = sqlite3.sqlite3_preupdate_old(self.db, Int32(col), Pointer(to=value))
         except:
             # Unreachable in practice: both functions ship with `sqlite3_preupdate_hook`.
             raise SqliteError(SqliteResult.MISUSE, String(name, " is unavailable"))
+
         if rc != SqliteResult.OK:
             raise SqliteError(
                 rc, String(name, " is only valid for ", "inserts and updates" if new else "updates and deletes")
@@ -523,10 +524,10 @@ struct Wal:
         """
         var log_frames: c_int = 0
         var checkpointed: c_int = 0
-        var rc = sqlite_ffi()[].wal_checkpoint_v2(
+        var rc = sqlite3.sqlite3_wal_checkpoint_v2(
             self._db,
-            Optional(self.db_name.copy()),
-            c_int(mode.code()),
+            self.db_name.as_c_string_span().ptr(),
+            mode.code(),
             Pointer(to=log_frames),
             Pointer(to=checkpointed),
         )

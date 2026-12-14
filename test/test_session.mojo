@@ -2,8 +2,8 @@
 
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
-from slight.api import sqlite_ffi
-from slight.c.types import MutExternalPointer
+from slight.ffi import sqlite3
+from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
 from slight.hooks import PreupdateCase, UpdateOperation
@@ -131,11 +131,6 @@ def _noop_hook(op: UpdateOperation, db: String, table: String, change: Preupdate
 # ===----------------------------------------------------------------------=== #
 # Recording
 # ===----------------------------------------------------------------------=== #
-
-
-def test_session_functions_available() raises:
-    for name in ["sqlite3session_create", "sqlite3changeset_start_v2", "sqlite3changeset_apply_v2", "sqlite3changegroup_new"]:
-        assert_true(sqlite_ffi()[].has_function(name), name)
 
 
 def test_records_insert_update_delete() raises:
@@ -314,7 +309,8 @@ def test_invert_undoes_changes() raises:
     var changeset = _record_changes(db)
     assert_equal(_rows(db), "1:A:1;3:c:3;")
 
-    db.apply(changeset.invert(), _abort)
+    var inverted = changeset.invert()
+    db.apply(inverted, _abort)
     assert_equal(_rows(db), "1:a:1;2:b:2;")
 
 

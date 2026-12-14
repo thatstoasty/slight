@@ -4,7 +4,7 @@ from std.testing import assert_equal, assert_raises, TestSuite
 
 from std.ffi import c_int
 from slight import Connection, Row
-from slight.api import sqlite_ffi
+from slight.ffi import sqlite3
 
 
 def test_blob_read_matches_inserted_data() raises:
@@ -79,7 +79,7 @@ def test_blob_write_to_read_only_fails() raises:
     try:
         var span = Span(patch)
         blob._conn[].raise_if_error(
-            sqlite_ffi()[].blob_write(
+            sqlite3.sqlite3_blob_write(
                 blob.unsafe_ptr(),
                 span.unsafe_ptr().unsafe_bitcast[NoneType](),
                 c_int(len(span)),

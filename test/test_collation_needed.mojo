@@ -3,7 +3,7 @@
 from std.ffi import c_char, c_int
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from slight.c.types import ImmExternalPointer, MutExternalPointer, sqlite3_api_routines, sqlite3_connection
+from slight.ffi.types import ImmExternalPointer, MutExternalPointer, sqlite3_api_routines, sqlite3_connection
 from slight.collation import CollationNeeded
 from slight.connection import Connection
 from slight.load_extension import cancel_auto_extension, register_auto_extension, reset_auto_extension

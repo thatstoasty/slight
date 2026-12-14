@@ -19,7 +19,7 @@ From the workspace root::
 
 from std import pathlib
 from std.benchmark import Bench, BenchConfig, Bencher, BenchId, BenchMetric, ThroughputMeasure
-from slight.c.types import MutExternalPointer
+from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
 from slight.flags import PrepFlag
 from slight.vtab.csvtab import load_module

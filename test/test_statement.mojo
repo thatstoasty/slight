@@ -1,4 +1,4 @@
-from slight.api import sqlite_ffi
+from slight.ffi import sqlite3
 from slight.connection import Connection
 from slight.result import SqliteResult
 from slight.row import Row
@@ -6,6 +6,7 @@ from slight.enums import StatementIsExplain
 from slight.error import SlightError
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
 from slight.trace import StatementStatus
+from slight.ffi.types import sqlite3_stmt
 from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
 
 
@@ -868,7 +869,7 @@ def test_prepare_errors_do_not_leak_statements() raises:
     with assert_raises(contains="syntax error"):
         _ = db.prepare("SELECT 1; SELEC 2")
     # Both statements prepared above must have been finalized.
-    assert_false(sqlite_ffi()[].next_stmt(db.unsafe_ptr(), None))
+    assert_false(sqlite3.sqlite3_next_stmt(db.unsafe_ptr(), Optional[MutPointer[sqlite3_stmt, MutUntrackedOrigin]](None)))
 
     # Trailing whitespace or comments are not a second statement.
     _ = db.prepare("SELECT 1;  -- trailing comment")

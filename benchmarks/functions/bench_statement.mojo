@@ -23,7 +23,7 @@ From the workspace root::
 """
 
 from std.benchmark import Bencher
-from slight.c.types import MutExternalPointer
+from slight.ffi.types import MutExternalPointer
 from slight.connection import Connection
 from slight.flags import PrepFlag
 
