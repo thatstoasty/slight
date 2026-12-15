@@ -19,14 +19,14 @@ examples_top_level = "sh -c 'find examples -maxdepth 1 -name \"*.mojo\" -exec mo
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
 # Built rather than `mojo run`, which makes each `mojo build` it starts several times slower.
-test_readme_examples = "sh -c 'mkdir -p build && mojo build utils/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
-cabi_check = "python3 utils/cabi_check.py"
+test_readme_examples = "sh -c 'mkdir -p build && mojo build scripts/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
+cabi_check = "python3 scripts/cabi_check.py"
 all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
 
 # Linting and Formatting
 [feature.lint.tasks]
 lint_docs = "python3 scripts/lint_docs.py"
-check_imports = "python3 utils/check_unused_imports.py"
+check_imports = "python3 scripts/check_unused_imports.py"
 mojo_format = "mojo format slight --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"
 format = [{ task = "mojo_format" }, { task = "sort_imports" }]
