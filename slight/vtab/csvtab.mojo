@@ -22,7 +22,9 @@ Port of ``rusqlite/src/vtab/csvtab.rs``.
 from slight.c.stdio import SEEK_CUR, SEEK_SET, CPointer, fclose, fgetc, fopen, fseek, ftell
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import ImmUntrackedOrigin, MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import sqlite3_index_info
 from slight.util import as_byte
 from std.ffi import c_int
 

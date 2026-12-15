@@ -6,7 +6,9 @@ These tests check that the arguments arrive where SQLite reads them.
 """
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import ImmExternalStringSpan, MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.sqlite3.types import ImmExternalStringSpan, MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import sqlite3_index_info
 from slight.trace import clear_config_log, config_log, log
 from std.ffi import _get_global, c_int
 from std.memory.alloc import unsafe_alloc

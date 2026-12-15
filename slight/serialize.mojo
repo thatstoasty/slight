@@ -4,7 +4,7 @@ Defines the flags passed to `sqlite3_serialize` and `sqlite3_deserialize`. See
 `Connection.serialize`, `Connection.unsafe_serialize_no_copy` and
 `Connection.deserialize`.
 """
-from slight.ffi.types import (
+from slight.sqlite3.serde import (
     SQLITE_DESERIALIZE_FREEONCLOSE,
     SQLITE_DESERIALIZE_READONLY,
     SQLITE_DESERIALIZE_RESIZEABLE,

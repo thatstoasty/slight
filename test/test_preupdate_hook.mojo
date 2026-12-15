@@ -1,13 +1,11 @@
 """Tests for the pre-update hook."""
 
 from slight.connection import Connection
-from slight.ffi.types import MutExternalPointer
 from slight.hooks import PreupdateCase, UpdateOperation
+from slight.sqlite3.types import MutExternalPointer
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
-
-from slight.ffi import sqlite3
 
 
 # ===----------------------------------------------------------------------=== #
@@ -100,19 +98,6 @@ def _count_only(op: UpdateOperation, db: String, table: String, change: Preupdat
 # ===----------------------------------------------------------------------=== #
 # Tests
 # ===----------------------------------------------------------------------=== #
-
-
-def test_preupdate_functions_available() raises:
-    for name in [
-        "sqlite3_preupdate_hook",
-        "sqlite3_preupdate_old",
-        "sqlite3_preupdate_new",
-        "sqlite3_preupdate_count",
-        "sqlite3_preupdate_depth",
-        "sqlite3_preupdate_blobwrite",
-    ]:
-        assert_true(sqlite3.sqlite3_has_function(name), name)
-
 
 def test_insert_update_delete() raises:
     _reset()

@@ -1,19 +1,18 @@
 """Error handling."""
 from slight.bind import BindIndexError
-from slight.ffi.sqlite3 import FunctionUnavailableError
-from slight.ffi.types import sqlite3_connection
 from slight.params import InvalidParameterCountError
 from slight.pragma import InvalidPragmaKeywordError, InvalidPragmaValueError
 from slight.result import SqliteResult
 from slight.row import RowTransformError
+from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.result import sqlite3_errcode, sqlite3_errmsg, sqlite3_errstr, sqlite3_extended_errcode
+from slight.sqlite3.types import FunctionUnavailableError
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
 from slight.transaction import SavepointClosedUnexpectedlyError, TransactionClosedUnexpectedlyError
 from slight.types.from_sql import FromSQLError
 from slight.types.to_sql import ToSQLError
 from slight.util import _c_char_ptr_to_string_span
 from std.ffi import CStringSpan
-
-from slight.ffi import sqlite3
 
 
 def _get_detailed_error_code(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) -> SqliteResult:
@@ -29,8 +28,8 @@ def _get_detailed_error_code(db: ImmPointer[sqlite3_connection, _], code: Sqlite
     Returns:
         The extended code if it belongs to this error, otherwise `code` unchanged.
     """
-    if sqlite3.sqlite3_errcode(db) == code.value:
-        return sqlite3.sqlite3_extended_errcode(db)
+    if sqlite3_errcode(db) == code.value:
+        return sqlite3_extended_errcode(db)
     return code
 
 
@@ -46,10 +45,10 @@ def _get_error_msg(
     Returns:
         An optional string containing the error message, or None if not found.
     """
-    if sqlite3.sqlite3_errcode(db) != code:
-        return sqlite3.sqlite3_errstr(code.value).map(_c_char_ptr_to_string_span)
+    if sqlite3_errcode(db) != code:
+        return sqlite3_errstr(code.value).map(_c_char_ptr_to_string_span)
 
-    return sqlite3.sqlite3_errmsg(db).map(_c_char_ptr_to_string_span)
+    return sqlite3_errmsg(db).map(_c_char_ptr_to_string_span)
 
 
 def raise_if_error(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) raises SqliteError:

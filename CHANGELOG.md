@@ -153,7 +153,6 @@ Requires Mojo 1.2.0.
 - `Connection.error_code()` and `Connection.extended_error_code()` for the most recent failure.
 - Constants for every SQLite extended result code on `SqliteResult` (e.g. `CONSTRAINT_UNIQUE`,
   `IOERR_READ`, `BUSY_TIMEOUT`), plus `SqliteResult.name()` and `SqliteResult.primary()`.
-- `sqlite3.sqlite3_has_function(name)` and `require_function(name)` to check for optional C functions.
 - `Rows.next()`, `Rows.raise_if_error()` and `Rows.reset()`, with matching methods on `MappedRows` and
   `TypedRows`.
 - `ValueRef.type_name()`, `ValueRef.data_type()`, `ValueRef.is_null()` and `ValueRef.unsafe_origin_cast()`.

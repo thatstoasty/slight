@@ -18,7 +18,8 @@ examples_top_level = "sh -c 'find examples -maxdepth 1 -name \"*.mojo\" -exec mo
 # The subfolders are their own pixi projects that read files next to main.mojo, so run them from there.
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
-test_readme_examples = "python3 utils/test_readme_examples.py"
+# Built rather than `mojo run`, which makes each `mojo build` it starts several times slower.
+test_readme_examples = "sh -c 'mkdir -p build && mojo build utils/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
 cabi_check = "python3 utils/cabi_check.py"
 all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
 

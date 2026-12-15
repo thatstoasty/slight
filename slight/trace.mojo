@@ -15,18 +15,12 @@ See:
 """
 
 from slight.error import SqliteError
-from slight.ffi.sqlite3 import _NULL_PTR
-from slight.ffi.types import (
-    ImmExternalPointer,
-    ImmExternalStringSpan,
-    MutExternalPointer,
-    sqlite3_connection,
-    sqlite3_stmt,
-)
 from slight.result import SqliteResult
+from slight.sqlite3.db import sqlite3_connection, sqlite3_db_filename, sqlite3_get_autocommit
+from slight.sqlite3.log import sqlite3_config_log, sqlite3_log
+from slight.sqlite3.statement import sqlite3_expanded_sql, sqlite3_sql, sqlite3_stmt, sqlite3_stmt_status
+from slight.sqlite3.types import _NULL_PTR, ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
 from std.ffi import CStringSpan, c_char, c_int
-
-from slight.ffi import sqlite3
 
 
 # ── Trace event codes (bitmask) ────────────────────────────────────────
@@ -321,7 +315,7 @@ struct TraceEvent:
             The statement's SQL text, or an empty string if unavailable.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        guard case .some(sql) = sqlite3.sqlite3_sql(stmt) else:
+        guard case .some(sql) = sqlite3_sql(stmt) else:
             return ""
         return String(sql)
 
@@ -337,7 +331,7 @@ struct TraceEvent:
             Error: If the expanded SQL string cannot be allocated due to an OOM error.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        guard case .some(s) = sqlite3.sqlite3_expanded_sql(stmt) else:
+        guard case .some(s) = sqlite3_expanded_sql(stmt) else:
             raise SqliteError(SqliteResult.NO_MEM, "")
         return String(unsafe_from_utf8_ptr=s)
 
@@ -364,7 +358,7 @@ struct TraceEvent:
             The current value of the counter.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        return sqlite3.sqlite3_stmt_status(stmt, status.value, 0)
+        return sqlite3_stmt_status(stmt, status.value, 0)
 
     def is_autocommit(self) -> Bool:
         """Test whether the connection is in auto-commit mode.
@@ -375,7 +369,7 @@ struct TraceEvent:
             True if the connection is in auto-commit mode.
         """
         var db = self._p.unsafe_bitcast[sqlite3_connection]()
-        return sqlite3.sqlite3_get_autocommit(db) != 0
+        return sqlite3_get_autocommit(db) != 0
 
     def db_filename(self) -> Optional[String]:
         """Return the filename of the main database.
@@ -387,7 +381,7 @@ struct TraceEvent:
         """
         var db = self._p.unsafe_bitcast[sqlite3_connection]()
         var db_name = "main"
-        guard case .some(file) = sqlite3.sqlite3_db_filename(db, db_name.as_c_string_span().ptr()) else:
+        guard case .some(file) = sqlite3_db_filename(db, db_name.as_c_string_span().ptr()) else:
             return None
 
         var s = String(unsafe_from_utf8_ptr=file)
@@ -440,7 +434,7 @@ def log(err_code: Int32, var msg: String):
     """
     # Log through "%s" so `%` sequences in the message are not read as format directives.
     var fmt = String("%s")
-    sqlite3.sqlite3_log(err_code, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
+    sqlite3_log(err_code, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
 
 
 # ── Error log callback ─────────────────────────────────────────────────
@@ -489,9 +483,8 @@ def config_log(callback: LogFn) raises SqliteError:
     """
     var fn_val = callback
     # Transmute: store the def pointer VALUE as the void pointer address.
-    var fn_as_int = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-    var arg = MutExternalPointer[NoneType](unsafe_from_address=fn_as_int)
-    _raise_if_config_log_failed(sqlite3.sqlite3_config_log(_log_callback, arg))
+    var arg = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
+    _raise_if_config_log_failed(sqlite3_config_log(_log_callback, arg))
 
 
 def clear_config_log() raises SqliteError:
@@ -502,7 +495,7 @@ def clear_config_log() raises SqliteError:
     Raises:
         SqliteError: With `SQLITE_MISUSE` if the loaded SQLite is older than 3.42 and already initialized.
     """
-    _raise_if_config_log_failed(sqlite3.sqlite3_config_log(None, _NULL_PTR))
+    _raise_if_config_log_failed(sqlite3_config_log(None, _NULL_PTR))
 
 
 def _raise_if_config_log_failed(result: SqliteResult) raises SqliteError:

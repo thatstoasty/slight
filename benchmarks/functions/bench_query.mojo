@@ -21,9 +21,9 @@ From the workspace root::
 """
 
 from slight.connection import Connection
-from slight.ffi.types import MutExternalPointer
 from slight.flags import PrepFlag
 from slight.row import Row
+from slight.sqlite3.types import MutExternalPointer
 from std.benchmark import Bencher
 
 

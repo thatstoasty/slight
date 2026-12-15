@@ -12,7 +12,7 @@ See:
 - https://www.sqlite.org/c3ref/c_alter_table.html
 """
 
-from slight.ffi.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
+from slight.sqlite3.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
 from std.ffi import CStringSpan, c_char, c_int
 
 

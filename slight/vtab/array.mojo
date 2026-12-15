@@ -22,7 +22,9 @@ eponymous-only and innocuous.
 from slight.connection import Connection
 from slight.context import Context
 from slight.error import SlightError
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import sqlite3_index_info
 from slight.types.array import ARRAY_POINTER_TYPE, ValueArray
 from slight.vtab.index_info import FilterArgs, IndexConstraintOp, IndexInfo
 from std.ffi import c_int

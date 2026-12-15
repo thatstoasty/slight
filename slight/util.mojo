@@ -1,5 +1,5 @@
 """Helper utilities."""
-from slight.ffi.types import ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import ImmExternalPointer, MutExternalPointer
 from slight.sqlite_buffer import SqliteMallocString
 from std.ffi import CStringSpan, c_char, c_int, c_uchar
 from std.memory.alloc import unsafe_alloc

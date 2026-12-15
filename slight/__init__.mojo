@@ -6,7 +6,6 @@ from slight.column import ColumnSource
 from slight.config import DbConfig
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
 from slight.flags import OpenFlag
 from slight.functions import FunctionFlags
 from slight.hooks import PreupdateCase, UpdateOperation, Wal
@@ -15,6 +14,7 @@ from slight.load_extension import ExtensionLoadGuard
 from slight.params import Array, Dict, List, Params, Tuple
 from slight.result import SqliteResult
 from slight.row import Int, MappedRows, Row, RowIndex, Rows, String, StringSpan, UInt
+from slight.sqlite3.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
 from slight.statement import Statement
 from slight.trace import LogFn, StatementStatus, TraceEvent, TraceEventCodes, TraceFn, clear_config_log, config_log, log
 from slight.transaction import DeleteBehavior, Savepoint, Transaction, TransactionBehavior, TransactionState

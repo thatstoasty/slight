@@ -11,17 +11,11 @@ See: https://www.sqlite.org/c3ref/create_collation.html
 """
 
 from slight.error import SqliteError
-from slight.ffi.types import (
-    SQLITE_UTF8,
-    CollationNeededCallbackFn,
-    ImmExternalPointer,
-    MutExternalPointer,
-    sqlite3_connection,
-)
 from slight.result import SqliteResult
+from slight.sqlite3.collation import CollationNeededCallbackFn, sqlite3_create_collation_v2
+from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.types import SQLITE_UTF8, ImmExternalPointer, MutExternalPointer
 from std.ffi import CStringSpan, c_char, c_int
-
-from slight.ffi import sqlite3
 
 
 comptime CollationCompareFn = def(Span[Byte, ImmUntrackedOrigin], Span[Byte, ImmUntrackedOrigin]) thin -> Int
@@ -103,8 +97,8 @@ struct CollationNeeded:
             SqliteError: If SQLite rejects the registration.
         """
         var fn_val = compare
-        var ctx = MutExternalPointer[NoneType](unsafe_from_address=Pointer(to=fn_val).unsafe_bitcast[Int]()[])
-        var rc = sqlite3.sqlite3_create_collation_v2(
+        var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
+        var rc = sqlite3_create_collation_v2(
             self._db,
             self.name.as_c_string_span().ptr(),
             SQLITE_UTF8,
@@ -156,5 +150,4 @@ def _collation_needed_trampoline_ptr() -> MutExternalPointer[CollationNeededCall
         A pointer suitable for passing as the callback to `sqlite3_collation_needed`.
     """
     var fn_val: CollationNeededCallbackFn = _collation_needed_callback
-    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-    return MutExternalPointer[CollationNeededCallbackFn](unsafe_from_address=addr)
+    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[CollationNeededCallbackFn]]()[]

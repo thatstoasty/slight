@@ -1,6 +1,8 @@
 """Function creation helpers."""
 from slight.context import Context
-from slight.ffi.types import MutExternalPointer, sqlite3_context, sqlite3_value
+from slight.sqlite3.context import sqlite3_context
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
 from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.util import CopyDestructible, MoveDestructible
 from std.ffi import c_int

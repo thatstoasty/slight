@@ -20,7 +20,7 @@ From the workspace root::
 """
 
 from slight.connection import Connection
-from slight.ffi.types import MutExternalPointer
+from slight.sqlite3.types import MutExternalPointer
 from std.benchmark import Bencher
 
 

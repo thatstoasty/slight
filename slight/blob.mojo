@@ -9,11 +9,17 @@ See the official documentation for more information:
 """
 from slight.connection import Connection
 from slight.error import FunctionUnavailableError, SlightError, SqliteError
-from slight.ffi.types import MutExternalPointer, sqlite3_blob
 from slight.result import SqliteResult
+from slight.sqlite3.blob import (
+    sqlite3_blob,
+    sqlite3_blob_bytes,
+    sqlite3_blob_close,
+    sqlite3_blob_read,
+    sqlite3_blob_reopen,
+    sqlite3_blob_write,
+)
+from slight.sqlite3.types import MutExternalPointer
 from std.ffi import c_int
-
-from slight.ffi import sqlite3
 
 
 def _blob_c_int(value: Int) raises SqliteError -> c_int:
@@ -102,7 +108,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
         # A `Blob` is only created after `sqlite3_blob_open` succeeds, and SQLite compiles the
         # incremental BLOB functions in or out together, so `sqlite3_blob_bytes` is always present.
         try:
-            return Int(sqlite3.sqlite3_blob_bytes(self.unsafe_ptr()))
+            return Int(sqlite3_blob_bytes(self.unsafe_ptr()))
         except FunctionUnavailableError as e:
             raise Error(e)
 
@@ -121,7 +127,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_read`.
         """
         self._conn[].raise_if_error(
-            sqlite3.sqlite3_blob_read(
+            sqlite3_blob_read(
                 self.unsafe_ptr(),
                 buffer.unsafe_ptr().unsafe_bitcast[NoneType](),
                 _blob_c_int(len(buffer)),
@@ -166,7 +172,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_write`.
         """
         self._conn[].raise_if_error(
-            sqlite3.sqlite3_blob_write(
+            sqlite3_blob_write(
                 self.unsafe_ptr(),
                 data.unsafe_ptr().unsafe_bitcast[NoneType](),
                 _blob_c_int(len(data)),
@@ -188,7 +194,7 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             SqliteError: If the underlying SQLite call fails.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_reopen`.
         """
-        self._conn[].raise_if_error(sqlite3.sqlite3_blob_reopen(self.unsafe_ptr(), row_id))
+        self._conn[].raise_if_error(sqlite3_blob_reopen(self.unsafe_ptr(), row_id))
 
     def close(deinit self) raises SlightError:
         """Closes the BLOB handle, committing any changes made via `write()`.
@@ -197,4 +203,4 @@ struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
             SqliteError: If the underlying SQLite call fails.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_blob_close`.
         """
-        self._conn[].raise_if_error(sqlite3.sqlite3_blob_close(self.unsafe_ptr()))
+        self._conn[].raise_if_error(sqlite3_blob_close(self.unsafe_ptr()))

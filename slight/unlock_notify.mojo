@@ -9,7 +9,7 @@ Note: Mojo does not currently have Mutex/Condvar, so this implementation uses
 a simple spin-wait with `sleep` instead of condition-variable signaling.
 """
 
-from slight.ffi.types import MutExternalPointer
+from slight.sqlite3.types import MutExternalPointer
 from std.atomic import Atomic
 from std.ffi import c_int
 

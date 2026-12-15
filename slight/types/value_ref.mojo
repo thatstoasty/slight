@@ -4,11 +4,18 @@ Used for scalar/aggregate function arguments and other places that read a
 SQLite-owned value without copying it.
 """
 from slight.enums import DataType
-from slight.ffi.types import MutExternalPointer, sqlite3_value
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import (
+    sqlite3_value,
+    sqlite3_value_blob,
+    sqlite3_value_bytes,
+    sqlite3_value_double,
+    sqlite3_value_int64,
+    sqlite3_value_text,
+    sqlite3_value_type,
+)
 from slight.types.from_sql import FromSQLError, InvalidTypeError
 from slight.util import _sized_text
-
-from slight.ffi import sqlite3
 
 
 __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
@@ -38,23 +45,23 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
         Args:
             value: A pointer to the sqlite3_value representing the SQL value.
         """
-        match DataType(sqlite3.sqlite3_value_type(value)):
+        match DataType(sqlite3_value_type(value)):
             case .null:
                 self = Self.null()
             case .integer:
-                self = Self.integer(sqlite3.sqlite3_value_int64(value))
+                self = Self.integer(sqlite3_value_int64(value))
             case .float:
-                self = Self.real(sqlite3.sqlite3_value_double(value))
+                self = Self.real(sqlite3_value_double(value))
             case .text:
-                guard case .some(ptr) = sqlite3.sqlite3_value_text(value) else:
+                guard case .some(ptr) = sqlite3_value_text(value) else:
                     self = Self.null()
                     return
-                var n = sqlite3.sqlite3_value_bytes(value)
+                var n = sqlite3_value_bytes(value)
                 self = ValueRef[ImmUntrackedOrigin].text(_sized_text(ptr, n)).unsafe_origin_cast[Self.stmt]()
             case .blob:
-                guard case .some(ptr) = sqlite3.sqlite3_value_blob(value) else:
+                guard case .some(ptr) = sqlite3_value_blob(value) else:
                     # SQLite returns a NULL pointer for a zero-length BLOB too; only the type tells them apart.
-                    match DataType(sqlite3.sqlite3_value_type(value)):
+                    match DataType(sqlite3_value_type(value)):
                         case DataType.blob:
                             self = (
                                 ValueRef[ImmUntrackedOrigin]
@@ -66,7 +73,7 @@ __union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
                             self = Self.null()
                             return
 
-                var bytes = Span(unsafe_ptr=ptr.unsafe_bitcast[Byte](), length=Int(sqlite3.sqlite3_value_bytes(value)))
+                var bytes = Span(unsafe_ptr=ptr.unsafe_bitcast[Byte](), length=Int(sqlite3_value_bytes(value)))
                 self = ValueRef[ImmUntrackedOrigin].blob(bytes).unsafe_origin_cast[Self.stmt]()
 
     def unsafe_origin_cast[target: ImmOrigin](self) -> ValueRef[target]:

@@ -1,5 +1,5 @@
 """SQLite Result wrapper."""
-from slight.ffi.types import (
+from slight.sqlite3.result import (
     SQLITE_ABORT,
     SQLITE_ABORT_ROLLBACK,
     SQLITE_AUTH,
@@ -113,10 +113,9 @@ from slight.ffi.types import (
     SQLITE_TOOBIG,
     SQLITE_WARNING,
     SQLITE_WARNING_AUTOINDEX,
+    sqlite3_errstr,
 )
 from slight.util import _c_char_ptr_to_string_span
-
-from slight.ffi import sqlite3
 
 
 struct SqliteResult(Equatable, Intable, TrivialRegisterPassable, Writable):
@@ -657,7 +656,7 @@ struct SqliteResult(Equatable, Intable, TrivialRegisterPassable, Writable):
             writer: The writer to write to.
         """
         writer.write("[", self.name(), " (", self.value, ")] ")
-        var description = sqlite3.sqlite3_errstr(self.value)
+        var description = sqlite3_errstr(self.value)
         if description:
             writer.write(_c_char_ptr_to_string_span(description.value()))
         else:

@@ -1,5 +1,5 @@
 """Informational Enums."""
-from slight.ffi.types import ResultDestructorFn
+from slight.sqlite3.value import ResultDestructorFn
 from std.os import abort
 
 

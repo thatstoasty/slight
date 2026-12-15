@@ -2,8 +2,10 @@
 
 from slight.collation import CollationNeeded
 from slight.connection import Connection
-from slight.ffi.types import ImmExternalPointer, MutExternalPointer, sqlite3_api_routines, sqlite3_connection
 from slight.load_extension import cancel_auto_extension, register_auto_extension, reset_auto_extension
+from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.extension import sqlite3_api_routines
+from slight.sqlite3.types import ImmExternalPointer, MutExternalPointer
 from std.ffi import c_char, c_int
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 

@@ -1,7 +1,40 @@
 """SQLite Function Evaluation Context."""
 from slight.enums import DataType, DestructorHint, TextEncoding
-from slight.ffi.sqlite3 import FunctionUnavailableError
-from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_connection, sqlite3_context, sqlite3_value
+from slight.sqlite3.context import (
+    sqlite3_aggregate_context,
+    sqlite3_context,
+    sqlite3_context_db_handle,
+    sqlite3_get_auxdata,
+    sqlite3_result_blob64,
+    sqlite3_result_double,
+    sqlite3_result_error,
+    sqlite3_result_error_code,
+    sqlite3_result_error_nomem,
+    sqlite3_result_error_toobig,
+    sqlite3_result_int64,
+    sqlite3_result_null,
+    sqlite3_result_pointer,
+    sqlite3_result_subtype,
+    sqlite3_result_text64,
+    sqlite3_result_value,
+    sqlite3_result_zeroblob,
+    sqlite3_set_auxdata,
+    sqlite3_user_data,
+)
+from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.types import FunctionUnavailableError, MutExternalPointer
+from slight.sqlite3.value import (
+    ResultDestructorFn,
+    sqlite3_value,
+    sqlite3_value_blob,
+    sqlite3_value_bytes,
+    sqlite3_value_double,
+    sqlite3_value_int64,
+    sqlite3_value_subtype,
+    sqlite3_value_text,
+    sqlite3_value_type,
+)
+from slight.sqlite3.vtab import sqlite3_vtab_nochange
 from slight.types.from_sql import FromSQL, FromSQLError
 from slight.types.pointer import PointerRef, _value_pointer
 from slight.types.to_sql import ToSQLOutput
@@ -10,7 +43,6 @@ from slight.types.value_ref import ValueRef
 from std.builtin.rebind import downcast
 from std.ffi import CStringSpan, c_int
 
-from slight.ffi import sqlite3
 from slight.types import value, value_ref
 
 
@@ -25,7 +57,9 @@ struct Context(Boolable, Movable, Sized):
     #### Example:
 
     ```mojo
-    from slight.ffi.types import MutExternalPointer, sqlite3_context, sqlite3_value
+    from slight.sqlite3.context import sqlite3_context
+    from slight.sqlite3.types import MutExternalPointer
+    from slight.sqlite3.value import sqlite3_value
     from slight.context import Context
 
     def my_func(
@@ -168,7 +202,7 @@ struct Context(Boolable, Movable, Sized):
             The argument value as a 64-bit integer.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
-        return sqlite3.sqlite3_value_int64(self._args[idx])
+        return sqlite3_value_int64(self._args[idx])
 
     def get_double(self, idx: Int) -> Float64:
         """Returns the `idx`th argument as a Float64.
@@ -183,7 +217,7 @@ struct Context(Boolable, Movable, Sized):
             The argument value as a 64-bit floating point.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
-        return sqlite3.sqlite3_value_double(self._args[idx])
+        return sqlite3_value_double(self._args[idx])
 
     def get_text(self, idx: Int) -> Optional[StringSpan[origin_of(self)]]:
         """Returns the `idx`th argument as a StringSpan.
@@ -199,13 +233,13 @@ struct Context(Boolable, Movable, Sized):
             The argument value as a StringSpan, NUL bytes included.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
-        guard case .some(text) = sqlite3.sqlite3_value_text(self._args[idx]) else:
+        guard case .some(text) = sqlite3_value_text(self._args[idx]) else:
             return None
 
         # We're laundering the origin here. It should be safe because the value should
         # live as long as the context is alive. That conveys more information than using an external origin.
         # Size by `sqlite3_value_bytes` (called after `sqlite3_value_text`), not `strlen`, so NUL bytes are kept.
-        var n = sqlite3.sqlite3_value_bytes(self._args[idx])
+        var n = sqlite3_value_bytes(self._args[idx])
         return StringSpan(
             unsafe_from_utf8=Span(
                 unsafe_ptr=text.unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](), length=Int(max(n, 0))
@@ -227,9 +261,9 @@ struct Context(Boolable, Movable, Sized):
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
         ref value = self._args[idx]
-        guard case .some(ptr) = sqlite3.sqlite3_value_blob(value) else:
+        guard case .some(ptr) = sqlite3_value_blob(value) else:
             # SQLite returns a NULL pointer for a zero-length BLOB too; only the type tells them apart.
-            match DataType(sqlite3.sqlite3_value_type(value)):
+            match DataType(sqlite3_value_type(value)):
                 case DataType.blob:
                     return Span[Byte, origin_of(self)]()
                 case _:
@@ -239,7 +273,7 @@ struct Context(Boolable, Movable, Sized):
         # live as long as the context is alive. That conveys more information than using an external origin.
         return Span(
             unsafe_ptr=ptr.unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](),
-            length=Int(sqlite3.sqlite3_value_bytes(value)),
+            length=Int(sqlite3_value_bytes(value)),
         )
 
     def get_subtype(self, idx: Int) raises FunctionUnavailableError -> UInt32:
@@ -255,7 +289,7 @@ struct Context(Boolable, Movable, Sized):
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
-        return sqlite3.sqlite3_value_subtype(self._args[idx])
+        return sqlite3_value_subtype(self._args[idx])
 
     def get_value_type(self, idx: Int) -> DataType:
         """Returns the fundamental datatype of the `idx`th argument.
@@ -267,7 +301,7 @@ struct Context(Boolable, Movable, Sized):
             The DataType of the argument (integer, float, text, blob, or null).
         """
         debug_assert(idx < len(self), "Argument index out of bounds")
-        return DataType(sqlite3.sqlite3_value_type(self._args[idx]))
+        return DataType(sqlite3_value_type(self._args[idx]))
 
     # ===------------------------------------------------------------------=== #
     # Result Setting
@@ -279,7 +313,7 @@ struct Context(Boolable, Movable, Sized):
         Args:
             value: The integer value to return.
         """
-        sqlite3.sqlite3_result_int64(self.unsafe_ptr(), value)
+        sqlite3_result_int64(self.unsafe_ptr(), value)
 
     def result_double(mut self, value: Float64):
         """Set the result of the function to a floating-point value.
@@ -287,7 +321,7 @@ struct Context(Boolable, Movable, Sized):
         Args:
             value: The floating-point value to return.
         """
-        sqlite3.sqlite3_result_double(self.unsafe_ptr(), value)
+        sqlite3_result_double(self.unsafe_ptr(), value)
 
     def result_text(mut self, var value: String):
         """Set the result of the function to a text string.
@@ -297,7 +331,7 @@ struct Context(Boolable, Movable, Sized):
         Args:
             value: The text string to return.
         """
-        sqlite3.sqlite3_result_text64(
+        sqlite3_result_text64(
             self.unsafe_ptr(),
             value.as_c_string_span().ptr(),
             UInt64(value.byte_length()),
@@ -307,7 +341,7 @@ struct Context(Boolable, Movable, Sized):
 
     def result_null(mut self):
         """Set the result of the function to NULL."""
-        sqlite3.sqlite3_result_null(self.unsafe_ptr())
+        sqlite3_result_null(self.unsafe_ptr())
 
     def result_blob[origin: ImmOrigin, //](mut self, data: Span[Byte, origin]):
         """Set the result of the function to a BLOB value.
@@ -317,7 +351,7 @@ struct Context(Boolable, Movable, Sized):
         Args:
             data: The blob data to return.
         """
-        sqlite3.sqlite3_result_blob64(
+        sqlite3_result_blob64(
             self.unsafe_ptr(),
             data.unsafe_ptr().unsafe_bitcast[NoneType](),
             UInt64(len(data)),
@@ -331,7 +365,7 @@ struct Context(Boolable, Movable, Sized):
             msg: The error message string.
         """
         var msg_copy = String(msg)
-        sqlite3.sqlite3_result_error(self.unsafe_ptr(), msg_copy.as_c_string_span().ptr(), -1)
+        sqlite3_result_error(self.unsafe_ptr(), msg_copy.as_c_string_span().ptr(), -1)
 
     def result_error_code(mut self, code: Int32):
         """Set the result of the function to an error code.
@@ -339,15 +373,15 @@ struct Context(Boolable, Movable, Sized):
         Args:
             code: The SQLite error code.
         """
-        sqlite3.sqlite3_result_error_code(self.unsafe_ptr(), code)
+        sqlite3_result_error_code(self.unsafe_ptr(), code)
 
     def result_error_no_mem(mut self):
         """Set the result of the function to SQLITE_NOMEM (out of memory)."""
-        sqlite3.sqlite3_result_error_nomem(self.unsafe_ptr())
+        sqlite3_result_error_nomem(self.unsafe_ptr())
 
     def result_error_too_big(mut self):
         """Set the result of the function to SQLITE_TOOBIG (too big)."""
-        sqlite3.sqlite3_result_error_toobig(self.unsafe_ptr())
+        sqlite3_result_error_toobig(self.unsafe_ptr())
 
     def result_value(mut self, value: MutExternalPointer[sqlite3_value]):
         """Set the result of the function to a copy of another sqlite3_value.
@@ -355,7 +389,7 @@ struct Context(Boolable, Movable, Sized):
         Args:
             value: The value to copy as the result.
         """
-        sqlite3.sqlite3_result_value(self.unsafe_ptr(), value)
+        sqlite3_result_value(self.unsafe_ptr(), value)
 
     def result_zero_blob(mut self, n: Int32):
         """Set the result of the function to a zero-filled BLOB.
@@ -363,7 +397,7 @@ struct Context(Boolable, Movable, Sized):
         Args:
             n: The number of zero-filled bytes.
         """
-        sqlite3.sqlite3_result_zeroblob(self.unsafe_ptr(), n)
+        sqlite3_result_zeroblob(self.unsafe_ptr(), n)
 
     def result_subtype(mut self, subtype: UInt32) raises FunctionUnavailableError:
         """Set the subtype of the function result.
@@ -374,7 +408,7 @@ struct Context(Boolable, Movable, Sized):
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 is missing a C function this needs.
         """
-        sqlite3.sqlite3_result_subtype(self.unsafe_ptr(), subtype)
+        sqlite3_result_subtype(self.unsafe_ptr(), subtype)
 
     def set_result[origin: ImmOrigin, //](mut self, result: ValueRef[origin]):
         """Set the function result based on a ValueRef.
@@ -430,9 +464,7 @@ struct Context(Boolable, Movable, Sized):
         """
         try:
             # SQLite owns the box from here on.
-            sqlite3.sqlite3_result_pointer(
-                self.unsafe_ptr(), value._into_raw(), value.type_name.ptr(), value._destructor
-            )
+            sqlite3_result_pointer(self.unsafe_ptr(), value._into_raw(), value.type_name.ptr(), value._destructor)
         except e:
             self.result_error(String(e))
 
@@ -469,7 +501,7 @@ struct Context(Boolable, Movable, Sized):
             True if the column's value isn't needed.
         """
         try:
-            return sqlite3.sqlite3_vtab_nochange(self._ctx) != 0
+            return sqlite3_vtab_nochange(self._ctx) != 0
         except:
             return False
 
@@ -517,7 +549,7 @@ struct Context(Boolable, Movable, Sized):
         Returns:
             An optional pointer to the aggregate context. None is returned if a null pointer is returned (allocation failure).
         """
-        guard case .some(ptr) = sqlite3.sqlite3_aggregate_context(self.unsafe_ptr(), c_int(n_bytes)) else:
+        guard case .some(ptr) = sqlite3_aggregate_context(self.unsafe_ptr(), c_int(n_bytes)) else:
             return None
         return ptr.unsafe_bitcast[A]()
 
@@ -530,7 +562,7 @@ struct Context(Boolable, Movable, Sized):
         Returns:
             The user data pointer, or None if none was set.
         """
-        return sqlite3.sqlite3_user_data(self.unsafe_ptr())
+        return sqlite3_user_data(self.unsafe_ptr())
 
     def context_db_handle(mut self) -> Optional[MutExternalPointer[sqlite3_connection]]:
         """Get the database connection handle from the function context.
@@ -541,7 +573,7 @@ struct Context(Boolable, Movable, Sized):
                 * Context is modified: If you use a sqlite3_context pointer that has been altered, corrupted, or passed incorrectly to the function.
                 * Invalid context passed: If the context being evaluated is not associated with an active, valid database connection (such as during unassociated test setups or specific internal sqlite3 sub-routines).
         """
-        return sqlite3.sqlite3_context_db_handle(self.unsafe_ptr())
+        return sqlite3_context_db_handle(self.unsafe_ptr())
 
     def get_auxdata(self, arg: Int) -> Optional[MutExternalPointer[NoneType]]:
         """Get the auxiliary data associated with a particular parameter.
@@ -555,7 +587,7 @@ struct Context(Boolable, Movable, Sized):
         Returns:
             Previously set auxiliary data pointer, or null if none exists.
         """
-        return sqlite3.sqlite3_get_auxdata(self.unsafe_ptr(), c_int(arg))
+        return sqlite3_get_auxdata(self.unsafe_ptr(), c_int(arg))
 
     def set_auxdata(mut self, arg: Int, data: MutPointer[NoneType, _], destructor: ResultDestructorFn):
         """Set the auxiliary data associated with a particular parameter.
@@ -568,4 +600,4 @@ struct Context(Boolable, Movable, Sized):
             data: Pointer to the data to store.
             destructor: Callback to free the data when no longer needed.
         """
-        sqlite3.sqlite3_set_auxdata(self.unsafe_ptr(), c_int(arg), data, destructor)
+        sqlite3_set_auxdata(self.unsafe_ptr(), c_int(arg), data, destructor)

@@ -1,21 +1,15 @@
 """Arguments and conflict modes for writable virtual tables (xUpdate)."""
 from slight.enums import DataType
-from slight.ffi.types import (
-    SQLITE_ABORT,
-    SQLITE_FAIL,
-    SQLITE_IGNORE,
-    SQLITE_REPLACE,
-    SQLITE_ROLLBACK,
-    MutExternalPointer,
-    sqlite3_connection,
-    sqlite3_value,
-)
+from slight.sqlite3.authorizer import SQLITE_IGNORE
+from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.result import SQLITE_ABORT
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value, sqlite3_value_int64, sqlite3_value_nochange, sqlite3_value_type
+from slight.sqlite3.vtab import SQLITE_FAIL, SQLITE_REPLACE, SQLITE_ROLLBACK, sqlite3_vtab_on_conflict
 from slight.types.from_sql import FromSQL, FromSQLError
 from slight.types.value_ref import ValueRef
 from std.builtin.rebind import downcast
 from std.ffi import c_int
-
-from slight.ffi import sqlite3
 
 
 __enum ConflictMode(Equatable, ImplicitlyCopyable, Writable):
@@ -208,7 +202,7 @@ struct UpdateArgs(Sized):
         Returns:
             The argument's SQLite type.
         """
-        return DataType(sqlite3.sqlite3_value_type(self.raw(i)))
+        return DataType(sqlite3_value_type(self.raw(i)))
 
     def is_null(self, i: Int) -> Bool:
         """Returns whether argument `i` is NULL.
@@ -230,7 +224,7 @@ struct UpdateArgs(Sized):
         Returns:
             The argument as an integer.
         """
-        return sqlite3.sqlite3_value_int64(self.raw(i))
+        return sqlite3_value_int64(self.raw(i))
 
     def no_change(self, i: Int) -> Bool:
         """Returns whether argument `i` is a column the UPDATE doesn't change.
@@ -246,7 +240,7 @@ struct UpdateArgs(Sized):
             True if the column is unchanged.
         """
         try:
-            return sqlite3.sqlite3_value_nochange(self.raw(i)) != 0
+            return sqlite3_value_nochange(self.raw(i)) != 0
         except:
             # Without sqlite3_value_nochange, xColumn always set a value, so every column is real.
             return False
@@ -258,6 +252,6 @@ struct UpdateArgs(Sized):
             The mode, `abort` if the statement didn't specify one.
         """
         try:
-            return ConflictMode._from_code(sqlite3.sqlite3_vtab_on_conflict(self._db))
+            return ConflictMode._from_code(sqlite3_vtab_on_conflict(self._db))
         except:
             return ConflictMode.abort

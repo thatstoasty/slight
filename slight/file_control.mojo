@@ -7,7 +7,7 @@ See https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html.
 
 from slight.connection import Connection
 from slight.error import SqliteError
-from slight.ffi.types import (
+from slight.sqlite3.file import (
     SQLITE_FCNTL_CHUNK_SIZE,
     SQLITE_FCNTL_DATA_VERSION,
     SQLITE_FCNTL_HAS_MOVED,
@@ -17,10 +17,9 @@ from slight.ffi.types import (
     SQLITE_FCNTL_RESERVE_BYTES,
     SQLITE_FCNTL_SIZE_HINT,
     SQLITE_FCNTL_SIZE_LIMIT,
+    sqlite3_file_control,
 )
 from std.ffi import c_int
-
-from slight.ffi import sqlite3
 
 
 struct DatabaseFile[conn: MutOrigin]:
@@ -64,7 +63,7 @@ struct DatabaseFile[conn: MutOrigin]:
         var v = value
         var name = self.db_name.copy()
         self.connection[].raise_if_error(
-            sqlite3.sqlite3_file_control(
+            sqlite3_file_control(
                 self.connection[].db.unsafe_ptr(),
                 name.as_c_string_span().ptr(),
                 op,

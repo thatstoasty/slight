@@ -11,8 +11,9 @@ See the official documentation for more information:
 
 from slight.connection import Connection
 from slight.error import SqliteError
-from slight.ffi.types import MutExternalPointer, sqlite3_backup
 from slight.result import SqliteResult
+from slight.sqlite3.backup import sqlite3_backup
+from slight.sqlite3.types import MutExternalPointer
 from std.time import sleep
 
 

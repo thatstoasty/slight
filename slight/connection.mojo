@@ -18,8 +18,6 @@ from slight.error import (
     SqliteCallError,
     SqliteError,
 )
-from slight.ffi.sqlite3 import _NULL_PTR, FunctionUnavailableError
-from slight.ffi.types import ImmExternalPointer, MutExternalPointer, sqlite3_blob, sqlite3_connection, sqlite3_stmt
 from slight.file_control import DatabaseFile
 from slight.flags import OpenFlag, PrepFlag
 from slight.functions import (
@@ -42,6 +40,16 @@ from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
 from slight.row import Int, RowTransformError, RowTransformFn  # RowIndex extension for Int
 from slight.session import ApplyFlags, ChangeSet, ConflictHandlerFn, Session, TableFilterFn, _ApplyContext
+from slight.sqlite3.blob import sqlite3_blob, sqlite3_blob_open
+from slight.sqlite3.db import (
+    sqlite3_connection,
+    sqlite3_get_clientdata,
+    sqlite3_set_clientdata,
+    sqlite3_set_errmsg,
+    sqlite3_table_column_metadata,
+)
+from slight.sqlite3.statement import sqlite3_finalize, sqlite3_stmt
+from slight.sqlite3.types import _NULL_PTR, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
 from slight.sqlite_buffer import SqliteMallocBuffer
 from slight.statement import Statement
 from slight.trace import TraceEventCodes, TraceFn
@@ -54,7 +62,6 @@ from std.ffi import c_char, c_int, c_uchar
 from std.pathlib import Path
 
 from slight.experimental import Cursor
-from slight.ffi import sqlite3
 from slight.vtab import (
     VTabBestIndexFn,
     VTabColumnFn,
@@ -388,12 +395,12 @@ struct Connection(Movable):
                 var tail_sql = String(sql[byte = Int(tail) :])
                 tail_stmt = self.db.prepare(tail_sql, flags)[0]
             except e:
-                _ = sqlite3.sqlite3_finalize(stmt)
+                _ = sqlite3_finalize(stmt)
                 raise e^
 
             if tail_stmt:
-                _ = sqlite3.sqlite3_finalize(tail_stmt.value())
-                _ = sqlite3.sqlite3_finalize(stmt)
+                _ = sqlite3_finalize(tail_stmt.value())
+                _ = sqlite3_finalize(stmt)
                 raise MultipleStatementError()
 
         return RawStatement(stmt)
@@ -888,7 +895,7 @@ struct Connection(Movable):
         var coll_seq_ptr: Optional[ImmExternalPointer[c_char]] = None
 
         self.raise_if_error(
-            sqlite3.sqlite3_table_column_metadata(
+            sqlite3_table_column_metadata(
                 self.unsafe_ptr(),
                 Optional(db.value().as_c_string_span().ptr()) if db else None,
                 table.as_c_string_span().ptr(),
@@ -937,7 +944,7 @@ struct Connection(Movable):
         var auto_inc: c_int = 0
         var dt_ptr: Optional[ImmExternalPointer[c_char]] = None
         var coll_seq_ptr: Optional[ImmExternalPointer[c_char]] = None
-        var r = sqlite3.sqlite3_table_column_metadata(
+        var r = sqlite3_table_column_metadata(
             self.unsafe_ptr(),
             Optional(db.value().as_c_string_span().ptr()) if db else None,
             table.as_c_string_span().ptr(),
@@ -1014,7 +1021,7 @@ struct Connection(Movable):
             SqliteError: If SQLite rejects the call.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_errmsg` (3.51+).
         """
-        var rc = sqlite3.sqlite3_set_errmsg(
+        var rc = sqlite3_set_errmsg(
             self.unsafe_ptr(),
             code.value,
             Optional(message.value().as_c_string_span().ptr().unsafe_mut_cast[False]()) if message else None,
@@ -1040,7 +1047,7 @@ struct Connection(Movable):
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
         # From here SQLite owns the box: it calls the destructor even if storing fails.
-        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(
+        var rc: SqliteResult = sqlite3_set_clientdata(
             self.unsafe_ptr(), name.as_c_string_span().ptr(), _box_value(value^), _free_moved_box[T]
         )
         if rc != SqliteResult.OK:
@@ -1056,9 +1063,7 @@ struct Connection(Movable):
             SqliteError: If SQLite rejects the call.
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
-        var rc: SqliteResult = sqlite3.sqlite3_set_clientdata(
-            self.unsafe_ptr(), name.as_c_string_span().ptr(), _NULL_PTR, None
-        )
+        var rc: SqliteResult = sqlite3_set_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr(), _NULL_PTR, None)
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not remove client data ", name))
 
@@ -1082,7 +1087,7 @@ struct Connection(Movable):
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_get_clientdata` (3.44+).
         """
-        guard case .some(data) = sqlite3.sqlite3_get_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr()) else:
+        guard case .some(data) = sqlite3_get_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr()) else:
             return None
         return data.unsafe_bitcast[T]()
 
@@ -2054,7 +2059,7 @@ struct Connection(Movable):
 
     def apply(
         mut self,
-        mut changeset: ChangeSet,
+        changeset: ChangeSet,
         conflict: ConflictHandlerFn,
         *,
         filter: Optional[TableFilterFn] = None,
@@ -2613,7 +2618,7 @@ struct Connection(Movable):
         var ppBlob: Optional[MutExternalPointer[sqlite3_blob]] = None
         var flags: c_int = 0 if read_only else 1
         var ppBlob_ptr = Pointer(to=ppBlob)
-        var rc = sqlite3.sqlite3_blob_open(
+        var rc = sqlite3_blob_open(
             self.unsafe_ptr(),
             schema.as_c_string_span().ptr(),
             table.as_c_string_span().ptr(),

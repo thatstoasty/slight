@@ -1,10 +1,10 @@
 """Tests for Connection.blob_open and incremental BLOB I/O."""
 
+from slight.sqlite3.blob import sqlite3_blob_write
 from std.ffi import c_int
 from std.testing import TestSuite, assert_equal, assert_raises
 
 from slight import Connection
-from slight.ffi import sqlite3
 
 
 def test_blob_read_matches_inserted_data() raises:
@@ -79,7 +79,7 @@ def test_blob_write_to_read_only_fails() raises:
     try:
         var span = Span(patch)
         blob._conn[].raise_if_error(
-            sqlite3.sqlite3_blob_write(
+            sqlite3_blob_write(
                 blob.unsafe_ptr(),
                 span.unsafe_ptr().unsafe_bitcast[NoneType](),
                 c_int(len(span)),

@@ -17,7 +17,7 @@ on:
       - pixi.lock
       - pixi.toml
       - utils/cabi_check.py
-      - utils/test_readme_examples.py
+      - utils/test_readme_examples.mojo
 
 permissions:
   contents: read

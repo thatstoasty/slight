@@ -8,7 +8,9 @@ xFilter ran, the constraint's right-hand side at planning time, and the DISTINCT
 
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import sqlite3_index_info
 from std.ffi import c_int
 from std.testing import TestSuite, assert_equal, assert_true
 

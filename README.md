@@ -149,7 +149,7 @@ from slight.connection import Connection
 
 def main() raises:
     var db = Connection.open_in_memory()
-    
+
     # Execute a single statement
     _ = db.execute("""
         CREATE TABLE users (
@@ -158,7 +158,7 @@ def main() raises:
             email TEXT UNIQUE
         )
     """)
-    
+
     # Execute multiple statements at once
     db.execute_batch("""
         INSERT INTO users (name, email) VALUES ('Alice', 'alice@example.com');
@@ -178,7 +178,7 @@ def main() raises:
         INSERT INTO users VALUES (1, 'Alice', 30);
         INSERT INTO users VALUES (2, 'Bob', 25);
     """)
-    
+
     # Prepare and execute a query
     var stmt = db.prepare("SELECT * FROM users")
     for row in stmt.query():
@@ -195,13 +195,13 @@ from slight.connection import Connection
 def main() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-    
+
     # Positional parameters with a list
     _ = db.execute("INSERT INTO users (name) VALUES (?1)", ["Alice"])
-    
+
     # Named parameters with a dictionary
     _ = db.execute("INSERT INTO users (name) VALUES (:name)", {":name": "Bob"})
-    
+
     # Query with parameters
     var stmt = db.prepare("SELECT * FROM users WHERE name = ?1")
     for row in stmt.query(["Alice"]):
@@ -235,28 +235,28 @@ def main() raises:
         INSERT INTO users VALUES (1, 'Alice');
         INSERT INTO users VALUES (2, 'Bob');
     """)
-    
+
     def to_user(row: Row) raises -> User:
         return User(id=row.get[Int](0), name=row.get[String](1))
-    
+
     # Map rows to User structs
     var stmt = db.prepare("SELECT * FROM users")
     for user in stmt.query(to_user):
         print(user)
-    
+
     # Reset the statement to get users using Struct reflection.
     stmt.reset()
     for user in stmt.query[User]():
         print(user)
-    
+
     # Get exactly one row: no rows or more than one raises a `QueryError`
     var user = db.one_row("SELECT * FROM users WHERE id = ?1", to_user, [1])
     print("Found:", user)
-    
+
     # Get a single column from a single row, without a transform function
     var count = db.one_column[Int]("SELECT count(*) FROM users")
     print("Count:", count)
-    
+
     # Get a single row that may not exist, without raising
     var maybe_user = db.maybe_one_row("SELECT * FROM users WHERE id = ?1", to_user, [99])
     if maybe_user:
@@ -327,7 +327,7 @@ from slight.transaction import TransactionBehavior
 def main() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE accounts (name TEXT, balance REAL)")
-    
+
     # Basic transaction with context manager
     # `Transaction`/`Savepoint` forward common Connection methods
     # (execute, execute_batch, one_row, maybe_one_row, one_column,
@@ -336,7 +336,7 @@ def main() raises:
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Alice", 1000.0))
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Bob", 500.0))
         tx.commit()  # Explicitly commit; otherwise rolls back on scope exit
-    
+
     # Transaction with specific behavior
     with db.transaction(TransactionBehavior.immediate) as tx:
         _ = tx.execute("UPDATE accounts SET balance = balance - 100 WHERE name = 'Alice'")
@@ -352,10 +352,10 @@ from slight.connection import Connection
 def main() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE log (message TEXT)")
-    
+
     with db.transaction() as tx:
         _ = tx.execute("INSERT INTO log VALUES (?1)", ["Step 1"])
-        
+
         # Create a savepoint for a risky operation
         with tx.savepoint() as sp:
             _ = sp.execute("INSERT INTO log VALUES (?1)", ["Risky step"])
@@ -364,7 +364,7 @@ def main() raises:
             # Try again
             _ = sp.execute("INSERT INTO log VALUES (?1)", ["Safe step"])
             sp.commit()
-        
+
         tx.commit()
 ```
 
@@ -921,7 +921,7 @@ Register a callback invoked during statement preparation for every action that r
 
 ```mojo
 from slight.authorizer import AuthAction, AuthResult
-from slight.ffi.types import ImmExternalStringSpan
+from slight.sqlite3.types import ImmExternalStringSpan
 from slight.connection import Connection
 
 def deny_drops(
@@ -983,13 +983,12 @@ When using SQLite's [shared-cache mode](https://www.sqlite.org/sharedcache.html)
 
 #### Checking for Shared-Cache Lock Contention
 
-Use `is_locked` to determine whether a result code indicates shared-cache lock contention (as opposed to other lock types):
+Use `Connection.is_locked` to determine whether a result code indicates shared-cache lock contention (as opposed to other lock types):
 
 ```mojo
 from slight.connection import Connection
 from slight.flags import OpenFlag
 from slight.result import SqliteResult
-from slight.unlock_notify import is_locked
 
 def main() raises:
     var url = "file:my_shared_db?mode=memory&cache=shared"
@@ -997,11 +996,11 @@ def main() raises:
     var db = Connection.open(url, flags)
 
     # is_locked returns True for SQLITE_LOCKED_SHAREDCACHE (262)
-    print(is_locked(db.db.db, SqliteResult.LOCKED_SHAREDCACHE))  # True
+    print(db.is_locked(SqliteResult.LOCKED_SHAREDCACHE))  # True
 
     # Returns False for other result codes
-    print(is_locked(db.db.db, SqliteResult.OK))    # False
-    print(is_locked(db.db.db, SqliteResult.BUSY))   # False
+    print(db.is_locked(SqliteResult.OK))    # False
+    print(db.is_locked(SqliteResult.BUSY))  # False
 ```
 
 #### Waiting for an Unlock Notification

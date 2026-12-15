@@ -2,7 +2,6 @@
 
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
-from slight.ffi.types import MutExternalPointer
 from slight.hooks import PreupdateCase, UpdateOperation
 from slight.result import SqliteResult
 from slight.session import (
@@ -14,6 +13,7 @@ from slight.session import (
     ConflictAction,
     ConflictType,
 )
+from slight.sqlite3.types import MutExternalPointer
 from slight.types.value import Value
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc

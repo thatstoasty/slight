@@ -10,7 +10,7 @@ The primary entry points are `Connection.register_progress_handler()` and
 See: https://www.sqlite.org/c3ref/progress_handler.html
 """
 
-from slight.ffi.types import MutExternalPointer
+from slight.sqlite3.types import MutExternalPointer
 from std.ffi import c_int
 
 

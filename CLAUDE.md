@@ -39,9 +39,9 @@ CI (`.github/workflows/test.yml`) runs `pixi run tests` on linux-64, osx-arm64, 
 slight/c/raw_bindings.mojo   raw extern "C" FFI declarations matching sqlite3.h, loaded via DLHandle
 slight/c/types.mojo          opaque pointer/callback typedefs (sqlite3_stmt, sqlite3_context, callback fn types, ...)
 slight/bindings.mojo         `sqlite3` struct: thin per-function wrappers around raw_bindings, adds error/null handling
-slight/api.mojo              `sqlite_ffi()` — lazily-initialized process-global handle to the `sqlite3` bindings struct
+slight/api.mojo              `sqlite()` — lazily-initialized process-global handle to the `sqlite3` bindings struct
         ↓
-slight/raw_statement.mojo    `RawStatement` — owns a `sqlite3_stmt*`, thin wrapper calling sqlite_ffi()
+slight/raw_statement.mojo    `RawStatement` — owns a `sqlite3_stmt*`, thin wrapper calling sqlite()
 slight/inner_connection.mojo `InnerConnection` — owns a `sqlite3*`, all the actual FFI call sites for the connection
         ↓
 slight/connection.mojo       `Connection` — public-facing API wrapping `InnerConnection`
@@ -74,7 +74,7 @@ Several types use `@explicit_destroy` (e.g. `RawStatement`, `ExtensionLoadGuard`
 
 ### FFI / dynamic loading
 
-`slight` does **not** statically link sqlite3. `sqlite_ffi()` (`slight/api.mojo`) lazily loads `libsqlite3.{dylib,so}` once per process via `_get_global`, resolving the library path in this order: `-D SQLITE_LIB_PATH=...` compile-time flag → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Only core C API functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are resolved when used — check `sqlite3.sqlite3_has_function(...)`. Every other module gets at the C API by calling `sqlite_ffi()`, never by linking directly.
+`slight` does **not** statically link sqlite3. `sqlite()` (`slight/api.mojo`) lazily loads `libsqlite3.{dylib,so}` once per process via `_get_global`, resolving the library path in this order: `-D SQLITE_LIB_PATH=...` compile-time flag → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Only core C API functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are resolved when used. Every other module gets at the C API by calling `sqlite()`, never by linking directly.
 
 ## Untracked TODOs worth knowing about
 

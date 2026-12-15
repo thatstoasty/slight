@@ -1,13 +1,12 @@
 from slight.connection import Connection
 from slight.error import SlightError
-from slight.ffi.types import sqlite3_stmt
 from slight.result import SqliteResult
 from slight.row import Row
+from slight.sqlite3.db import sqlite3_next_stmt
+from slight.sqlite3.statement import sqlite3_stmt
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
 from slight.trace import StatementStatus
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
-
-from slight.ffi import sqlite3
 
 
 def test_execute_named() raises:
@@ -259,7 +258,7 @@ def test_tuple_params() raises:
         (1, "abc", 2, 4)
     )
     assert_equal(s3, "1 abc 2 4")
-    
+
     # Large tuple test
     var query = """SELECT printf(
         '%d %s | %d %s | %d %s | %d %s || %d %s | %d %s | %d %s | %d %s',
@@ -291,21 +290,21 @@ def test_query_row() raises:
 
 def query_one() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_int64(r: Row) raises -> Int64:
         return r.get[Int64](0)
 
     db.execute_batch("CREATE TABLE foo(x INTEGER, y INTEGER);")
     var stmt = db.prepare("SELECT y FROM foo WHERE x = ?1")
-    
+
     # This should return no rows error
     with assert_raises(contains="Query returned no rows"):
         _ = stmt.one_row(get_int64, [1])
-    
+
     db.execute_batch("INSERT INTO foo VALUES(1, 3);")
     var y2 = stmt.one_row(get_int64, [1])
     assert_equal(y2, 3)
-    
+
     db.execute_batch("INSERT INTO foo VALUES(1, 3);")
     # This should return more than one row error
     # TODO: Implement query_one method that validates single row
@@ -315,7 +314,7 @@ def query_one() raises:
 
 def test_query_by_column_name() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_string(r: Row) raises -> Int:
         return r.get[Int]("y")
 
@@ -352,7 +351,7 @@ def test_expanded_sql() raises:
 
 def test_bind_parameters() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
 
@@ -364,23 +363,23 @@ def test_bind_parameters() raises:
 
 # def test_parameter_name() raises:
 #     var db = Connection.open_in_memory()
-    
+
 #     db.execute_batch("CREATE TABLE test (name TEXT, value INTEGER)")
 #     var stmt = db.prepare("INSERT INTO test (name, value) VALUES (:name, ?3)")
-    
+
 #     # TODO: parameter_name method is not yet implemented
 #     # Test parameter name retrieval
 #     # var name1 = stmt.parameter_name(1)
 #     # assert_true(name1 is not None)
 #     # if name1:
 #     #     assert_equal(name1.value(), ":name")
-    
+
 #     # var name0 = stmt.parameter_name(0)
 #     # assert_true(name0 is None)
-    
+
 #     # var name2 = stmt.parameter_name(2)
 #     # assert_true(name2 is None)
-    
+
 #     # For now, just test that the statement can be prepared
 #     assert_true(stmt.column_count() == 0)
 
@@ -410,15 +409,15 @@ def test_semi_colon_stmt() raises:
 
 def test_utf16_conversion() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
-    
+
     # TODO: pragma_update and pragma_query_value are not yet implemented
     # db.execute("PRAGMA encoding = 'UTF-16le'")
     # var encoding = db.one_row("PRAGMA encoding", get_string)
     # assert_equal(encoding, "UTF-16le")
-    
+
     db.execute_batch("CREATE TABLE foo(x TEXT)")
     var expected = "テスト"
     _ = db.execute("INSERT INTO foo(x) VALUES (?1)", [expected])
@@ -446,25 +445,25 @@ def test_column_name_in_error() raises:
         CREATE TABLE foo(x INTEGER, y TEXT);
         INSERT INTO foo VALUES(4, NULL);
         END;""")
-    
+
     def get_string_from_x(r: Row) raises -> String:
         return r.get[String](0)
-    
+
     def get_string_from_y(r: Row) raises -> String:
         return r.get[String]("y")
-    
+
     var stmt = db.prepare("SELECT x as renamed, y FROM foo")
     var rows = stmt.query()
-    
+
     for row in rows:
         # Test getting integer column as string (should fail)
         with assert_raises(contains="FromSQLError.invalid_type"):
             _ = row.get[String](0)
-        
+
         # Test getting NULL column as string (should fail)
         with assert_raises(contains="FromSQLError.invalid_type"):
             _ = row.get[String]("y")
-        
+
         break  # Only test first row
 
 
@@ -480,7 +479,7 @@ def test_column_name_reference() raises:
     var stmt = db.prepare("SELECT x FROM y;")
     var column_name = stmt.column_name(0)
     assert_equal(column_name, "x")
-    
+
     db.execute_batch("ALTER TABLE y RENAME COLUMN x TO z;")
     # column name is not refreshed until statement is re-prepared
     var same_column_name = stmt.column_name(0)
@@ -869,7 +868,7 @@ def test_prepare_errors_do_not_leak_statements() raises:
     with assert_raises(contains="syntax error"):
         _ = db.prepare("SELECT 1; SELEC 2")
     # Both statements prepared above must have been finalized.
-    assert_false(sqlite3.sqlite3_next_stmt(db.unsafe_ptr(), Optional[MutPointer[sqlite3_stmt, MutUntrackedOrigin]](None)))
+    assert_false(sqlite3_next_stmt(db.unsafe_ptr(), Optional[MutPointer[sqlite3_stmt, MutUntrackedOrigin]](None)))
 
     # Trailing whitespace or comments are not a second statement.
     _ = db.prepare("SELECT 1;  -- trailing comment")

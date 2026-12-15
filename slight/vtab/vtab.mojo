@@ -1,19 +1,18 @@
 """Generic `VTab`/`VTabCursor` machinery for implementing SQLite virtual tables in Mojo."""
 from slight.context import Context
-from slight.ffi.types import (
-    SQLITE_CONSTRAINT,
-    SQLITE_ERROR,
-    SQLITE_OK,
-    SQLITE_READONLY,
-    ImmExternalPointer,
-    MutExternalPointer,
+from slight.sqlite3.context import sqlite3_context
+from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.memory import sqlite3_free
+from slight.sqlite3.result import SQLITE_CONSTRAINT, SQLITE_ERROR, SQLITE_OK, SQLITE_READONLY
+from slight.sqlite3.types import ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import (
     VtabCreateCallbackFn,
-    sqlite3_connection,
-    sqlite3_context,
+    sqlite3_declare_vtab,
     sqlite3_index_info,
     sqlite3_module,
-    sqlite3_value,
     sqlite3_vtab,
+    sqlite3_vtab_config,
     sqlite3_vtab_cursor,
 )
 from slight.sqlite_buffer import _sqlite_buffer
@@ -21,8 +20,6 @@ from slight.util import MoveDestructible
 from slight.vtab.update import UpdateArgs
 from std.ffi import CStringSpan, c_char, c_int
 from std.memory.alloc import Allocation, Layout, alloc, unsafe_alloc
-
-from slight.ffi import sqlite3
 
 
 # ===----------------------------------------------------------------------=== #
@@ -150,7 +147,7 @@ struct VTabConnection(Movable):
         if config == VTabConfig.CONSTRAINT_SUPPORT:
             self.set_constraint_support(True)
             return
-        var result = sqlite3.sqlite3_vtab_config(self.db, config.value)
+        var result = sqlite3_vtab_config(self.db, config.value)
         if result != SQLITE_OK:
             raise Error(t"sqlite3_vtab_config failed with code: {result}")
 
@@ -169,7 +166,7 @@ struct VTabConnection(Movable):
         Raises:
             Error: If the underlying `sqlite3_vtab_config` call fails.
         """
-        var result = sqlite3.sqlite3_vtab_config(
+        var result = sqlite3_vtab_config(
             self.db, VTabConfig.CONSTRAINT_SUPPORT.value, c_int(1) if enabled else c_int(0)
         )
         if result != SQLITE_OK:
@@ -496,7 +493,7 @@ def _vtab_xConnect[
         var vtab_data = result^.take_vtab(schema)
 
         # Register the schema with SQLite — must happen inside xCreate/xConnect.
-        var rc = sqlite3.sqlite3_declare_vtab(db, schema.as_c_string_span().ptr())
+        var rc = sqlite3_declare_vtab(db, schema.as_c_string_span().ptr())
         if rc != SQLITE_OK:
             return rc
 
@@ -745,7 +742,7 @@ def _set_vtab_error(pVTab: MutExternalPointer[sqlite3_vtab], message: String):
         message: The message.
     """
     if pVTab[].zErrMsg:
-        sqlite3.sqlite3_free(pVTab[].zErrMsg.value().unsafe_bitcast[NoneType]())
+        sqlite3_free(pVTab[].zErrMsg.value().unsafe_bitcast[NoneType]())
     pVTab[].zErrMsg = _sqlite_buffer(message)
 
 
@@ -931,8 +928,7 @@ def make_read_only_module[
         # SQLite needs the function's address; a pointer whose address IS the code address
         # is ABI-identical to a C function pointer.
         var fn_val: VtabCreateCallbackFn = _vtab_xConnect[T, connect_fn]
-        var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-        x_create = MutExternalPointer[VtabCreateCallbackFn](unsafe_from_address=addr)
+        x_create = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[VtabCreateCallbackFn]]()[]
     var module = alloc(Layout[sqlite3_module](length=1))
     module.unsafe_ptr().unsafe_write(
         sqlite3_module(
@@ -1019,12 +1015,12 @@ def make_update_module[
         A heap-allocated `Allocation[sqlite3_module]`.
     """
     var fn_val: VtabCreateCallbackFn = _vtab_xCreate[T, create_fn]
-    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
+    var x_create = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[VtabCreateCallbackFn]]()[]
     var module = alloc(Layout[sqlite3_module](length=1))
     module.unsafe_ptr().unsafe_write(
         sqlite3_module(
             iVersion=c_int(3),
-            xCreate=MutExternalPointer[VtabCreateCallbackFn](unsafe_from_address=addr),
+            xCreate=x_create,
             xConnect=_vtab_xConnect[T, connect_fn],
             xBestIndex=_vtab_xBestIndex[best_index_fn],
             xDisconnect=_vtab_xDisconnect[T],

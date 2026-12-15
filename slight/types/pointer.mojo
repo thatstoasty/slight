@@ -5,11 +5,10 @@ code asking for the same type tag (`sqlite3_value_pointer`) gets it back, e.g. a
 like `rarray`, or an application-defined function.
 """
 
-from slight.ffi.types import MutExternalPointer, ResultDestructorFn, sqlite3_value
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import ResultDestructorFn, sqlite3_value, sqlite3_value_pointer
 from std.ffi import CStringSpan
 from std.memory.alloc import unsafe_alloc
-
-from slight.ffi import sqlite3
 
 
 comptime _BoxCopyFn = def(MutExternalPointer[NoneType]) thin -> MutExternalPointer[NoneType]
@@ -203,6 +202,6 @@ def _value_pointer[
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_value_pointer`.
     """
-    guard case .some(ptr) = sqlite3.sqlite3_value_pointer(value, type_name.ptr()) else:
+    guard case .some(ptr) = sqlite3_value_pointer(value, type_name.ptr()) else:
         return None
     return ptr.unsafe_bitcast[T]()

@@ -12,11 +12,11 @@ from slight.error import (
     SqliteError,
     StatementChangedRowsError,
 )
-from slight.ffi.sqlite3 import FunctionUnavailableError
 from slight.params import List, Params
 from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
 from slight.row import MappedRows, Rows, RowTransformFn, TypedRows
+from slight.sqlite3.types import FunctionUnavailableError
 from slight.sqlite_buffer import _sqlite_str_to_string
 from slight.trace import StatementStatus
 from slight.types.from_sql import FromSQL

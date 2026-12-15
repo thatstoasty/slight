@@ -1,10 +1,11 @@
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value, sqlite3_value_int64
+from slight.sqlite3.vtab import sqlite3_index_info
 from std.ffi import c_int, c_uchar
 from std.testing import TestSuite, assert_equal
 
-from slight.ffi import sqlite3
 from slight.vtab.vtab import VTabConnection, VTabConnectResult
 
 
@@ -124,11 +125,11 @@ def gs_filter(
     var stop: Int64 = cursor[].stop
     var step: Int64 = cursor[].step
     if argc > 0:
-        start = sqlite3.sqlite3_value_int64(argv[unsafe_offset=0])
+        start = sqlite3_value_int64(argv[unsafe_offset=0])
     if argc > 1:
-        stop = sqlite3.sqlite3_value_int64(argv[unsafe_offset=1])
+        stop = sqlite3_value_int64(argv[unsafe_offset=1])
     if argc > 2:
-        step = sqlite3.sqlite3_value_int64(argv[unsafe_offset=2])
+        step = sqlite3_value_int64(argv[unsafe_offset=2])
     if step <= 0:
         step = 1
     cursor[].start = start

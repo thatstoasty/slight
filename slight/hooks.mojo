@@ -17,23 +17,27 @@ See:
 
 from slight.checkpoint import CheckpointMode
 from slight.error import SlightError, SqliteError
-from slight.ffi.types import (
+from slight.result import SqliteResult
+from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.hooks import (
     CommitHookCallbackFn,
-    MutExternalPointer,
     PreupdateHookCallbackFn,
     RollbackHookCallbackFn,
     UpdateHookCallbackFn,
     WALHookCallbackFn,
-    sqlite3_connection,
-    sqlite3_value,
+    sqlite3_preupdate_blobwrite,
+    sqlite3_preupdate_count,
+    sqlite3_preupdate_depth,
+    sqlite3_preupdate_new,
+    sqlite3_preupdate_old,
+    sqlite3_wal_checkpoint_v2,
 )
-from slight.result import SqliteResult
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
 from slight.statement import InvalidColumnIndexError
 from slight.types.value_ref import ValueRef
 from std.ffi import CStringSpan, c_char, c_int
 from std.os import abort
-
-from slight.ffi import sqlite3
 
 
 # ── Update operation codes ─────────────────────────────────────────────
@@ -192,7 +196,7 @@ struct PreupdateCase:
             The number of columns.
         """
         try:
-            return Int(sqlite3.sqlite3_preupdate_count(self.db))
+            return Int(sqlite3_preupdate_count(self.db))
         except:
             # Unreachable: `sqlite3_preupdate_count` ships with `sqlite3_preupdate_hook`,
             # which must exist for this callback to run at all.
@@ -206,7 +210,7 @@ struct PreupdateCase:
             that statement fired, 2 for a trigger fired by that trigger, and so on.
         """
         try:
-            return Int(sqlite3.sqlite3_preupdate_depth(self.db))
+            return Int(sqlite3_preupdate_depth(self.db))
         except:
             # Unreachable: `sqlite3_preupdate_depth` ships with `sqlite3_preupdate_hook`.
             return 0
@@ -222,7 +226,7 @@ struct PreupdateCase:
             change (and when the loaded libsqlite3, older than 3.36, cannot tell).
         """
         try:
-            var col = sqlite3.sqlite3_preupdate_blobwrite(self.db)
+            var col = sqlite3_preupdate_blobwrite(self.db)
             if col >= 0:
                 return Int(col)
         except:
@@ -308,9 +312,9 @@ struct PreupdateCase:
         var rc: SqliteResult
         try:
             comptime if new:
-                rc = sqlite3.sqlite3_preupdate_new(self.db, Int32(col), Pointer(to=value))
+                rc = sqlite3_preupdate_new(self.db, Int32(col), Pointer(to=value))
             else:
-                rc = sqlite3.sqlite3_preupdate_old(self.db, Int32(col), Pointer(to=value))
+                rc = sqlite3_preupdate_old(self.db, Int32(col), Pointer(to=value))
         except:
             # Unreachable in practice: both functions ship with `sqlite3_preupdate_hook`.
             raise SqliteError(SqliteResult.MISUSE, String(name, " is unavailable"))
@@ -450,8 +454,7 @@ def _commit_hook_trampoline_ptr() -> MutExternalPointer[CommitHookCallbackFn]:
         A pointer suitable for passing as `xCallback` to `sqlite3_commit_hook`.
     """
     var fn_val: CommitHookCallbackFn = _commit_hook_callback
-    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-    return MutExternalPointer[CommitHookCallbackFn](unsafe_from_address=addr)
+    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[CommitHookCallbackFn]]()[]
 
 
 def _rollback_hook_trampoline_ptr() -> MutExternalPointer[RollbackHookCallbackFn]:
@@ -461,8 +464,7 @@ def _rollback_hook_trampoline_ptr() -> MutExternalPointer[RollbackHookCallbackFn
         A pointer suitable for passing as `xCallback` to `sqlite3_rollback_hook`.
     """
     var fn_val: RollbackHookCallbackFn = _rollback_hook_callback
-    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-    return MutExternalPointer[RollbackHookCallbackFn](unsafe_from_address=addr)
+    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[RollbackHookCallbackFn]]()[]
 
 
 def _update_hook_trampoline_ptr() -> MutExternalPointer[UpdateHookCallbackFn]:
@@ -472,8 +474,7 @@ def _update_hook_trampoline_ptr() -> MutExternalPointer[UpdateHookCallbackFn]:
         A pointer suitable for passing as `xCallback` to `sqlite3_update_hook`.
     """
     var fn_val: UpdateHookCallbackFn = _update_hook_callback
-    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-    return MutExternalPointer[UpdateHookCallbackFn](unsafe_from_address=addr)
+    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[UpdateHookCallbackFn]]()[]
 
 
 def _preupdate_hook_trampoline_ptr() -> MutExternalPointer[PreupdateHookCallbackFn]:
@@ -483,8 +484,7 @@ def _preupdate_hook_trampoline_ptr() -> MutExternalPointer[PreupdateHookCallback
         A pointer suitable for passing as `xPreUpdate` to `sqlite3_preupdate_hook`.
     """
     var fn_val: PreupdateHookCallbackFn = _preupdate_hook_callback
-    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-    return MutExternalPointer[PreupdateHookCallbackFn](unsafe_from_address=addr)
+    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[PreupdateHookCallbackFn]]()[]
 
 
 struct Wal:
@@ -524,7 +524,7 @@ struct Wal:
         """
         var log_frames: c_int = 0
         var checkpointed: c_int = 0
-        var rc = sqlite3.sqlite3_wal_checkpoint_v2(
+        var rc = sqlite3_wal_checkpoint_v2(
             self._db,
             self.db_name.as_c_string_span().ptr(),
             mode.code(),
@@ -577,5 +577,4 @@ def _wal_hook_trampoline_ptr() -> MutExternalPointer[WALHookCallbackFn]:
         A pointer suitable for passing as `xCallback` to `sqlite3_wal_hook`.
     """
     var fn_val: WALHookCallbackFn = _wal_hook_callback
-    var addr = Pointer(to=fn_val).unsafe_bitcast[Int]()[]
-    return MutExternalPointer[WALHookCallbackFn](unsafe_from_address=addr)
+    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[WALHookCallbackFn]]()[]

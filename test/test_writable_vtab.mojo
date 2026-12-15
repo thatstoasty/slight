@@ -6,7 +6,9 @@ writable callback, so each test checks one of them through plain SQL.
 
 from slight.connection import Connection
 from slight.context import Context
-from slight.ffi.types import MutExternalPointer, sqlite3_index_info, sqlite3_value
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import sqlite3_index_info
 from std.ffi import c_int
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 

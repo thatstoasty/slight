@@ -1,6 +1,6 @@
 """The version of the SQLite library slight loaded at runtime."""
 
-from slight.ffi import sqlite3
+from slight.sqlite3.version import sqlite3_libversion, sqlite3_libversion_number
 
 
 def version() -> String:
@@ -12,7 +12,7 @@ def version() -> String:
     Returns:
         The version string.
     """
-    return String(unsafe_from_utf8_ptr=sqlite3.sqlite3_libversion())
+    return String(unsafe_from_utf8_ptr=sqlite3_libversion())
 
 
 def version_number() -> Int:
@@ -21,4 +21,4 @@ def version_number() -> Int:
     Returns:
         `major * 1000000 + minor * 1000 + patch`.
     """
-    return Int(sqlite3.sqlite3_libversion_number())
+    return Int(sqlite3_libversion_number())

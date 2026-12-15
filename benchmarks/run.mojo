@@ -17,7 +17,7 @@ from functions.bench_statement import (
     bench_reset_and_rebind,
 )
 from functions.bench_transaction import bench_savepoint_nested, bench_transaction_commit, bench_transaction_rollback
-from slight.ffi.types import MutExternalPointer
+from slight.sqlite3.types import MutExternalPointer
 from slight.vtab.csvtab import load_module
 from std import benchmark, pathlib
 from std.benchmark import Bench, BenchConfig, Bencher, BenchId, BenchMetric, ThroughputMeasure
@@ -345,7 +345,7 @@ def main() raises:
     var file_bytes: Int
     with open(csv_path, "r") as f:
         file_bytes = f.read().byte_length()
-    
+
     with Connection.open_in_memory() as conn:
         load_module(conn)
         conn.execute_batch(

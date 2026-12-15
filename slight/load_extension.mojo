@@ -1,10 +1,13 @@
 """Runtime limits."""
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
-from slight.ffi.types import ExtensionEntrypointCallbackFn
 from slight.result import SqliteResult
-
-from slight.ffi import sqlite3
+from slight.sqlite3.extension import (
+    ExtensionEntrypointCallbackFn,
+    sqlite3_auto_extension,
+    sqlite3_cancel_auto_extension,
+    sqlite3_reset_auto_extension,
+)
 
 
 @fieldwise_init
@@ -47,7 +50,7 @@ def register_auto_extension(entry_point: ExtensionEntrypointCallbackFn) raises S
     Raises:
         SqliteError: If SQLite can't register it (e.g. out of memory).
     """
-    var rc = sqlite3.sqlite3_auto_extension(entry_point)
+    var rc = sqlite3_auto_extension(entry_point)
     if rc != SqliteResult.OK:
         raise SqliteError(rc, String("sqlite3_auto_extension failed"))
 
@@ -61,9 +64,9 @@ def cancel_auto_extension(entry_point: ExtensionEntrypointCallbackFn) -> Bool:
     Returns:
         True if it was registered.
     """
-    return sqlite3.sqlite3_cancel_auto_extension(entry_point) == 1
+    return sqlite3_cancel_auto_extension(entry_point) == 1
 
 
 def reset_auto_extension():
     """Unregisters every entry point registered with `register_auto_extension`."""
-    _ = sqlite3.sqlite3_reset_auto_extension()
+    _ = sqlite3_reset_auto_extension()

@@ -4,8 +4,8 @@ sources, `db_config`, transaction state, attached databases, memory, and the lib
 from slight.config import DbConfig
 from slight.connection import Connection
 from slight.error import SlightError
-from slight.ffi.types import MutExternalPointer
 from slight.result import SqliteResult
+from slight.sqlite3.types import MutExternalPointer
 from slight.transaction import TransactionBehavior, TransactionState
 from slight.version import version, version_number
 from std import tempfile
