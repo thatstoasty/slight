@@ -1,13 +1,6 @@
 name: Run Tests
 
 on:
-  push:
-    paths:
-      - slight/**
-      - test/**
-      - examples/**
-      - pixi.toml
-      - pixi.lock
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -16,8 +9,8 @@ on:
       - examples/**
       - pixi.lock
       - pixi.toml
-      - utils/cabi_check.py
-      - utils/test_readme_examples.mojo
+      - scripts/cabi_check.py
+      - scripts/test_readme_examples.mojo
 
 permissions:
   contents: read
