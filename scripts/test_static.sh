@@ -8,7 +8,7 @@
 # Usage: SQLITE_STATIC_LIB=/path/to/libsqlite3.a scripts/test_static.sh
 set -eu
 
-lib="${SQLITE_STATIC_LIB:?set SQLITE_STATIC_LIB to the path of libsqlite3.a (see scripts/build_static_sqlite.sh)}"
+lib="${SQLITE_STATIC_LIB:?set SQLITE_STATIC_LIB to the path of libsqlite3.a (see scripts/build_static_sqlite.py)}"
 out=build/test-static
 mkdir -p "$out"
 

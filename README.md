@@ -118,7 +118,14 @@ mojo build -I . -D SQLITE_STATIC my_app.mojo -o my_app -Xlinker /path/to/libsqli
     -Xlinker -lm -Xlinker -lpthread -Xlinker -ldl
 ```
 
-`scripts/build_static_sqlite.sh path/to/sqlite3.c` compiles a `libsqlite3.a` from the [SQLite amalgamation](https://sqlite.org/download.html) with the same options as conda-forge's build.
+To build an archive, download the [SQLite amalgamation](https://sqlite.org/download.html) and compile it with the same options as conda-forge's build:
+
+```bash
+pixi run download_sqlite 3.55.0  # -> build/sqlite-amalgamation-3550000/sqlite3.c
+pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
+```
+
+`build_static` takes `-D NAME[=VALUE]` to add or change a compile option, `-U NAME` to drop a default, `--no-defaults` to start from none, and `--force` to rebuild an existing archive; `python3 scripts/build_static_sqlite.py --help` lists the defaults.
 
 - Static linking needs `mojo build`. `mojo run` ignores `-Xlinker`, and under its JIT the symbols resolve against whatever `libsqlite3` is already loaded in the process, if any.
 - A function your archive was built without (for example `sqlite3session_*` without `SQLITE_ENABLE_SESSION`) fails at link time if your program calls it, instead of raising `FunctionUnavailableError` at runtime. Functions you never call are not linked.

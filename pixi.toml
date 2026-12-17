@@ -15,15 +15,22 @@ tests = "sh -c 'find test -name \"test_*.mojo\" -exec mojo -D ASSERT=all -I . {}
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
 examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension"] }
 examples_top_level = "sh -c 'find examples -maxdepth 1 -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
+
 # The subfolders are their own pixi projects that read files next to main.mojo, so run them from there.
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
+
 # Built rather than `mojo run`, which makes each `mojo build` it starts several times slower.
 test_readme_examples = "sh -c 'mkdir -p build && mojo build scripts/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
 cabi_check = "python3 scripts/cabi_check.py"
-# Static linking needs `mojo build` and an archive: set SQLITE_STATIC_LIB (see scripts/build_static_sqlite.sh).
-tests_static = "sh scripts/test_static.sh"
 all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
+
+# Static linking needs `mojo build` and an archive: set SQLITE_STATIC_LIB (see scripts/build_static_sqlite.py).
+# Downloads the SQLite amalgamation into build/, e.g. `pixi run download_sqlite 3.55.0`.
+download_sqlite = { cmd = "python3 scripts/download_sqlite_amalgamation.py {{ version }}", args = [{ arg = "version", default = "3.55.0" }] }
+# Builds build/sqlite-static/libsqlite3.a; see `python3 scripts/build_static_sqlite.py --help` for -D/-U options.
+build_static = "python3 scripts/build_static_sqlite.py"
+tests_static = "sh scripts/test_static.sh"
 
 # Linting and Formatting
 [feature.lint.tasks]
