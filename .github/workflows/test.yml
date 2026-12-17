@@ -67,4 +67,4 @@ jobs:
           pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c
 
       - name: Run tests with sqlite linked statically
-        run: SQLITE_STATIC_LIB=build/sqlite-static/libsqlite3.a pixi run test_static
+        run: SQLITE_STATIC_LIB=build/sqlite-static/libsqlite3.a pixi run tests_static
