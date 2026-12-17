@@ -1,6 +1,21 @@
 """Opaque pointer and callback typedefs matching SQLite3's C types."""
 from std.ffi import CompilationTarget, c_char, c_int
+from std.sys import size_of
+from std.sys.defines import is_defined
 from std.utils import StaticTuple
+
+
+comptime SQLITE_LINK_STATIC = is_defined["SQLITE_STATIC"]()
+"""Whether libsqlite3 is linked into the binary instead of loaded at runtime.
+
+Set with ``mojo build -D SQLITE_STATIC -Xlinker /path/to/libsqlite3.a``. Every C call is then
+an ``external_call`` resolved by the linker, and ``sqlite()`` (the ``dlopen`` handle) is never
+used. A function the archive was built without (such as the session extension) fails at link
+time if called, rather than raising ``FunctionUnavailableError`` at runtime.
+
+``mojo run`` cannot link an archive: under the JIT the symbols resolve against whatever
+libsqlite3 is already loaded in the process, if any. Use ``mojo build`` with this flag.
+"""
 
 
 comptime ImmExternalPointer[type: AnyType] = ImmPointer[
@@ -48,6 +63,32 @@ comptime _NULL_C_STRING = Optional[ImmExternalPointer[c_char]](None)
 comptime _NULL_PTR = Optional[MutExternalPointer[NoneType]](None)
 """NULL `void *`. Also used for null function-pointer slots, which are
 ABI-identical to a nullable `void *`."""
+
+
+@always_inline
+def _c_fn_ptr[F: TrivialRegisterPassable, //](f: F) -> Optional[MutExternalPointer[NoneType]]:
+    """Passes a C callback as a nullable `void *`, the type `_NULL_PTR` has.
+
+    `external_call` declares one C prototype per symbol, so every static call to a symbol must
+    pass the same argument types. A thin `abi("C")` function lowers to a different type than
+    `_NULL_PTR`, so a symbol called with a callback in one place and `_NULL_PTR` in another
+    fails to compile ("existing function with conflicting signature") unless the callback goes
+    through this. `_DLCallable` calls through a pointer per call site and does not need it.
+
+    Parameters:
+        F: The callback's function type.
+
+    Args:
+        f: The callback.
+
+    Returns:
+        The callback's address.
+    """
+    comptime assert size_of[F]() == size_of[Int](), "_c_fn_ptr takes a C function pointer"
+    var fn_ptr = f
+    return Pointer(to=fn_ptr).unsafe_bitcast[Optional[MutExternalPointer[NoneType]]]()[]
+
+
 comptime _VARIADIC_ARGS_ON_STACK = CompilationTarget.is_apple_silicon()
 """Whether C passes variadic arguments on the stack instead of in registers.
 

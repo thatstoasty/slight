@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
-from std.ffi import c_char, c_int, c_uint
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from std.ffi import c_char, c_int, c_uint, external_call
 
 
 comptime SQLITE_TRACE_STMT: c_uint = 1
@@ -45,9 +45,12 @@ def sqlite3_trace(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_trace`.
     """
-    guard case .some(func) = sqlite()._sqlite3_trace else:
-        raise FunctionUnavailableError("sqlite3_trace")
-    return func(db, xTrace, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_trace", Optional[MutExternalPointer[NoneType]]](db, xTrace, pArg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_trace else:
+            raise FunctionUnavailableError("sqlite3_trace")
+        return func(db, xTrace, pArg)
 
 
 def sqlite3_trace_v2(
@@ -73,4 +76,7 @@ def sqlite3_trace_v2(
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_trace_v2(db, uMask, xCallback, pCtx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_trace_v2", c_int](db, uMask, xCallback, pCtx)
+    else:
+        return sqlite()._sqlite3_trace_v2(db, uMask, xCallback, pCtx)

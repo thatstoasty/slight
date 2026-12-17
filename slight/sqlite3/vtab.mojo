@@ -4,12 +4,13 @@ from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import (
     _VARIADIC_ARGS_ON_STACK,
     _VARIADIC_PAD,
+    SQLITE_LINK_STATIC,
     FunctionUnavailableError,
     ImmExternalPointer,
     MutExternalPointer,
 )
 from slight.sqlite3.value import ResultDestructorFn, sqlite3_value
-from std.ffi import c_char, c_int, c_uchar
+from std.ffi import c_char, c_int, c_uchar, external_call
 
 
 comptime SQLITE_INDEX_SCAN_UNIQUE: c_int = 1
@@ -321,9 +322,12 @@ def sqlite3_create_module_v2(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_module_v2`.
     """
-    guard case .some(func) = sqlite()._sqlite3_create_module_v2 else:
-        raise FunctionUnavailableError("sqlite3_create_module_v2")
-    return func(db, zName, p, pClientData, destructor_callback)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_create_module_v2", c_int](db, zName, p, pClientData, destructor_callback)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_create_module_v2 else:
+            raise FunctionUnavailableError("sqlite3_create_module_v2")
+        return func(db, zName, p, pClientData, destructor_callback)
 
 
 def sqlite3_vtab_config(db: MutPointer[sqlite3_connection, _], op: c_int) raises FunctionUnavailableError -> c_int:
@@ -345,9 +349,12 @@ def sqlite3_vtab_config(db: MutPointer[sqlite3_connection, _], op: c_int) raises
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_config`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_config else:
-        raise FunctionUnavailableError("sqlite3_vtab_config")
-    return func(db, op)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_config", c_int, num_fixed_args=2](db, op)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_config else:
+            raise FunctionUnavailableError("sqlite3_vtab_config")
+        return func(db, op)
 
 
 def sqlite3_vtab_config(
@@ -370,23 +377,26 @@ def sqlite3_vtab_config(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_config`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_config else:
-        raise FunctionUnavailableError("sqlite3_vtab_config")
-    comptime if _VARIADIC_ARGS_ON_STACK:
-        # C promotes a variadic `int` to an 8-byte stack slot on Apple ARM64.
-        return func(
-            db,
-            op,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            Int64(value),
-        )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_config", c_int, num_fixed_args=2](db, op, value)
     else:
-        return func(db, op, value)
+        guard case .some(func) = sqlite()._sqlite3_vtab_config else:
+            raise FunctionUnavailableError("sqlite3_vtab_config")
+        comptime if _VARIADIC_ARGS_ON_STACK:
+            # C promotes a variadic `int` to an 8-byte stack slot on Apple ARM64.
+            return func(
+                db,
+                op,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                _VARIADIC_PAD,
+                Int64(value),
+            )
+        else:
+            return func(db, op, value)
 
 
 def sqlite3_vtab_on_conflict(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
@@ -407,9 +417,12 @@ def sqlite3_vtab_on_conflict(db: MutPointer[sqlite3_connection, _]) raises Funct
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_on_conflict`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_on_conflict else:
-        raise FunctionUnavailableError("sqlite3_vtab_on_conflict")
-    return func(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_on_conflict", c_int](db)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_on_conflict else:
+            raise FunctionUnavailableError("sqlite3_vtab_on_conflict")
+        return func(db)
 
 
 def sqlite3_vtab_nochange(ctx: MutPointer[sqlite3_context, _]) raises FunctionUnavailableError -> c_int:
@@ -429,9 +442,12 @@ def sqlite3_vtab_nochange(ctx: MutPointer[sqlite3_context, _]) raises FunctionUn
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_nochange`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_nochange else:
-        raise FunctionUnavailableError("sqlite3_vtab_nochange")
-    return func(ctx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_nochange", c_int](ctx)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_nochange else:
+            raise FunctionUnavailableError("sqlite3_vtab_nochange")
+        return func(ctx)
 
 
 def sqlite3_vtab_collation(
@@ -454,9 +470,12 @@ def sqlite3_vtab_collation(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_collation`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_collation else:
-        raise FunctionUnavailableError("sqlite3_vtab_collation")
-    return func(pIdxInfo, iCons)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_collation", Optional[ImmExternalPointer[c_char]]](pIdxInfo, iCons)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_collation else:
+            raise FunctionUnavailableError("sqlite3_vtab_collation")
+        return func(pIdxInfo, iCons)
 
 
 def sqlite3_vtab_distinct(pIdxInfo: MutPointer[sqlite3_index_info, _]) raises FunctionUnavailableError -> c_int:
@@ -476,9 +495,12 @@ def sqlite3_vtab_distinct(pIdxInfo: MutPointer[sqlite3_index_info, _]) raises Fu
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_distinct`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_distinct else:
-        raise FunctionUnavailableError("sqlite3_vtab_distinct")
-    return func(pIdxInfo)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_distinct", c_int](pIdxInfo)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_distinct else:
+            raise FunctionUnavailableError("sqlite3_vtab_distinct")
+        return func(pIdxInfo)
 
 
 def sqlite3_vtab_in(
@@ -501,9 +523,12 @@ def sqlite3_vtab_in(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_in`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_in else:
-        raise FunctionUnavailableError("sqlite3_vtab_in")
-    return func(pIdxInfo, iCons, bHandle)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_in", c_int](pIdxInfo, iCons, bHandle)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_in else:
+            raise FunctionUnavailableError("sqlite3_vtab_in")
+        return func(pIdxInfo, iCons, bHandle)
 
 
 def sqlite3_vtab_in_first(
@@ -522,9 +547,12 @@ def sqlite3_vtab_in_first(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_in_first`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_in_first else:
-        raise FunctionUnavailableError("sqlite3_vtab_in_first")
-    return func(pVal, ppOut)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_in_first", c_int](pVal, ppOut)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_in_first else:
+            raise FunctionUnavailableError("sqlite3_vtab_in_first")
+        return func(pVal, ppOut)
 
 
 def sqlite3_vtab_in_next(
@@ -543,9 +571,12 @@ def sqlite3_vtab_in_next(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_in_next`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_in_next else:
-        raise FunctionUnavailableError("sqlite3_vtab_in_next")
-    return func(pVal, ppOut)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_in_next", c_int](pVal, ppOut)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_in_next else:
+            raise FunctionUnavailableError("sqlite3_vtab_in_next")
+        return func(pVal, ppOut)
 
 
 def sqlite3_vtab_rhs_value(
@@ -566,9 +597,12 @@ def sqlite3_vtab_rhs_value(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_vtab_rhs_value`.
     """
-    guard case .some(func) = sqlite()._sqlite3_vtab_rhs_value else:
-        raise FunctionUnavailableError("sqlite3_vtab_rhs_value")
-    return func(pIdxInfo, iCons, ppVal)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_vtab_rhs_value", c_int](pIdxInfo, iCons, ppVal)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_vtab_rhs_value else:
+            raise FunctionUnavailableError("sqlite3_vtab_rhs_value")
+        return func(pIdxInfo, iCons, ppVal)
 
 
 def sqlite3_declare_vtab(
@@ -595,6 +629,9 @@ def sqlite3_declare_vtab(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_declare_vtab`.
     """
-    guard case .some(func) = sqlite()._sqlite3_declare_vtab else:
-        raise FunctionUnavailableError("sqlite3_declare_vtab")
-    return func(db, zSQL)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_declare_vtab", c_int](db, zSQL)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_declare_vtab else:
+            raise FunctionUnavailableError("sqlite3_declare_vtab")
+        return func(db, zSQL)

@@ -1,8 +1,8 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
 from slight.sqlite3.value import sqlite3_value
-from std.ffi import c_char, c_int, c_uchar
+from std.ffi import c_char, c_int, c_uchar, external_call
 
 
 comptime SQLITE_SESSION_OBJCONFIG_SIZE: c_int = 1
@@ -106,9 +106,12 @@ def sqlite3session_create(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_create`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_create else:
-        raise FunctionUnavailableError("sqlite3session_create")
-    return func(db, zDb, ppSession)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_create", c_int](db, zDb, ppSession)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_create else:
+            raise FunctionUnavailableError("sqlite3session_create")
+        return func(db, zDb, ppSession)
 
 
 def sqlite3session_delete(
@@ -122,9 +125,12 @@ def sqlite3session_delete(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_delete`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_delete else:
-        raise FunctionUnavailableError("sqlite3session_delete")
-    _ = func(pSession)
+    comptime if SQLITE_LINK_STATIC:
+        _ = external_call["sqlite3session_delete", NoneType](pSession)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_delete else:
+            raise FunctionUnavailableError("sqlite3session_delete")
+        _ = func(pSession)
 
 
 def sqlite3session_attach(
@@ -143,9 +149,12 @@ def sqlite3session_attach(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_attach`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_attach else:
-        raise FunctionUnavailableError("sqlite3session_attach")
-    return func(pSession, zTab)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_attach", c_int](pSession, zTab)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_attach else:
+            raise FunctionUnavailableError("sqlite3session_attach")
+        return func(pSession, zTab)
 
 
 def sqlite3session_enable(
@@ -164,9 +173,12 @@ def sqlite3session_enable(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_enable`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_enable else:
-        raise FunctionUnavailableError("sqlite3session_enable")
-    return func(pSession, bEnable)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_enable", c_int](pSession, bEnable)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_enable else:
+            raise FunctionUnavailableError("sqlite3session_enable")
+        return func(pSession, bEnable)
 
 
 def sqlite3session_indirect(
@@ -185,9 +197,12 @@ def sqlite3session_indirect(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_indirect`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_indirect else:
-        raise FunctionUnavailableError("sqlite3session_indirect")
-    return func(pSession, bIndirect)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_indirect", c_int](pSession, bIndirect)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_indirect else:
+            raise FunctionUnavailableError("sqlite3session_indirect")
+        return func(pSession, bIndirect)
 
 
 def sqlite3session_isempty(
@@ -204,9 +219,12 @@ def sqlite3session_isempty(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_isempty`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_isempty else:
-        raise FunctionUnavailableError("sqlite3session_isempty")
-    return func(pSession)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_isempty", c_int](pSession)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_isempty else:
+            raise FunctionUnavailableError("sqlite3session_isempty")
+        return func(pSession)
 
 
 def sqlite3session_changeset(
@@ -227,9 +245,12 @@ def sqlite3session_changeset(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_changeset`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_changeset else:
-        raise FunctionUnavailableError("sqlite3session_changeset")
-    return func(pSession, pnChangeSet, ppChangeSet)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_changeset", c_int](pSession, pnChangeSet, ppChangeSet)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_changeset else:
+            raise FunctionUnavailableError("sqlite3session_changeset")
+        return func(pSession, pnChangeSet, ppChangeSet)
 
 
 def sqlite3session_patchset(
@@ -250,9 +271,12 @@ def sqlite3session_patchset(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_patchset`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_patchset else:
-        raise FunctionUnavailableError("sqlite3session_patchset")
-    return func(pSession, pnPatchset, ppPatchset)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_patchset", c_int](pSession, pnPatchset, ppPatchset)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_patchset else:
+            raise FunctionUnavailableError("sqlite3session_patchset")
+        return func(pSession, pnPatchset, ppPatchset)
 
 
 def sqlite3session_diff(
@@ -275,9 +299,12 @@ def sqlite3session_diff(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_diff`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_diff else:
-        raise FunctionUnavailableError("sqlite3session_diff")
-    return func(pSession, zFromDb, zTbl, pzErrMsg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_diff", c_int](pSession, zFromDb, zTbl, pzErrMsg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_diff else:
+            raise FunctionUnavailableError("sqlite3session_diff")
+        return func(pSession, zFromDb, zTbl, pzErrMsg)
 
 
 def sqlite3session_table_filter(
@@ -295,9 +322,12 @@ def sqlite3session_table_filter(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_table_filter`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_table_filter else:
-        raise FunctionUnavailableError("sqlite3session_table_filter")
-    _ = func(pSession, xFilter, pCtx)
+    comptime if SQLITE_LINK_STATIC:
+        _ = external_call["sqlite3session_table_filter", NoneType](pSession, xFilter, pCtx)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_table_filter else:
+            raise FunctionUnavailableError("sqlite3session_table_filter")
+        _ = func(pSession, xFilter, pCtx)
 
 
 def sqlite3session_object_config(
@@ -318,9 +348,12 @@ def sqlite3session_object_config(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_object_config`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_object_config else:
-        raise FunctionUnavailableError("sqlite3session_object_config")
-    return func(pSession, op, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_object_config", c_int](pSession, op, pArg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_object_config else:
+            raise FunctionUnavailableError("sqlite3session_object_config")
+        return func(pSession, op, pArg)
 
 
 def sqlite3session_changeset_size(
@@ -337,9 +370,12 @@ def sqlite3session_changeset_size(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_changeset_size`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_changeset_size else:
-        raise FunctionUnavailableError("sqlite3session_changeset_size")
-    return func(pSession)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_changeset_size", Int64](pSession)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_changeset_size else:
+            raise FunctionUnavailableError("sqlite3session_changeset_size")
+        return func(pSession)
 
 
 def sqlite3session_memory_used(
@@ -356,9 +392,12 @@ def sqlite3session_memory_used(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3session_memory_used`.
     """
-    guard case .some(func) = sqlite()._sqlite3session_memory_used else:
-        raise FunctionUnavailableError("sqlite3session_memory_used")
-    return func(pSession)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3session_memory_used", Int64](pSession)
+    else:
+        guard case .some(func) = sqlite()._sqlite3session_memory_used else:
+            raise FunctionUnavailableError("sqlite3session_memory_used")
+        return func(pSession)
 
 
 def sqlite3changeset_start_v2(
@@ -381,9 +420,12 @@ def sqlite3changeset_start_v2(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_start_v2`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_start_v2 else:
-        raise FunctionUnavailableError("sqlite3changeset_start_v2")
-    return func(pp, nChangeSet, pChangeSet, flags)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_start_v2", c_int](pp, nChangeSet, pChangeSet, flags)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_start_v2 else:
+            raise FunctionUnavailableError("sqlite3changeset_start_v2")
+        return func(pp, nChangeSet, pChangeSet, flags)
 
 
 def sqlite3changeset_next(
@@ -400,9 +442,12 @@ def sqlite3changeset_next(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_next`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_next else:
-        raise FunctionUnavailableError("sqlite3changeset_next")
-    return func(pIter)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_next", c_int](pIter)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_next else:
+            raise FunctionUnavailableError("sqlite3changeset_next")
+        return func(pIter)
 
 
 def sqlite3changeset_op(
@@ -427,9 +472,12 @@ def sqlite3changeset_op(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_op`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_op else:
-        raise FunctionUnavailableError("sqlite3changeset_op")
-    return func(pIter, pzTab, pnCol, pOp, pbIndirect)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_op", c_int](pIter, pzTab, pnCol, pOp, pbIndirect)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_op else:
+            raise FunctionUnavailableError("sqlite3changeset_op")
+        return func(pIter, pzTab, pnCol, pOp, pbIndirect)
 
 
 def sqlite3changeset_pk(
@@ -450,9 +498,12 @@ def sqlite3changeset_pk(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_pk`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_pk else:
-        raise FunctionUnavailableError("sqlite3changeset_pk")
-    return func(pIter, pabPK, pnCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_pk", c_int](pIter, pabPK, pnCol)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_pk else:
+            raise FunctionUnavailableError("sqlite3changeset_pk")
+        return func(pIter, pabPK, pnCol)
 
 
 def sqlite3changeset_old(
@@ -473,9 +524,12 @@ def sqlite3changeset_old(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_old`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_old else:
-        raise FunctionUnavailableError("sqlite3changeset_old")
-    return func(pIter, iVal, ppValue)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_old", c_int](pIter, iVal, ppValue)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_old else:
+            raise FunctionUnavailableError("sqlite3changeset_old")
+        return func(pIter, iVal, ppValue)
 
 
 def sqlite3changeset_new(
@@ -496,9 +550,12 @@ def sqlite3changeset_new(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_new`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_new else:
-        raise FunctionUnavailableError("sqlite3changeset_new")
-    return func(pIter, iVal, ppValue)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_new", c_int](pIter, iVal, ppValue)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_new else:
+            raise FunctionUnavailableError("sqlite3changeset_new")
+        return func(pIter, iVal, ppValue)
 
 
 def sqlite3changeset_conflict(
@@ -519,9 +576,12 @@ def sqlite3changeset_conflict(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_conflict`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_conflict else:
-        raise FunctionUnavailableError("sqlite3changeset_conflict")
-    return func(pIter, iVal, ppValue)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_conflict", c_int](pIter, iVal, ppValue)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_conflict else:
+            raise FunctionUnavailableError("sqlite3changeset_conflict")
+        return func(pIter, iVal, ppValue)
 
 
 def sqlite3changeset_fk_conflicts(
@@ -540,9 +600,12 @@ def sqlite3changeset_fk_conflicts(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_fk_conflicts`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_fk_conflicts else:
-        raise FunctionUnavailableError("sqlite3changeset_fk_conflicts")
-    return func(pIter, pnOut)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_fk_conflicts", c_int](pIter, pnOut)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_fk_conflicts else:
+            raise FunctionUnavailableError("sqlite3changeset_fk_conflicts")
+        return func(pIter, pnOut)
 
 
 def sqlite3changeset_finalize(
@@ -559,9 +622,12 @@ def sqlite3changeset_finalize(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_finalize`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_finalize else:
-        raise FunctionUnavailableError("sqlite3changeset_finalize")
-    return func(pIter)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_finalize", c_int](pIter)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_finalize else:
+            raise FunctionUnavailableError("sqlite3changeset_finalize")
+        return func(pIter)
 
 
 def sqlite3changeset_invert(
@@ -584,9 +650,12 @@ def sqlite3changeset_invert(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_invert`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_invert else:
-        raise FunctionUnavailableError("sqlite3changeset_invert")
-    return func(nIn, pIn, pnOut, ppOut)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_invert", c_int](nIn, pIn, pnOut, ppOut)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_invert else:
+            raise FunctionUnavailableError("sqlite3changeset_invert")
+        return func(nIn, pIn, pnOut, ppOut)
 
 
 def sqlite3changeset_concat(
@@ -613,9 +682,12 @@ def sqlite3changeset_concat(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_concat`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_concat else:
-        raise FunctionUnavailableError("sqlite3changeset_concat")
-    return func(nA, pA, nB, pB, pnOut, ppOut)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_concat", c_int](nA, pA, nB, pB, pnOut, ppOut)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_concat else:
+            raise FunctionUnavailableError("sqlite3changeset_concat")
+        return func(nA, pA, nB, pB, pnOut, ppOut)
 
 
 def sqlite3changegroup_new(
@@ -632,9 +704,12 @@ def sqlite3changegroup_new(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_new`.
     """
-    guard case .some(func) = sqlite()._sqlite3changegroup_new else:
-        raise FunctionUnavailableError("sqlite3changegroup_new")
-    return func(pp)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changegroup_new", c_int](pp)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changegroup_new else:
+            raise FunctionUnavailableError("sqlite3changegroup_new")
+        return func(pp)
 
 
 def sqlite3changegroup_add(
@@ -655,9 +730,12 @@ def sqlite3changegroup_add(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_add`.
     """
-    guard case .some(func) = sqlite()._sqlite3changegroup_add else:
-        raise FunctionUnavailableError("sqlite3changegroup_add")
-    return func(pGrp, nData, pData)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changegroup_add", c_int](pGrp, nData, pData)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changegroup_add else:
+            raise FunctionUnavailableError("sqlite3changegroup_add")
+        return func(pGrp, nData, pData)
 
 
 def sqlite3changegroup_output(
@@ -678,9 +756,12 @@ def sqlite3changegroup_output(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_output`.
     """
-    guard case .some(func) = sqlite()._sqlite3changegroup_output else:
-        raise FunctionUnavailableError("sqlite3changegroup_output")
-    return func(pGrp, pnData, ppData)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changegroup_output", c_int](pGrp, pnData, ppData)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changegroup_output else:
+            raise FunctionUnavailableError("sqlite3changegroup_output")
+        return func(pGrp, pnData, ppData)
 
 
 def sqlite3changegroup_delete(
@@ -694,9 +775,12 @@ def sqlite3changegroup_delete(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changegroup_delete`.
     """
-    guard case .some(func) = sqlite()._sqlite3changegroup_delete else:
-        raise FunctionUnavailableError("sqlite3changegroup_delete")
-    _ = func(pGrp)
+    comptime if SQLITE_LINK_STATIC:
+        _ = external_call["sqlite3changegroup_delete", NoneType](pGrp)
+    else:
+        guard case .some(func) = sqlite()._sqlite3changegroup_delete else:
+            raise FunctionUnavailableError("sqlite3changegroup_delete")
+        _ = func(pGrp)
 
 
 def sqlite3changeset_apply_v2(
@@ -729,6 +813,11 @@ def sqlite3changeset_apply_v2(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3changeset_apply_v2`.
     """
-    guard case .some(func) = sqlite()._sqlite3changeset_apply_v2 else:
-        raise FunctionUnavailableError("sqlite3changeset_apply_v2")
-    return func(db, nChangeSet, pChangeSet, xFilter, xConflict, pCtx, ppRebase, pnRebase, flags)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3changeset_apply_v2", c_int](
+            db, nChangeSet, pChangeSet, xFilter, xConflict, pCtx, ppRebase, pnRebase, flags
+        )
+    else:
+        guard case .some(func) = sqlite()._sqlite3changeset_apply_v2 else:
+            raise FunctionUnavailableError("sqlite3changeset_apply_v2")
+        return func(db, nChangeSet, pChangeSet, xFilter, xConflict, pCtx, ppRebase, pnRebase, flags)

@@ -551,11 +551,16 @@ __enum _ChangeValueKind(ImplicitlyCopyable):
     """The conflicting row's value (`sqlite3changeset_conflict`)."""
 
 
-struct ChangeSetItem(Movable):
+struct ChangeSetItem[origin: ImmOrigin = ImmUntrackedOrigin](Movable):
     """The change a changeset iterator is positioned on.
 
     Obtained from `ChangeSetIter.item()`, or passed to a `ConflictHandlerFn`. Values read from it
     are only valid until the iterator advances; copy them (e.g. with `String(value)`) to keep them.
+
+    Parameters:
+        origin: The iterator the item borrows from, so the iterator (which finalizes SQLite's
+            iterator when destroyed) outlives the item. Untracked for the item passed to a
+            `ConflictHandlerFn`, which SQLite owns for the duration of the callback.
     """
 
     var it: MutExternalPointer[sqlite3_changeset_iter]
@@ -833,7 +838,8 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
         """
         if self.it:
             return
-        var it = Optional[MutExternalPointer[sqlite3_changeset_iter]](None)
+
+        var maybe_it: Optional[MutExternalPointer[sqlite3_changeset_iter]] = None
         var flags = SQLITE_CHANGESETSTART_INVERT if self.invert else c_int(0)
         var bytes = self.changeset[].as_bytes()
 
@@ -841,14 +847,14 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
         # comment in `ChangeSet.concat`), so the changeset stays immutably borrowed.
         _check(
             sqlite3changeset_start_v2(
-                Pointer(to=it),
+                Pointer(to=maybe_it),
                 c_int(len(bytes)),
                 bytes.unsafe_ptr().unsafe_bitcast[NoneType]().unsafe_mut_cast[True](),
                 flags,
             ),
             "sqlite3changeset_start_v2",
         )
-        if not it:
+        guard case .some(it) = maybe_it else:
             raise SqliteError(SqliteResult.NO_MEM, String("sqlite3changeset_start_v2 returned no iterator"))
         self.it = it
 
@@ -888,7 +894,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
             return False
         raise SqliteError(rc, String("sqlite3changeset_next failed: ", rc))
 
-    def item(self) -> ChangeSetItem:
+    def item(self) -> ChangeSetItem[origin_of(self)]:
         """Returns the change the iterator is positioned on, without copying it.
 
         Call `next()` first. Use `item().to_owned()` to keep a copy.
@@ -896,7 +902,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
         Returns:
             The current change. It is only valid until the next call to `next()`.
         """
-        return ChangeSetItem(self.it.value())
+        return ChangeSetItem[origin_of(self)](self.it.value())
 
     def __iter__(mut self) -> BorrowedIterator[Self, origin_of(self)]:
         """Loops over the remaining changes, copying each one out.
@@ -995,11 +1001,7 @@ struct ChangeGroup(Movable):
             sqlite3changegroup_add(
                 self.group,
                 c_int(len(changeset)),
-                changeset.as_bytes()
-                .unsafe_ptr()
-                .unsafe_bitcast[NoneType]()
-                .unsafe_mut_cast[True]()
-                .unsafe_origin_cast[MutUntrackedOrigin](),
+                changeset.as_bytes().unsafe_ptr().unsafe_bitcast[NoneType]().unsafe_mut_cast[True](),
             ),
             "sqlite3changegroup_add",
         )

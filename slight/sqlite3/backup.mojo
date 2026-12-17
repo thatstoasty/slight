@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import MutExternalPointer
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, MutExternalPointer
+from std.ffi import c_char, c_int, external_call
 
 
 struct sqlite3_backup(Movable):
@@ -38,12 +38,20 @@ def sqlite3_backup_init(
     Returns:
         Backup handle, or None on error.
     """
-    return sqlite()._sqlite3_backup_init(
-        pDest,
-        zDestName,
-        pSource,
-        zSourceName,
-    )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_backup_init", Optional[MutExternalPointer[sqlite3_backup]]](
+            pDest,
+            zDestName,
+            pSource,
+            zSourceName,
+        )
+    else:
+        return sqlite()._sqlite3_backup_init(
+            pDest,
+            zDestName,
+            pSource,
+            zSourceName,
+        )
 
 
 def sqlite3_backup_step(p: MutPointer[sqlite3_backup, _], nPage: c_int) -> c_int:
@@ -61,7 +69,10 @@ def sqlite3_backup_step(p: MutPointer[sqlite3_backup, _], nPage: c_int) -> c_int
     Returns:
         SQLITE_OK if complete, SQLITE_DONE if more to do, or error code.
     """
-    return sqlite()._sqlite3_backup_step(p, nPage)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_backup_step", c_int](p, nPage)
+    else:
+        return sqlite()._sqlite3_backup_step(p, nPage)
 
 
 def sqlite3_backup_finish(p: MutPointer[sqlite3_backup, _]) -> c_int:
@@ -77,7 +88,10 @@ def sqlite3_backup_finish(p: MutPointer[sqlite3_backup, _]) -> c_int:
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_backup_finish(p)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_backup_finish", c_int](p)
+    else:
+        return sqlite()._sqlite3_backup_finish(p)
 
 
 def sqlite3_backup_remaining(p: MutPointer[sqlite3_backup, _]) -> c_int:
@@ -93,7 +107,10 @@ def sqlite3_backup_remaining(p: MutPointer[sqlite3_backup, _]) -> c_int:
     Returns:
         Number of pages remaining to backup.
     """
-    return sqlite()._sqlite3_backup_remaining(p)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_backup_remaining", c_int](p)
+    else:
+        return sqlite()._sqlite3_backup_remaining(p)
 
 
 def sqlite3_backup_pagecount(p: MutPointer[sqlite3_backup, _]) -> c_int:
@@ -110,4 +127,7 @@ def sqlite3_backup_pagecount(p: MutPointer[sqlite3_backup, _]) -> c_int:
     Returns:
         Total number of pages in source database.
     """
-    return sqlite()._sqlite3_backup_pagecount(p)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_backup_pagecount", c_int](p)
+    else:
+        return sqlite()._sqlite3_backup_pagecount(p)

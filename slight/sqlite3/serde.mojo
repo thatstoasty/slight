@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, MutExternalPointer
-from std.ffi import c_char, c_int, c_uchar, c_uint
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
+from std.ffi import c_char, c_int, c_uchar, c_uint, external_call
 
 
 comptime SQLITE_SERIALIZE_NOCOPY: c_uint = 0x0001
@@ -47,9 +47,12 @@ def sqlite3_serialize(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_serialize`.
     """
-    guard case .some(func) = sqlite()._sqlite3_serialize else:
-        raise FunctionUnavailableError("sqlite3_serialize")
-    return func(db, zSchema, piSize, mFlags)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_serialize", Optional[MutExternalPointer[c_uchar]]](db, zSchema, piSize, mFlags)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_serialize else:
+            raise FunctionUnavailableError("sqlite3_serialize")
+        return func(db, zSchema, piSize, mFlags)
 
 
 def sqlite3_deserialize(
@@ -84,6 +87,9 @@ def sqlite3_deserialize(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_deserialize`.
     """
-    guard case .some(func) = sqlite()._sqlite3_deserialize else:
-        raise FunctionUnavailableError("sqlite3_deserialize")
-    return func(db, zSchema, pData, szDb, szBuf, mFlags)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_deserialize", c_int](db, zSchema, pData, szDb, szBuf, mFlags)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_deserialize else:
+            raise FunctionUnavailableError("sqlite3_deserialize")
+        return func(db, zSchema, pData, szDb, szBuf, mFlags)

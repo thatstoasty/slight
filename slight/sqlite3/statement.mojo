@@ -1,8 +1,8 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
 from slight.sqlite3.value import ResultDestructorFn, sqlite3_value
-from std.ffi import c_char, c_int, c_uchar, c_uint
+from std.ffi import c_char, c_int, c_uchar, c_uint, external_call
 
 
 struct sqlite3_stmt(Movable):
@@ -55,7 +55,10 @@ def sqlite3_prepare_v2[
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_prepare_v2(db, zSql, nByte, ppStmt, pzTail)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_prepare_v2", c_int](db, zSql, nByte, ppStmt, pzTail)
+    else:
+        return sqlite()._sqlite3_prepare_v2(db, zSql, nByte, ppStmt, pzTail)
 
 
 def sqlite3_prepare_v3(
@@ -89,7 +92,10 @@ def sqlite3_prepare_v3(
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_prepare_v3(db, zSql, nByte, prepFlags, ppStmt, pzTail)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_prepare_v3", c_int](db, zSql, nByte, prepFlags, ppStmt, pzTail)
+    else:
+        return sqlite()._sqlite3_prepare_v3(db, zSql, nByte, prepFlags, ppStmt, pzTail)
 
 
 def sqlite3_sql(pStmt: ImmPointer[sqlite3_stmt, _]) -> Optional[ImmExternalPointer[c_char]]:
@@ -105,7 +111,10 @@ def sqlite3_sql(pStmt: ImmPointer[sqlite3_stmt, _]) -> Optional[ImmExternalPoint
     Returns:
         Pointer to the SQL text used to create the statement.
     """
-    return sqlite()._sqlite3_sql(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_sql", Optional[ImmExternalPointer[c_char]]](pStmt)
+    else:
+        return sqlite()._sqlite3_sql(pStmt)
 
 
 def sqlite3_expanded_sql(pStmt: ImmPointer[sqlite3_stmt, _]) -> Optional[MutExternalPointer[c_char]]:
@@ -121,7 +130,10 @@ def sqlite3_expanded_sql(pStmt: ImmPointer[sqlite3_stmt, _]) -> Optional[MutExte
     Returns:
         Pointer to the expanded SQL text, or None if out of memory.
     """
-    return sqlite()._sqlite3_expanded_sql(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_expanded_sql", Optional[MutExternalPointer[c_char]]](pStmt)
+    else:
+        return sqlite()._sqlite3_expanded_sql(pStmt)
 
 
 def sqlite3_stmt_readonly(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
@@ -138,7 +150,10 @@ def sqlite3_stmt_readonly(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
     Returns:
         Non-zero if the statement is read-only, zero if it writes.
     """
-    return sqlite()._sqlite3_stmt_readonly(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_stmt_readonly", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_stmt_readonly(pStmt)
 
 
 def sqlite3_stmt_isexplain(pStmt: ImmPointer[sqlite3_stmt, _]) raises FunctionUnavailableError -> c_int:
@@ -157,9 +172,12 @@ def sqlite3_stmt_isexplain(pStmt: ImmPointer[sqlite3_stmt, _]) raises FunctionUn
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_stmt_isexplain`.
     """
-    guard case .some(func) = sqlite()._sqlite3_stmt_isexplain else:
-        raise FunctionUnavailableError("sqlite3_stmt_isexplain")
-    return func(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_stmt_isexplain", c_int](pStmt)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_stmt_isexplain else:
+            raise FunctionUnavailableError("sqlite3_stmt_isexplain")
+        return func(pStmt)
 
 
 def sqlite3_stmt_busy(pStmt: Optional[MutPointer[sqlite3_stmt, _]]) -> c_int:
@@ -176,7 +194,10 @@ def sqlite3_stmt_busy(pStmt: Optional[MutPointer[sqlite3_stmt, _]]) -> c_int:
     Returns:
         Non-zero if the statement is busy, zero otherwise.
     """
-    return sqlite()._sqlite3_stmt_busy(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_stmt_busy", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_stmt_busy(pStmt)
 
 
 def sqlite3_bind_blob64(
@@ -203,7 +224,10 @@ def sqlite3_bind_blob64(
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_bind_blob64(pStmt, idx, value, n, destructor_callback)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_blob64", c_int](pStmt, idx, value, n, destructor_callback)
+    else:
+        return sqlite()._sqlite3_bind_blob64(pStmt, idx, value, n, destructor_callback)
 
 
 def sqlite3_bind_double(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: Float64) -> c_int:
@@ -220,7 +244,10 @@ def sqlite3_bind_double(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: F
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_bind_double(pStmt, idx, value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_double", c_int](pStmt, idx, value)
+    else:
+        return sqlite()._sqlite3_bind_double(pStmt, idx, value)
 
 
 def sqlite3_bind_int64(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: Int64) -> c_int:
@@ -237,7 +264,10 @@ def sqlite3_bind_int64(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: In
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_bind_int64(pStmt, idx, value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_int64", c_int](pStmt, idx, value)
+    else:
+        return sqlite()._sqlite3_bind_int64(pStmt, idx, value)
 
 
 def sqlite3_bind_null(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int) -> c_int:
@@ -253,7 +283,10 @@ def sqlite3_bind_null(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int) -> c_int:
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_bind_null(pStmt, idx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_null", c_int](pStmt, idx)
+    else:
+        return sqlite()._sqlite3_bind_null(pStmt, idx)
 
 
 def sqlite3_bind_text64(
@@ -283,7 +316,10 @@ def sqlite3_bind_text64(
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_bind_text64(pStmt, idx, value, n, destructor_callback, encoding)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_text64", c_int](pStmt, idx, value, n, destructor_callback, encoding)
+    else:
+        return sqlite()._sqlite3_bind_text64(pStmt, idx, value, n, destructor_callback, encoding)
 
 
 def sqlite3_bind_pointer(
@@ -314,15 +350,24 @@ def sqlite3_bind_pointer(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_bind_pointer`.
     """
-    guard case .some(func) = sqlite()._sqlite3_bind_pointer else:
-        raise FunctionUnavailableError("sqlite3_bind_pointer")
-    return func(
-        pStmt,
-        idx,
-        value,
-        typeStr,
-        destructor_callback,
-    )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_pointer", c_int](
+            pStmt,
+            idx,
+            value,
+            typeStr,
+            destructor_callback,
+        )
+    else:
+        guard case .some(func) = sqlite()._sqlite3_bind_pointer else:
+            raise FunctionUnavailableError("sqlite3_bind_pointer")
+        return func(
+            pStmt,
+            idx,
+            value,
+            typeStr,
+            destructor_callback,
+        )
 
 
 def sqlite3_bind_zeroblob(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, n: c_int) -> c_int:
@@ -341,7 +386,10 @@ def sqlite3_bind_zeroblob(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, n: c_i
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_bind_zeroblob(pStmt, idx, n)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_zeroblob", c_int](pStmt, idx, n)
+    else:
+        return sqlite()._sqlite3_bind_zeroblob(pStmt, idx, n)
 
 
 def sqlite3_bind_parameter_count(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
@@ -357,7 +405,10 @@ def sqlite3_bind_parameter_count(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
     Returns:
         The number of SQL parameters in the prepared statement.
     """
-    return sqlite()._sqlite3_bind_parameter_count(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_parameter_count", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_bind_parameter_count(pStmt)
 
 
 def sqlite3_bind_parameter_name(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int) -> Optional[ImmExternalPointer[c_char]]:
@@ -376,7 +427,10 @@ def sqlite3_bind_parameter_name(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int) 
     Returns:
         Pointer to parameter name, or None if no name or invalid index.
     """
-    return sqlite()._sqlite3_bind_parameter_name(pStmt, idx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_parameter_name", Optional[ImmExternalPointer[c_char]]](pStmt, idx)
+    else:
+        return sqlite()._sqlite3_bind_parameter_name(pStmt, idx)
 
 
 def sqlite3_bind_parameter_index(pStmt: ImmPointer[sqlite3_stmt, _], zName: ImmPointer[c_char, _]) -> c_int:
@@ -393,7 +447,10 @@ def sqlite3_bind_parameter_index(pStmt: ImmPointer[sqlite3_stmt, _], zName: ImmP
     Returns:
         Index of the parameter (1-based), or 0 if not found.
     """
-    return sqlite()._sqlite3_bind_parameter_index(pStmt, zName)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_bind_parameter_index", c_int](pStmt, zName)
+    else:
+        return sqlite()._sqlite3_bind_parameter_index(pStmt, zName)
 
 
 def sqlite3_clear_bindings(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
@@ -409,7 +466,10 @@ def sqlite3_clear_bindings(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_clear_bindings(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_clear_bindings", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_clear_bindings(pStmt)
 
 
 def sqlite3_column_count(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
@@ -425,7 +485,10 @@ def sqlite3_column_count(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
     Returns:
         The number of columns in the result set.
     """
-    return sqlite()._sqlite3_column_count(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_count", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_column_count(pStmt)
 
 
 def sqlite3_column_name(pStmt: ImmPointer[sqlite3_stmt, _], N: c_int) -> Optional[ImmExternalPointer[c_char]]:
@@ -443,7 +506,10 @@ def sqlite3_column_name(pStmt: ImmPointer[sqlite3_stmt, _], N: c_int) -> Optiona
     Returns:
         Pointer to the column name.
     """
-    return sqlite()._sqlite3_column_name(pStmt, N)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_name", Optional[ImmExternalPointer[c_char]]](pStmt, N)
+    else:
+        return sqlite()._sqlite3_column_name(pStmt, N)
 
 
 def sqlite3_column_database_name(
@@ -466,9 +532,12 @@ def sqlite3_column_database_name(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_database_name`.
     """
-    guard case .some(func) = sqlite()._sqlite3_column_database_name else:
-        raise FunctionUnavailableError("sqlite3_column_database_name")
-    return func(pStmt, idx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_database_name", Optional[ImmExternalPointer[c_char]]](pStmt, idx)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_column_database_name else:
+            raise FunctionUnavailableError("sqlite3_column_database_name")
+        return func(pStmt, idx)
 
 
 def sqlite3_column_table_name(
@@ -494,9 +563,12 @@ def sqlite3_column_table_name(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_table_name`.
     """
-    guard case .some(func) = sqlite()._sqlite3_column_table_name else:
-        raise FunctionUnavailableError("sqlite3_column_table_name")
-    return func(pStmt, idx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_table_name", Optional[ImmExternalPointer[c_char]]](pStmt, idx)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_column_table_name else:
+            raise FunctionUnavailableError("sqlite3_column_table_name")
+        return func(pStmt, idx)
 
 
 def sqlite3_column_origin_name(
@@ -522,9 +594,12 @@ def sqlite3_column_origin_name(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_origin_name`.
     """
-    guard case .some(func) = sqlite()._sqlite3_column_origin_name else:
-        raise FunctionUnavailableError("sqlite3_column_origin_name")
-    return func(pStmt, idx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_origin_name", Optional[ImmExternalPointer[c_char]]](pStmt, idx)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_column_origin_name else:
+            raise FunctionUnavailableError("sqlite3_column_origin_name")
+        return func(pStmt, idx)
 
 
 def sqlite3_column_decltype(
@@ -549,9 +624,12 @@ def sqlite3_column_decltype(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_column_decltype`.
     """
-    guard case .some(func) = sqlite()._sqlite3_column_decltype else:
-        raise FunctionUnavailableError("sqlite3_column_decltype")
-    return func(pStmt, idx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_decltype", Optional[ImmExternalPointer[c_char]]](pStmt, idx)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_column_decltype else:
+            raise FunctionUnavailableError("sqlite3_column_decltype")
+        return func(pStmt, idx)
 
 
 def sqlite3_step(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
@@ -572,7 +650,10 @@ def sqlite3_step(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
         SQLITE_ROW if a row is ready, SQLITE_DONE if execution is complete,
         or an error code if an error occurred.
     """
-    return sqlite()._sqlite3_step(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_step", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_step(pStmt)
 
 
 def sqlite3_column_blob(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Optional[ImmExternalPointer[NoneType]]:
@@ -589,7 +670,10 @@ def sqlite3_column_blob(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Opti
     Returns:
         Pointer to the BLOB data, or None if the column is NULL.
     """
-    return sqlite()._sqlite3_column_blob(pStmt, iCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_blob", Optional[ImmExternalPointer[NoneType]]](pStmt, iCol)
+    else:
+        return sqlite()._sqlite3_column_blob(pStmt, iCol)
 
 
 def sqlite3_column_double(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Float64:
@@ -606,7 +690,10 @@ def sqlite3_column_double(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Fl
     Returns:
         The column value as a double precision floating point number.
     """
-    return sqlite()._sqlite3_column_double(pStmt, iCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_double", Float64](pStmt, iCol)
+    else:
+        return sqlite()._sqlite3_column_double(pStmt, iCol)
 
 
 def sqlite3_column_int64(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Int64:
@@ -623,7 +710,10 @@ def sqlite3_column_int64(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Int
     Returns:
         The column value as a 64-bit signed integer.
     """
-    return sqlite()._sqlite3_column_int64(pStmt, iCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_int64", Int64](pStmt, iCol)
+    else:
+        return sqlite()._sqlite3_column_int64(pStmt, iCol)
 
 
 def sqlite3_column_text(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Optional[ImmExternalPointer[c_uchar]]:
@@ -640,7 +730,10 @@ def sqlite3_column_text(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Opti
     Returns:
         Pointer to the UTF-8 encoded text value of the column.
     """
-    return sqlite()._sqlite3_column_text(pStmt, iCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_text", Optional[ImmExternalPointer[c_uchar]]](pStmt, iCol)
+    else:
+        return sqlite()._sqlite3_column_text(pStmt, iCol)
 
 
 def sqlite3_column_value(
@@ -660,7 +753,10 @@ def sqlite3_column_value(
     Returns:
         Pointer to the sqlite3_value object for the column or None if the column is out of range or an OOM error occurs.
     """
-    return sqlite()._sqlite3_column_value(pStmt, iCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_value", Optional[MutExternalPointer[sqlite3_value]]](pStmt, iCol)
+    else:
+        return sqlite()._sqlite3_column_value(pStmt, iCol)
 
 
 def sqlite3_column_bytes(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> c_int:
@@ -678,7 +774,10 @@ def sqlite3_column_bytes(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> c_i
     Returns:
         Number of bytes in the BLOB or TEXT value or 0 if the column is NULL.
     """
-    return sqlite()._sqlite3_column_bytes(pStmt, iCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_bytes", c_int](pStmt, iCol)
+    else:
+        return sqlite()._sqlite3_column_bytes(pStmt, iCol)
 
 
 def sqlite3_column_type(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> c_int:
@@ -696,7 +795,10 @@ def sqlite3_column_type(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> c_in
     Returns:
         Datatype code (SQLITE_INTEGER, SQLITE_FLOAT, SQLITE_TEXT, SQLITE_BLOB, or SQLITE_NULL).
     """
-    return sqlite()._sqlite3_column_type(pStmt, iCol)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_column_type", c_int](pStmt, iCol)
+    else:
+        return sqlite()._sqlite3_column_type(pStmt, iCol)
 
 
 def sqlite3_finalize(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
@@ -713,7 +815,10 @@ def sqlite3_finalize(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
     Returns:
         SQLITE_OK on success, or an error code if the statement failed.
     """
-    return sqlite()._sqlite3_finalize(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_finalize", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_finalize(pStmt)
 
 
 def sqlite3_reset(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
@@ -731,7 +836,10 @@ def sqlite3_reset(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
         SQLITE_OK on success, or an error code if an error occurred during
         the most recent evaluation of the statement.
     """
-    return sqlite()._sqlite3_reset(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_reset", c_int](pStmt)
+    else:
+        return sqlite()._sqlite3_reset(pStmt)
 
 
 def sqlite3_expired(pStmt: Optional[MutPointer[sqlite3_stmt, _]]) raises FunctionUnavailableError -> c_int:
@@ -750,9 +858,12 @@ def sqlite3_expired(pStmt: Optional[MutPointer[sqlite3_stmt, _]]) raises Functio
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_expired`.
     """
-    guard case .some(func) = sqlite()._sqlite3_expired else:
-        raise FunctionUnavailableError("sqlite3_expired")
-    return func(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_expired", c_int](pStmt)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_expired else:
+            raise FunctionUnavailableError("sqlite3_expired")
+        return func(pStmt)
 
 
 def sqlite3_transfer_bindings(
@@ -773,9 +884,12 @@ def sqlite3_transfer_bindings(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_transfer_bindings`.
     """
-    guard case .some(func) = sqlite()._sqlite3_transfer_bindings else:
-        raise FunctionUnavailableError("sqlite3_transfer_bindings")
-    return func(fromStmt, toStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_transfer_bindings", c_int](fromStmt, toStmt)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_transfer_bindings else:
+            raise FunctionUnavailableError("sqlite3_transfer_bindings")
+        return func(fromStmt, toStmt)
 
 
 def sqlite3_stmt_status(pStmt: ImmPointer[sqlite3_stmt, _], op: c_int, resetFlg: c_int) -> c_int:
@@ -797,7 +911,10 @@ def sqlite3_stmt_status(pStmt: ImmPointer[sqlite3_stmt, _], op: c_int, resetFlg:
     Returns:
         Current value of the requested status counter.
     """
-    return sqlite()._sqlite3_stmt_status(pStmt, op, resetFlg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_stmt_status", c_int](pStmt, op, resetFlg)
+    else:
+        return sqlite()._sqlite3_stmt_status(pStmt, op, resetFlg)
 
 
 def sqlite3_db_handle(pStmt: Optional[MutPointer[sqlite3_stmt, _]]) -> Optional[MutExternalPointer[sqlite3_connection]]:
@@ -812,4 +929,7 @@ def sqlite3_db_handle(pStmt: Optional[MutPointer[sqlite3_stmt, _]]) -> Optional[
     Returns:
         Database connection handle that owns the statement, or None if the statement is invalid.
     """
-    return sqlite()._sqlite3_db_handle(pStmt)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_db_handle", Optional[MutExternalPointer[sqlite3_connection]]](pStmt)
+    else:
+        return sqlite()._sqlite3_db_handle(pStmt)

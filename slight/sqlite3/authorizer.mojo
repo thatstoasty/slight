@@ -1,7 +1,14 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import _NULL_PTR, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import (
+    _NULL_PTR,
+    SQLITE_LINK_STATIC,
+    FunctionUnavailableError,
+    ImmExternalPointer,
+    MutExternalPointer,
+    _c_fn_ptr,
+)
+from std.ffi import c_char, c_int, external_call
 
 
 comptime SQLITE_DENY: c_int = 1
@@ -125,9 +132,12 @@ def sqlite3_set_authorizer[
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_authorizer`.
     """
     var user_data = Optional[Pointer[NoneType, origin]](pUserData.value()) if pUserData else None
-    guard case .some(func) = sqlite()._sqlite3_set_authorizer else:
-        raise FunctionUnavailableError("sqlite3_set_authorizer")
-    return func(db, auth_callback, user_data)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_set_authorizer", c_int](db, _c_fn_ptr(auth_callback), user_data)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_set_authorizer else:
+            raise FunctionUnavailableError("sqlite3_set_authorizer")
+        return func(db, auth_callback, user_data)
 
 
 def sqlite3_remove_authorizer(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
@@ -148,6 +158,9 @@ def sqlite3_remove_authorizer(db: MutPointer[sqlite3_connection, _]) raises Func
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_authorizer`.
     """
-    guard case .some(func) = sqlite()._sqlite3_set_authorizer else:
-        raise FunctionUnavailableError("sqlite3_set_authorizer")
-    return func(db, _NULL_PTR, _NULL_PTR)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_set_authorizer", c_int](db, _NULL_PTR, _NULL_PTR)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_set_authorizer else:
+            raise FunctionUnavailableError("sqlite3_set_authorizer")
+        return func(db, _NULL_PTR, _NULL_PTR)

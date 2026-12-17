@@ -9,6 +9,7 @@ The library is chosen once per process, so this file sets `SQLITE_LIB_PATH`
 in `main` before anything touches SQLite, and must stay a separate test file.
 """
 from slight.connection import Connection
+from slight.sqlite3.types import SQLITE_LINK_STATIC
 from std import os
 from std.ffi import CompilationTarget
 from std.testing import TestSuite, assert_equal, assert_raises
@@ -18,7 +19,8 @@ comptime SYSTEM_SQLITE = "/usr/lib/libsqlite3.dylib"
 
 
 def test_library_without_optional_functions_is_usable() raises:
-    comptime if not CompilationTarget.is_macos():
+    # Static builds link SQLite into the binary, so there is no library to swap out.
+    comptime if not CompilationTarget.is_macos() or SQLITE_LINK_STATIC:
         return
 
     var db = Connection.open_in_memory()
@@ -27,7 +29,8 @@ def test_library_without_optional_functions_is_usable() raises:
 
 
 def test_missing_function_raises_instead_of_aborting() raises:
-    comptime if not CompilationTarget.is_macos():
+    # Static builds link SQLite into the binary, so there is no library to swap out.
+    comptime if not CompilationTarget.is_macos() or SQLITE_LINK_STATIC:
         return
 
     var db = Connection.open_in_memory()

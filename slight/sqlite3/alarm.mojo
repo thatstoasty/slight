@@ -1,6 +1,6 @@
 from slight.sqlite3.api import sqlite
-from slight.sqlite3.types import FunctionUnavailableError, MutExternalPointer
-from std.ffi import c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
+from std.ffi import c_int, external_call
 
 
 comptime MemoryAlarmCallbackFn = def(MutExternalPointer[NoneType], Int64, c_int) abi("C") thin
@@ -29,6 +29,9 @@ def sqlite3_memory_alarm(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_memory_alarm`.
     """
-    guard case .some(func) = sqlite()._sqlite3_memory_alarm else:
-        raise FunctionUnavailableError("sqlite3_memory_alarm")
-    return func(callback, arg, n)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_memory_alarm", c_int](callback, arg, n)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_memory_alarm else:
+            raise FunctionUnavailableError("sqlite3_memory_alarm")
+        return func(callback, arg, n)

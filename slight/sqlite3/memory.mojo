@@ -1,6 +1,6 @@
 from slight.sqlite3.api import sqlite
-from slight.sqlite3.types import MutExternalPointer
-from std.ffi import c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, MutExternalPointer
+from std.ffi import c_int, external_call
 
 
 comptime SQLITE_SHM_UNLOCK: c_int = 1
@@ -28,7 +28,10 @@ def sqlite3_malloc64(size: UInt64) -> Optional[MutExternalPointer[NoneType]]:
     Returns:
         Pointer to allocated memory, or None if allocation fails.
     """
-    return sqlite()._sqlite3_malloc64(size)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_malloc64", Optional[MutExternalPointer[NoneType]]](size)
+    else:
+        return sqlite()._sqlite3_malloc64(size)
 
 
 def sqlite3_free(ptr: MutExternalPointer[NoneType]):
@@ -41,7 +44,10 @@ def sqlite3_free(ptr: MutExternalPointer[NoneType]):
     Args:
         ptr: Pointer to memory to free.
     """
-    sqlite()._sqlite3_free(ptr)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_free", NoneType](ptr)
+    else:
+        sqlite()._sqlite3_free(ptr)
 
 
 def sqlite3_msize(ptr: MutExternalPointer[NoneType]) -> UInt64:
@@ -58,4 +64,7 @@ def sqlite3_msize(ptr: MutExternalPointer[NoneType]) -> UInt64:
     Returns:
         Size of the allocation in bytes.
     """
-    return sqlite()._sqlite3_msize(ptr)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_msize", UInt64](ptr)
+    else:
+        return sqlite()._sqlite3_msize(ptr)

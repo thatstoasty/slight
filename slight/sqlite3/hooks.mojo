@@ -1,8 +1,8 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
 from slight.sqlite3.value import sqlite3_value
-from std.ffi import c_char, c_int
+from std.ffi import c_char, c_int, external_call
 
 
 comptime SQLITE_CHECKPOINT_PASSIVE: c_int = 0
@@ -70,7 +70,10 @@ def sqlite3_update_hook(
         xCallback: Callback function to invoke on data changes, or `None` to clear.
         pArg: User data pointer passed to callback, or `None`.
     """
-    sqlite()._sqlite3_update_hook(db, xCallback, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_update_hook", NoneType](db, xCallback, pArg)
+    else:
+        sqlite()._sqlite3_update_hook(db, xCallback, pArg)
 
 
 def sqlite3_preupdate_hook(
@@ -92,9 +95,12 @@ def sqlite3_preupdate_hook(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_hook`.
     """
-    guard case .some(func) = sqlite()._sqlite3_preupdate_hook else:
-        raise FunctionUnavailableError("sqlite3_preupdate_hook")
-    _ = func(db, xPreUpdate, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        _ = external_call["sqlite3_preupdate_hook", Optional[MutExternalPointer[NoneType]]](db, xPreUpdate, pArg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_preupdate_hook else:
+            raise FunctionUnavailableError("sqlite3_preupdate_hook")
+        _ = func(db, xPreUpdate, pArg)
 
 
 def sqlite3_preupdate_old(
@@ -117,9 +123,12 @@ def sqlite3_preupdate_old(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_old`.
     """
-    guard case .some(func) = sqlite()._sqlite3_preupdate_old else:
-        raise FunctionUnavailableError("sqlite3_preupdate_old")
-    return func(db, iCol, ppValue)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_preupdate_old", c_int](db, iCol, ppValue)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_preupdate_old else:
+            raise FunctionUnavailableError("sqlite3_preupdate_old")
+        return func(db, iCol, ppValue)
 
 
 def sqlite3_preupdate_new(
@@ -142,9 +151,12 @@ def sqlite3_preupdate_new(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_new`.
     """
-    guard case .some(func) = sqlite()._sqlite3_preupdate_new else:
-        raise FunctionUnavailableError("sqlite3_preupdate_new")
-    return func(db, iCol, ppValue)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_preupdate_new", c_int](db, iCol, ppValue)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_preupdate_new else:
+            raise FunctionUnavailableError("sqlite3_preupdate_new")
+        return func(db, iCol, ppValue)
 
 
 def sqlite3_preupdate_count(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
@@ -159,9 +171,12 @@ def sqlite3_preupdate_count(db: MutPointer[sqlite3_connection, _]) raises Functi
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_count`.
     """
-    guard case .some(func) = sqlite()._sqlite3_preupdate_count else:
-        raise FunctionUnavailableError("sqlite3_preupdate_count")
-    return func(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_preupdate_count", c_int](db)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_preupdate_count else:
+            raise FunctionUnavailableError("sqlite3_preupdate_count")
+        return func(db)
 
 
 def sqlite3_preupdate_depth(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
@@ -179,9 +194,12 @@ def sqlite3_preupdate_depth(db: MutPointer[sqlite3_connection, _]) raises Functi
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_depth`.
     """
-    guard case .some(func) = sqlite()._sqlite3_preupdate_depth else:
-        raise FunctionUnavailableError("sqlite3_preupdate_depth")
-    return func(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_preupdate_depth", c_int](db)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_preupdate_depth else:
+            raise FunctionUnavailableError("sqlite3_preupdate_depth")
+        return func(db)
 
 
 def sqlite3_preupdate_blobwrite(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
@@ -197,9 +215,12 @@ def sqlite3_preupdate_blobwrite(db: MutPointer[sqlite3_connection, _]) raises Fu
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_preupdate_blobwrite`.
     """
-    guard case .some(func) = sqlite()._sqlite3_preupdate_blobwrite else:
-        raise FunctionUnavailableError("sqlite3_preupdate_blobwrite")
-    return func(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_preupdate_blobwrite", c_int](db)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_preupdate_blobwrite else:
+            raise FunctionUnavailableError("sqlite3_preupdate_blobwrite")
+        return func(db)
 
 
 def sqlite3_commit_hook(
@@ -224,7 +245,10 @@ def sqlite3_commit_hook(
     Returns:
         Previously registered user data pointer or None if no previous callback was registered.
     """
-    return sqlite()._sqlite3_commit_hook(db, xCallback, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_commit_hook", Optional[MutExternalPointer[NoneType]]](db, xCallback, pArg)
+    else:
+        return sqlite()._sqlite3_commit_hook(db, xCallback, pArg)
 
 
 def sqlite3_rollback_hook(
@@ -248,7 +272,10 @@ def sqlite3_rollback_hook(
     Returns:
         Previously registered user data pointer or None if no previous callback was registered.
     """
-    return sqlite()._sqlite3_rollback_hook(db, xCallback, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_rollback_hook", Optional[MutExternalPointer[NoneType]]](db, xCallback, pArg)
+    else:
+        return sqlite()._sqlite3_rollback_hook(db, xCallback, pArg)
 
 
 def sqlite3_wal_hook(
@@ -274,9 +301,12 @@ def sqlite3_wal_hook(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_hook`.
     """
-    guard case .some(func) = sqlite()._sqlite3_wal_hook else:
-        raise FunctionUnavailableError("sqlite3_wal_hook")
-    return func(db, xCallback, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_wal_hook", Optional[MutExternalPointer[NoneType]]](db, xCallback, pArg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_wal_hook else:
+            raise FunctionUnavailableError("sqlite3_wal_hook")
+        return func(db, xCallback, pArg)
 
 
 def sqlite3_wal_autocheckpoint(
@@ -299,9 +329,12 @@ def sqlite3_wal_autocheckpoint(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_autocheckpoint`.
     """
-    guard case .some(func) = sqlite()._sqlite3_wal_autocheckpoint else:
-        raise FunctionUnavailableError("sqlite3_wal_autocheckpoint")
-    return func(db, N)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_wal_autocheckpoint", c_int](db, N)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_wal_autocheckpoint else:
+            raise FunctionUnavailableError("sqlite3_wal_autocheckpoint")
+        return func(db, N)
 
 
 def sqlite3_wal_checkpoint(
@@ -324,9 +357,12 @@ def sqlite3_wal_checkpoint(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_checkpoint`.
     """
-    guard case .some(func) = sqlite()._sqlite3_wal_checkpoint else:
-        raise FunctionUnavailableError("sqlite3_wal_checkpoint")
-    return func(db, zDb)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_wal_checkpoint", c_int](db, zDb)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_wal_checkpoint else:
+            raise FunctionUnavailableError("sqlite3_wal_checkpoint")
+        return func(db, zDb)
 
 
 def sqlite3_wal_checkpoint_v2(
@@ -362,12 +398,21 @@ def sqlite3_wal_checkpoint_v2(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_wal_checkpoint_v2`.
     """
-    guard case .some(func) = sqlite()._sqlite3_wal_checkpoint_v2 else:
-        raise FunctionUnavailableError("sqlite3_wal_checkpoint_v2")
-    return func(
-        db,
-        zDb,
-        eMode,
-        pnLog,
-        pnCkpt,
-    )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_wal_checkpoint_v2", c_int](
+            db,
+            zDb,
+            eMode,
+            pnLog,
+            pnCkpt,
+        )
+    else:
+        guard case .some(func) = sqlite()._sqlite3_wal_checkpoint_v2 else:
+            raise FunctionUnavailableError("sqlite3_wal_checkpoint_v2")
+        return func(
+            db,
+            zDb,
+            eMode,
+            pnLog,
+            pnCkpt,
+        )

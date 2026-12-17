@@ -1,9 +1,9 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.context import sqlite3_context
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import _NULL_PTR, FunctionUnavailableError, MutExternalPointer
+from slight.sqlite3.types import _NULL_PTR, SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer, _c_fn_ptr
 from slight.sqlite3.value import ResultDestructorFn, sqlite3_value
-from std.ffi import c_char, c_int
+from std.ffi import c_char, c_int, external_call
 
 
 comptime ScalarFnCallback = def(
@@ -74,17 +74,30 @@ def sqlite3_remove_function(
         SQLITE_OK on success, or an error code on failure.
     """
     var eTextRep = c_int(0)
-    return sqlite()._sqlite3_create_function_v2(
-        db,
-        zFunctionName,
-        nArg,
-        eTextRep,
-        _NULL_PTR,
-        _NULL_PTR,
-        _NULL_PTR,
-        _NULL_PTR,
-        _NULL_PTR,
-    )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_create_function_v2", c_int](
+            db,
+            zFunctionName,
+            nArg,
+            eTextRep,
+            _NULL_PTR,
+            _NULL_PTR,
+            _NULL_PTR,
+            _NULL_PTR,
+            _NULL_PTR,
+        )
+    else:
+        return sqlite()._sqlite3_create_function_v2(
+            db,
+            zFunctionName,
+            nArg,
+            eTextRep,
+            _NULL_PTR,
+            _NULL_PTR,
+            _NULL_PTR,
+            _NULL_PTR,
+            _NULL_PTR,
+        )
 
 
 def sqlite3_create_scalar_function(
@@ -114,6 +127,43 @@ def sqlite3_create_scalar_function(
     # destructor is unwrapped instead of relying on `Optional`'s layout for a
     # function type.
     if xDestroy:
+        comptime if SQLITE_LINK_STATIC:
+            return external_call["sqlite3_create_function_v2", c_int](
+                db,
+                zFunctionName,
+                nArg,
+                eTextRep,
+                pApp,
+                _c_fn_ptr(xFunc),
+                _NULL_PTR,
+                _NULL_PTR,
+                _c_fn_ptr(xDestroy.value()),
+            )
+        else:
+            return sqlite()._sqlite3_create_function_v2(
+                db,
+                zFunctionName,
+                nArg,
+                eTextRep,
+                pApp,
+                xFunc,
+                _NULL_PTR,
+                _NULL_PTR,
+                xDestroy.value(),
+            )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_create_function_v2", c_int](
+            db,
+            zFunctionName,
+            nArg,
+            eTextRep,
+            pApp,
+            _c_fn_ptr(xFunc),
+            _NULL_PTR,
+            _NULL_PTR,
+            _NULL_PTR,
+        )
+    else:
         return sqlite()._sqlite3_create_function_v2(
             db,
             zFunctionName,
@@ -123,19 +173,8 @@ def sqlite3_create_scalar_function(
             xFunc,
             _NULL_PTR,
             _NULL_PTR,
-            xDestroy.value(),
+            _NULL_PTR,
         )
-    return sqlite()._sqlite3_create_function_v2(
-        db,
-        zFunctionName,
-        nArg,
-        eTextRep,
-        pApp,
-        xFunc,
-        _NULL_PTR,
-        _NULL_PTR,
-        _NULL_PTR,
-    )
 
 
 def sqlite3_create_aggregate_function(
@@ -165,12 +204,30 @@ def sqlite3_create_aggregate_function(
     """
     # See `sqlite3_create_scalar_function` for why `xDestroy` is unwrapped.
     if xDestroy:
-        return sqlite()._sqlite3_create_function_v2(
-            db, zFunctionName, nArg, eTextRep, pApp, _NULL_PTR, xStep, xFinal, xDestroy.value()
+        comptime if SQLITE_LINK_STATIC:
+            return external_call["sqlite3_create_function_v2", c_int](
+                db,
+                zFunctionName,
+                nArg,
+                eTextRep,
+                pApp,
+                _NULL_PTR,
+                _c_fn_ptr(xStep),
+                _c_fn_ptr(xFinal),
+                _c_fn_ptr(xDestroy.value()),
+            )
+        else:
+            return sqlite()._sqlite3_create_function_v2(
+                db, zFunctionName, nArg, eTextRep, pApp, _NULL_PTR, xStep, xFinal, xDestroy.value()
+            )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_create_function_v2", c_int](
+            db, zFunctionName, nArg, eTextRep, pApp, _NULL_PTR, _c_fn_ptr(xStep), _c_fn_ptr(xFinal), _NULL_PTR
         )
-    return sqlite()._sqlite3_create_function_v2(
-        db, zFunctionName, nArg, eTextRep, pApp, _NULL_PTR, xStep, xFinal, _NULL_PTR
-    )
+    else:
+        return sqlite()._sqlite3_create_function_v2(
+            db, zFunctionName, nArg, eTextRep, pApp, _NULL_PTR, xStep, xFinal, _NULL_PTR
+        )
 
 
 def sqlite3_create_window_function(
@@ -205,9 +262,37 @@ def sqlite3_create_window_function(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_create_window_function`.
     """
-    guard case .some(func) = sqlite()._sqlite3_create_window_function else:
-        raise FunctionUnavailableError("sqlite3_create_window_function")
-    # See `sqlite3_create_scalar_function` for why `xDestroy` is unwrapped.
-    if xDestroy:
-        return func(db, zFunctionName, nArg, eTextRep, pApp, xStep, xFinal, xValue, xInverse, xDestroy.value())
-    return func(db, zFunctionName, nArg, eTextRep, pApp, xStep, xFinal, xValue, xInverse, _NULL_PTR)
+    comptime if SQLITE_LINK_STATIC:
+        # See `sqlite3_create_scalar_function` for why `xDestroy` is unwrapped.
+        if xDestroy:
+            return external_call["sqlite3_create_window_function", c_int](
+                db,
+                zFunctionName,
+                nArg,
+                eTextRep,
+                pApp,
+                _c_fn_ptr(xStep),
+                _c_fn_ptr(xFinal),
+                _c_fn_ptr(xValue),
+                _c_fn_ptr(xInverse),
+                _c_fn_ptr(xDestroy.value()),
+            )
+        return external_call["sqlite3_create_window_function", c_int](
+            db,
+            zFunctionName,
+            nArg,
+            eTextRep,
+            pApp,
+            _c_fn_ptr(xStep),
+            _c_fn_ptr(xFinal),
+            _c_fn_ptr(xValue),
+            _c_fn_ptr(xInverse),
+            _NULL_PTR,
+        )
+    else:
+        guard case .some(func) = sqlite()._sqlite3_create_window_function else:
+            raise FunctionUnavailableError("sqlite3_create_window_function")
+        # See `sqlite3_create_scalar_function` for why `xDestroy` is unwrapped.
+        if xDestroy:
+            return func(db, zFunctionName, nArg, eTextRep, pApp, xStep, xFinal, xValue, xInverse, xDestroy.value())
+        return func(db, zFunctionName, nArg, eTextRep, pApp, xStep, xFinal, xValue, xInverse, _NULL_PTR)

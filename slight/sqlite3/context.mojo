@@ -1,8 +1,8 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
 from slight.sqlite3.value import ResultDestructorFn, sqlite3_value
-from std.ffi import c_char, c_int, c_uchar, c_uint
+from std.ffi import c_char, c_int, c_uchar, c_uint, external_call
 
 
 struct sqlite3_context(Movable):
@@ -36,9 +36,12 @@ def sqlite3_aggregate_count(ctx: MutPointer[sqlite3_context, _]) raises Function
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_aggregate_count`.
     """
-    guard case .some(func) = sqlite()._sqlite3_aggregate_count else:
-        raise FunctionUnavailableError("sqlite3_aggregate_count")
-    return func(ctx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_aggregate_count", c_int](ctx)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_aggregate_count else:
+            raise FunctionUnavailableError("sqlite3_aggregate_count")
+        return func(ctx)
 
 
 def sqlite3_aggregate_context(
@@ -62,7 +65,10 @@ def sqlite3_aggregate_context(
     Returns:
         Pointer to aggregate context memory, or None if allocation fails.
     """
-    return sqlite()._sqlite3_aggregate_context(ctx, nBytes)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_aggregate_context", Optional[MutExternalPointer[NoneType]]](ctx, nBytes)
+    else:
+        return sqlite()._sqlite3_aggregate_context(ctx, nBytes)
 
 
 def sqlite3_user_data(ctx: ImmPointer[sqlite3_context, _]) -> Optional[MutExternalPointer[NoneType]]:
@@ -82,7 +88,10 @@ def sqlite3_user_data(ctx: ImmPointer[sqlite3_context, _]) -> Optional[MutExtern
     Returns:
         User data pointer that was passed during function creation, or None if no user data was set.
     """
-    return sqlite()._sqlite3_user_data(ctx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_user_data", Optional[MutExternalPointer[NoneType]]](ctx)
+    else:
+        return sqlite()._sqlite3_user_data(ctx)
 
 
 def sqlite3_context_db_handle(ctx: MutPointer[sqlite3_context, _]) -> Optional[MutExternalPointer[sqlite3_connection]]:
@@ -99,7 +108,10 @@ def sqlite3_context_db_handle(ctx: MutPointer[sqlite3_context, _]) -> Optional[M
     Returns:
         Database connection handle or None if the context is invalid.
     """
-    return sqlite()._sqlite3_context_db_handle(ctx)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_context_db_handle", Optional[MutExternalPointer[sqlite3_connection]]](ctx)
+    else:
+        return sqlite()._sqlite3_context_db_handle(ctx)
 
 
 def sqlite3_get_auxdata(ctx: ImmPointer[sqlite3_context, _], N: c_int) -> Optional[MutExternalPointer[NoneType]]:
@@ -119,7 +131,10 @@ def sqlite3_get_auxdata(ctx: ImmPointer[sqlite3_context, _], N: c_int) -> Option
     Returns:
         Auxiliary data pointer, or None if none was set.
     """
-    return sqlite()._sqlite3_get_auxdata(ctx, N)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_get_auxdata", Optional[MutExternalPointer[NoneType]]](ctx, N)
+    else:
+        return sqlite()._sqlite3_get_auxdata(ctx, N)
 
 
 def sqlite3_set_auxdata(
@@ -144,7 +159,10 @@ def sqlite3_set_auxdata(
         data: Pointer to auxiliary data to save.
         destructor_callback: Function to call when data should be freed.
     """
-    sqlite()._sqlite3_set_auxdata(ctx, N, data, destructor_callback)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_set_auxdata", NoneType](ctx, N, data, destructor_callback)
+    else:
+        sqlite()._sqlite3_set_auxdata(ctx, N, data, destructor_callback)
 
 
 def sqlite3_result_blob64(
@@ -166,7 +184,10 @@ def sqlite3_result_blob64(
         n: Size of BLOB in bytes (64-bit).
         destructor_callback: Function to call when SQLite is done with the BLOB.
     """
-    sqlite()._sqlite3_result_blob64(ctx, value, n, destructor_callback)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_blob64", NoneType](ctx, value, n, destructor_callback)
+    else:
+        sqlite()._sqlite3_result_blob64(ctx, value, n, destructor_callback)
 
 
 def sqlite3_result_double(ctx: MutPointer[sqlite3_context, _], value: Float64):
@@ -179,7 +200,10 @@ def sqlite3_result_double(ctx: MutPointer[sqlite3_context, _], value: Float64):
         ctx: SQL function context pointer.
         value: The floating point value to return.
     """
-    sqlite()._sqlite3_result_double(ctx, value)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_double", NoneType](ctx, value)
+    else:
+        sqlite()._sqlite3_result_double(ctx, value)
 
 
 def sqlite3_result_error(ctx: MutPointer[sqlite3_context, _], msg: ImmPointer[c_char, _], n: c_int):
@@ -195,7 +219,10 @@ def sqlite3_result_error(ctx: MutPointer[sqlite3_context, _], msg: ImmPointer[c_
         msg: Error message text (UTF-8).
         n: Length of error message in bytes, or -1 for None-terminated.
     """
-    sqlite()._sqlite3_result_error(ctx, msg, n)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_error", NoneType](ctx, msg, n)
+    else:
+        sqlite()._sqlite3_result_error(ctx, msg, n)
 
 
 def sqlite3_result_error_toobig(ctx: MutPointer[sqlite3_context, _]):
@@ -207,7 +234,10 @@ def sqlite3_result_error_toobig(ctx: MutPointer[sqlite3_context, _]):
     Args:
         ctx: SQL function context pointer.
     """
-    sqlite()._sqlite3_result_error_toobig(ctx)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_error_toobig", NoneType](ctx)
+    else:
+        sqlite()._sqlite3_result_error_toobig(ctx)
 
 
 def sqlite3_result_error_nomem(ctx: MutPointer[sqlite3_context, _]):
@@ -219,7 +249,10 @@ def sqlite3_result_error_nomem(ctx: MutPointer[sqlite3_context, _]):
     Args:
         ctx: SQL function context pointer.
     """
-    sqlite()._sqlite3_result_error_nomem(ctx)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_error_nomem", NoneType](ctx)
+    else:
+        sqlite()._sqlite3_result_error_nomem(ctx)
 
 
 def sqlite3_result_error_code(ctx: MutPointer[sqlite3_context, _], code: c_int):
@@ -233,7 +266,10 @@ def sqlite3_result_error_code(ctx: MutPointer[sqlite3_context, _], code: c_int):
         ctx: SQL function context pointer.
         code: Error code to return (e.g., SQLITE_CONSTRAINT, SQLITE_BUSY).
     """
-    sqlite()._sqlite3_result_error_code(ctx, code)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_error_code", NoneType](ctx, code)
+    else:
+        sqlite()._sqlite3_result_error_code(ctx, code)
 
 
 def sqlite3_result_int64(ctx: MutPointer[sqlite3_context, _], value: Int64):
@@ -246,7 +282,10 @@ def sqlite3_result_int64(ctx: MutPointer[sqlite3_context, _], value: Int64):
         ctx: SQL function context pointer.
         value: The 64-bit integer value to return.
     """
-    sqlite()._sqlite3_result_int64(ctx, value)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_int64", NoneType](ctx, value)
+    else:
+        sqlite()._sqlite3_result_int64(ctx, value)
 
 
 def sqlite3_result_null(ctx: MutPointer[sqlite3_context, _]):
@@ -258,7 +297,10 @@ def sqlite3_result_null(ctx: MutPointer[sqlite3_context, _]):
     Args:
         ctx: SQL function context pointer.
     """
-    sqlite()._sqlite3_result_null(ctx)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_null", NoneType](ctx)
+    else:
+        sqlite()._sqlite3_result_null(ctx)
 
 
 def sqlite3_result_text64(
@@ -286,7 +328,10 @@ def sqlite3_result_text64(
         encoding: Text encoding (SQLITE_UTF8 or SQLITE_UTF16).
         destructor_callback: Function to call when SQLite is done with the text.
     """
-    sqlite()._sqlite3_result_text64(ctx, value, n, destructor_callback, encoding)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_text64", NoneType](ctx, value, n, destructor_callback, encoding)
+    else:
+        sqlite()._sqlite3_result_text64(ctx, value, n, destructor_callback, encoding)
 
 
 def sqlite3_result_value(ctx: MutPointer[sqlite3_context, _], value: MutPointer[sqlite3_value, _]):
@@ -301,7 +346,10 @@ def sqlite3_result_value(ctx: MutPointer[sqlite3_context, _], value: MutPointer[
         ctx: SQL function context pointer.
         value: Value object to copy as the result.
     """
-    sqlite()._sqlite3_result_value(ctx, value)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_value", NoneType](ctx, value)
+    else:
+        sqlite()._sqlite3_result_value(ctx, value)
 
 
 def sqlite3_result_pointer(
@@ -326,14 +374,22 @@ def sqlite3_result_pointer(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_result_pointer`.
     """
-    guard case .some(func) = sqlite()._sqlite3_result_pointer else:
-        raise FunctionUnavailableError("sqlite3_result_pointer")
-    func(
-        ctx,
-        ptr,
-        typeStr,
-        destructor_callback,
-    )
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_pointer", NoneType](
+            ctx,
+            ptr,
+            typeStr,
+            destructor_callback,
+        )
+    else:
+        guard case .some(func) = sqlite()._sqlite3_result_pointer else:
+            raise FunctionUnavailableError("sqlite3_result_pointer")
+        func(
+            ctx,
+            ptr,
+            typeStr,
+            destructor_callback,
+        )
 
 
 def sqlite3_result_zeroblob(ctx: MutPointer[sqlite3_context, _], n: c_int):
@@ -347,7 +403,10 @@ def sqlite3_result_zeroblob(ctx: MutPointer[sqlite3_context, _], n: c_int):
         ctx: SQL function context pointer.
         n: Size of the zeroblob in bytes.
     """
-    sqlite()._sqlite3_result_zeroblob(ctx, n)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_zeroblob", NoneType](ctx, n)
+    else:
+        sqlite()._sqlite3_result_zeroblob(ctx, n)
 
 
 def sqlite3_result_subtype(ctx: MutPointer[sqlite3_context, _], subtype: c_uint) raises FunctionUnavailableError:
@@ -364,6 +423,9 @@ def sqlite3_result_subtype(ctx: MutPointer[sqlite3_context, _], subtype: c_uint)
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_result_subtype`.
     """
-    guard case .some(func) = sqlite()._sqlite3_result_subtype else:
-        raise FunctionUnavailableError("sqlite3_result_subtype")
-    func(ctx, subtype)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_result_subtype", NoneType](ctx, subtype)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_result_subtype else:
+            raise FunctionUnavailableError("sqlite3_result_subtype")
+        func(ctx, subtype)

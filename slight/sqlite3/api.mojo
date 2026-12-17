@@ -1,6 +1,6 @@
 """SQLite FFI Binding."""
 from slight.sqlite3.handle import sqlite3_handle
-from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, MutExternalPointer
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
 
@@ -27,4 +27,8 @@ def sqlite() -> ref[MutUntrackedOrigin] sqlite3_handle:
     Returns:
         A pointer to the global sqlite3 handle.
     """
+    comptime assert not SQLITE_LINK_STATIC, (
+        "sqlite() loads libsqlite3 with dlopen and must not be reached when built with -D SQLITE_STATIC;"
+        " call the symbol with external_call instead"
+    )
     return _get_global["sqlite3", _init_global, _destroy_global]().value().unsafe_bitcast[sqlite3_handle]()[]

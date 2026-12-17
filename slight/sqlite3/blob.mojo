@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError
+from std.ffi import c_char, c_int, external_call
 
 
 struct sqlite3_blob(Movable):
@@ -53,17 +53,28 @@ def sqlite3_blob_open(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_open`.
     """
-    guard case .some(func) = sqlite()._sqlite3_blob_open else:
-        raise FunctionUnavailableError("sqlite3_blob_open")
-    return func(
-        db,
-        zDb,
-        zTable,
-        zColumn,
-        iRow,
-        flags,
-        ppBlob,
-    )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_blob_open", c_int](
+            db,
+            zDb,
+            zTable,
+            zColumn,
+            iRow,
+            flags,
+            ppBlob,
+        )
+    else:
+        guard case .some(func) = sqlite()._sqlite3_blob_open else:
+            raise FunctionUnavailableError("sqlite3_blob_open")
+        return func(
+            db,
+            zDb,
+            zTable,
+            zColumn,
+            iRow,
+            flags,
+            ppBlob,
+        )
 
 
 def sqlite3_blob_reopen(pBlob: MutPointer[sqlite3_blob, _], iRow: Int64) raises FunctionUnavailableError -> c_int:
@@ -84,9 +95,12 @@ def sqlite3_blob_reopen(pBlob: MutPointer[sqlite3_blob, _], iRow: Int64) raises 
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_reopen`.
     """
-    guard case .some(func) = sqlite()._sqlite3_blob_reopen else:
-        raise FunctionUnavailableError("sqlite3_blob_reopen")
-    return func(pBlob, iRow)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_blob_reopen", c_int](pBlob, iRow)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_blob_reopen else:
+            raise FunctionUnavailableError("sqlite3_blob_reopen")
+        return func(pBlob, iRow)
 
 
 def sqlite3_blob_close(pBlob: MutPointer[sqlite3_blob, _]) raises FunctionUnavailableError -> c_int:
@@ -105,9 +119,12 @@ def sqlite3_blob_close(pBlob: MutPointer[sqlite3_blob, _]) raises FunctionUnavai
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_close`.
     """
-    guard case .some(func) = sqlite()._sqlite3_blob_close else:
-        raise FunctionUnavailableError("sqlite3_blob_close")
-    return func(pBlob)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_blob_close", c_int](pBlob)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_blob_close else:
+            raise FunctionUnavailableError("sqlite3_blob_close")
+        return func(pBlob)
 
 
 def sqlite3_blob_bytes(pBlob: ImmPointer[sqlite3_blob, _]) raises FunctionUnavailableError -> c_int:
@@ -126,9 +143,12 @@ def sqlite3_blob_bytes(pBlob: ImmPointer[sqlite3_blob, _]) raises FunctionUnavai
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_bytes`.
     """
-    guard case .some(func) = sqlite()._sqlite3_blob_bytes else:
-        raise FunctionUnavailableError("sqlite3_blob_bytes")
-    return func(pBlob)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_blob_bytes", c_int](pBlob)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_blob_bytes else:
+            raise FunctionUnavailableError("sqlite3_blob_bytes")
+        return func(pBlob)
 
 
 def sqlite3_blob_read(
@@ -153,9 +173,12 @@ def sqlite3_blob_read(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_read`.
     """
-    guard case .some(func) = sqlite()._sqlite3_blob_read else:
-        raise FunctionUnavailableError("sqlite3_blob_read")
-    return func(pBlob, Z, N, iOffset)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_blob_read", c_int](pBlob, Z, N, iOffset)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_blob_read else:
+            raise FunctionUnavailableError("sqlite3_blob_read")
+        return func(pBlob, Z, N, iOffset)
 
 
 def sqlite3_blob_write(
@@ -180,6 +203,9 @@ def sqlite3_blob_write(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_blob_write`.
     """
-    guard case .some(func) = sqlite()._sqlite3_blob_write else:
-        raise FunctionUnavailableError("sqlite3_blob_write")
-    return func(pBlob, z, n, iOffset)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_blob_write", c_int](pBlob, z, n, iOffset)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_blob_write else:
+            raise FunctionUnavailableError("sqlite3_blob_write")
+        return func(pBlob, z, n, iOffset)

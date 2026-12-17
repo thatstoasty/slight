@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import MutExternalPointer
-from std.ffi import c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, MutExternalPointer
+from std.ffi import c_int, external_call
 
 
 comptime BusyHandlerFn = def(c_int) abi("C") thin -> Bool
@@ -41,7 +41,10 @@ def sqlite3_busy_handler(
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_busy_handler(db, callback, arg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_busy_handler", c_int](db, callback, arg)
+    else:
+        return sqlite()._sqlite3_busy_handler(db, callback, arg)
 
 
 def sqlite3_busy_timeout(db: MutPointer[sqlite3_connection, _], ms: c_int) -> c_int:
@@ -63,4 +66,7 @@ def sqlite3_busy_timeout(db: MutPointer[sqlite3_connection, _], ms: c_int) -> c_
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_busy_timeout(db, ms)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_busy_timeout", c_int](db, ms)
+    else:
+        return sqlite()._sqlite3_busy_timeout(db, ms)

@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, ImmExternalPointer
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer
+from std.ffi import c_char, c_int, external_call
 
 
 comptime SQLITE_OK: c_int = 0
@@ -252,7 +252,10 @@ def sqlite3_extended_result_codes(db: MutPointer[sqlite3_connection, _], onoff: 
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_extended_result_codes(db, onoff)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_extended_result_codes", c_int](db, onoff)
+    else:
+        return sqlite()._sqlite3_extended_result_codes(db, onoff)
 
 
 def sqlite3_errcode(db: ImmPointer[sqlite3_connection, _]) -> c_int:
@@ -269,7 +272,10 @@ def sqlite3_errcode(db: ImmPointer[sqlite3_connection, _]) -> c_int:
     Returns:
         Most recent error code (SQLITE_OK if no error).
     """
-    return sqlite()._sqlite3_errcode(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_errcode", c_int](db)
+    else:
+        return sqlite()._sqlite3_errcode(db)
 
 
 def sqlite3_extended_errcode(db: ImmPointer[sqlite3_connection, _]) -> c_int:
@@ -286,7 +292,10 @@ def sqlite3_extended_errcode(db: ImmPointer[sqlite3_connection, _]) -> c_int:
     Returns:
         Most recent extended error code.
     """
-    return sqlite()._sqlite3_extended_errcode(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_extended_errcode", c_int](db)
+    else:
+        return sqlite()._sqlite3_extended_errcode(db)
 
 
 def sqlite3_errmsg(db: ImmPointer[sqlite3_connection, _]) -> Optional[ImmExternalPointer[c_char]]:
@@ -303,7 +312,10 @@ def sqlite3_errmsg(db: ImmPointer[sqlite3_connection, _]) -> Optional[ImmExterna
     Returns:
         Pointer to UTF-8 encoded error message string.
     """
-    return sqlite()._sqlite3_errmsg(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_errmsg", Optional[ImmExternalPointer[c_char]]](db)
+    else:
+        return sqlite()._sqlite3_errmsg(db)
 
 
 def sqlite3_errstr(e: c_int) -> Optional[ImmExternalPointer[c_char]]:
@@ -321,7 +333,10 @@ def sqlite3_errstr(e: c_int) -> Optional[ImmExternalPointer[c_char]]:
     Returns:
         Pointer to UTF-8 encoded descriptive text for the result code.
     """
-    return sqlite()._sqlite3_errstr(e)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_errstr", Optional[ImmExternalPointer[c_char]]](e)
+    else:
+        return sqlite()._sqlite3_errstr(e)
 
 
 def sqlite3_error_offset(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
@@ -342,6 +357,9 @@ def sqlite3_error_offset(db: MutPointer[sqlite3_connection, _]) raises FunctionU
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_error_offset`.
     """
-    guard case .some(func) = sqlite()._sqlite3_error_offset else:
-        raise FunctionUnavailableError("sqlite3_error_offset")
-    return func(db)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_error_offset", c_int](db)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_error_offset else:
+            raise FunctionUnavailableError("sqlite3_error_offset")
+        return func(db)

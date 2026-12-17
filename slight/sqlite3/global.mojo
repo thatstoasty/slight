@@ -1,6 +1,6 @@
 from slight.sqlite3.api import sqlite
-from slight.sqlite3.types import FunctionUnavailableError
-from std.ffi import c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError
+from std.ffi import c_int, external_call
 
 
 def sqlite3_global_recover() raises FunctionUnavailableError -> c_int:
@@ -16,9 +16,12 @@ def sqlite3_global_recover() raises FunctionUnavailableError -> c_int:
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_global_recover`.
     """
-    guard case .some(func) = sqlite()._sqlite3_global_recover else:
-        raise FunctionUnavailableError("sqlite3_global_recover")
-    return func()
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_global_recover", c_int]()
+    else:
+        guard case .some(func) = sqlite()._sqlite3_global_recover else:
+            raise FunctionUnavailableError("sqlite3_global_recover")
+        return func()
 
 
 def sqlite3_thread_cleanup():
@@ -27,8 +30,11 @@ def sqlite3_thread_cleanup():
     This function was used to clean up thread-local storage for SQLite.
     It is deprecated and does nothing in modern versions of SQLite.
     """
-    if sqlite()._sqlite3_thread_cleanup:
-        sqlite()._sqlite3_thread_cleanup.value()()
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_thread_cleanup", NoneType]()
+    else:
+        if sqlite()._sqlite3_thread_cleanup:
+            sqlite()._sqlite3_thread_cleanup.value()()
 
 
 def sqlite3_soft_heap_limit(n: c_int) raises FunctionUnavailableError -> c_int:
@@ -47,9 +53,12 @@ def sqlite3_soft_heap_limit(n: c_int) raises FunctionUnavailableError -> c_int:
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_soft_heap_limit`.
     """
-    guard case .some(func) = sqlite()._sqlite3_soft_heap_limit else:
-        raise FunctionUnavailableError("sqlite3_soft_heap_limit")
-    return func(n)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_soft_heap_limit", c_int](n)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_soft_heap_limit else:
+            raise FunctionUnavailableError("sqlite3_soft_heap_limit")
+        return func(n)
 
 
 def sqlite3_soft_heap_limit64(n: Int64) -> Int64:
@@ -66,4 +75,7 @@ def sqlite3_soft_heap_limit64(n: Int64) -> Int64:
     Returns:
         Previous soft heap limit.
     """
-    return sqlite()._sqlite3_soft_heap_limit64(n)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_soft_heap_limit64", Int64](n)
+    else:
+        return sqlite()._sqlite3_soft_heap_limit64(n)

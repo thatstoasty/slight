@@ -11,6 +11,8 @@ on:
       - pixi.toml
       - scripts/cabi_check.py
       - scripts/test_readme_examples.mojo
+      - scripts/build_static_sqlite.sh
+      - scripts/test_static.sh
 
 permissions:
   contents: read
@@ -31,7 +33,7 @@ jobs:
       fail-fast: false
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     defaults:
       run:
@@ -55,3 +57,14 @@ jobs:
 
       - name: Compile README examples
         run: pixi run test_readme_examples
+
+      # conda-forge ships only the shared library, so build an archive from the amalgamation.
+      # Keep the version in step with the `sqlite` pin in pixi.lock.
+      - name: Build static libsqlite3
+        run: |
+          curl -fsSL -o build-sqlite.zip https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
+          unzip -q build-sqlite.zip -d build-sqlite
+          sh scripts/build_static_sqlite.sh build-sqlite/sqlite-amalgamation-3550000/sqlite3.c build/sqlite-static
+
+      - name: Run tests with sqlite linked statically
+        run: SQLITE_STATIC_LIB=build/sqlite-static/libsqlite3.a pixi run tests_static

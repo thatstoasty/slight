@@ -1,7 +1,14 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.config import SQLITE_CONFIG_LOG
-from slight.sqlite3.types import _VARIADIC_ARGS_ON_STACK, _VARIADIC_PAD, ImmExternalPointer, MutExternalPointer
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import (
+    _NULL_PTR,
+    _VARIADIC_ARGS_ON_STACK,
+    _VARIADIC_PAD,
+    SQLITE_LINK_STATIC,
+    ImmExternalPointer,
+    MutExternalPointer,
+)
+from std.ffi import c_char, c_int, external_call
 
 
 comptime LogCallbackFn = def(MutExternalPointer[NoneType], c_int, ImmExternalPointer[c_char]) abi("C") thin
@@ -28,7 +35,14 @@ def sqlite3_config_log(xLog: Optional[LogCallbackFn], pArg: Optional[MutPointer[
     Returns:
         SQLITE_OK on success, or SQLITE_MISUSE if this SQLite only accepts it before initialization.
     """
-    comptime if _VARIADIC_ARGS_ON_STACK:
+    comptime if SQLITE_LINK_STATIC:
+        if xLog and pArg:
+            return external_call["sqlite3_config", c_int, num_fixed_args=1](
+                SQLITE_CONFIG_LOG, xLog.value(), pArg.value()
+            )
+        # A NULL callback, so SQLite stops logging.
+        return external_call["sqlite3_config", c_int, num_fixed_args=1](SQLITE_CONFIG_LOG, _NULL_PTR, _NULL_PTR)
+    elif _VARIADIC_ARGS_ON_STACK:
         if xLog and pArg:
             return sqlite()._sqlite3_config(
                 SQLITE_CONFIG_LOG,
@@ -73,7 +87,10 @@ def sqlite3_log(iErrCode: c_int, zFormat: ImmPointer[c_char, _]):
         iErrCode: Error code associated with the message.
         zFormat: Printf-style format string.
     """
-    sqlite()._sqlite3_log(iErrCode, zFormat)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_log", NoneType, num_fixed_args=2](iErrCode, zFormat)
+    else:
+        sqlite()._sqlite3_log(iErrCode, zFormat)
 
 
 def sqlite3_log(iErrCode: c_int, zFormat: ImmPointer[c_char, _], zArg: ImmPointer[c_char, _]):
@@ -88,7 +105,9 @@ def sqlite3_log(iErrCode: c_int, zFormat: ImmPointer[c_char, _], zArg: ImmPointe
         zFormat: Printf-style format string with a single `%s` directive.
         zArg: The string that `zFormat`'s directive refers to.
     """
-    comptime if _VARIADIC_ARGS_ON_STACK:
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_log", NoneType, num_fixed_args=2](iErrCode, zFormat, zArg)
+    elif _VARIADIC_ARGS_ON_STACK:
         sqlite()._sqlite3_log(
             iErrCode,
             zFormat,

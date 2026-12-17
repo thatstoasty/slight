@@ -1,6 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC
+from std.ffi import c_char, c_int, external_call
 
 
 # File Lock
@@ -129,4 +130,7 @@ def sqlite3_file_control(
     Returns:
         SQLITE_OK on success, SQLITE_NOTFOUND if unknown op, or error code.
     """
-    return sqlite()._sqlite3_file_control(db, zDbName, op, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_file_control", c_int](db, zDbName, op, pArg)
+    else:
+        return sqlite()._sqlite3_file_control(db, zDbName, op, pArg)

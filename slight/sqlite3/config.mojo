@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import _VARIADIC_ARGS_ON_STACK, _VARIADIC_PAD
-from std.ffi import c_int
+from slight.sqlite3.types import _VARIADIC_ARGS_ON_STACK, _VARIADIC_PAD, SQLITE_LINK_STATIC
+from std.ffi import c_int, external_call
 
 
 # Sqlite Config
@@ -126,7 +126,10 @@ def sqlite3_threadsafe() -> c_int:
     Returns:
         Non-zero if SQLite is threadsafe, 0 if not threadsafe.
     """
-    return sqlite()._sqlite3_threadsafe()
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_threadsafe", c_int]()
+    else:
+        return sqlite()._sqlite3_threadsafe()
 
 
 def sqlite3_config(op: c_int) -> c_int:
@@ -149,7 +152,10 @@ def sqlite3_config(op: c_int) -> c_int:
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_config(op)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_config", c_int, num_fixed_args=1](op)
+    else:
+        return sqlite()._sqlite3_config(op)
 
 
 def sqlite3_db_config(db: MutPointer[sqlite3_connection, _], op: c_int) -> c_int:
@@ -172,7 +178,10 @@ def sqlite3_db_config(db: MutPointer[sqlite3_connection, _], op: c_int) -> c_int
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_db_config(db, op)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_db_config", c_int, num_fixed_args=2](db, op)
+    else:
+        return sqlite()._sqlite3_db_config(db, op)
 
 
 def sqlite3_db_config_int(
@@ -195,7 +204,9 @@ def sqlite3_db_config_int(
     Returns:
         SQLITE_OK on success, or an error code (e.g. SQLITE_ERROR for an unknown option).
     """
-    comptime if _VARIADIC_ARGS_ON_STACK:
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_db_config", c_int, num_fixed_args=2](db, op, value, result)
+    elif _VARIADIC_ARGS_ON_STACK:
         return sqlite()._sqlite3_db_config(
             db,
             op,

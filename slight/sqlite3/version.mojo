@@ -1,6 +1,6 @@
 from slight.sqlite3.api import sqlite
-from slight.sqlite3.types import ImmExternalPointer
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, ImmExternalPointer
+from std.ffi import c_char, c_int, external_call
 
 
 def sqlite3_libversion() -> ImmExternalPointer[c_char]:
@@ -13,7 +13,10 @@ def sqlite3_libversion() -> ImmExternalPointer[c_char]:
     Returns:
         Pointer to a null-terminated string containing the SQLite version.
     """
-    return sqlite()._sqlite3_libversion()
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_libversion", Pointer[c_char, ImmUntrackedOrigin]]()
+    else:
+        return sqlite()._sqlite3_libversion()
 
 
 def sqlite3_sourceid() -> ImmExternalPointer[c_char]:
@@ -25,7 +28,10 @@ def sqlite3_sourceid() -> ImmExternalPointer[c_char]:
     Returns:
         Pointer to a string containing the SQLite source identifier.
     """
-    return sqlite()._sqlite3_sourceid()
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_sourceid", ImmExternalPointer[c_char]]()
+    else:
+        return sqlite()._sqlite3_sourceid()
 
 
 def sqlite3_libversion_number() -> c_int:
@@ -38,4 +44,7 @@ def sqlite3_libversion_number() -> c_int:
     Returns:
         The SQLite library version as an integer.
     """
-    return sqlite()._sqlite3_libversion_number()
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_libversion_number", c_int]()
+    else:
+        return sqlite()._sqlite3_libversion_number()

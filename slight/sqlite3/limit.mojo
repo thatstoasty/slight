@@ -1,6 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from std.ffi import c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC
+from std.ffi import c_int, external_call
 
 
 comptime SQLITE_LIMIT_LENGTH: c_int = 0
@@ -58,4 +59,7 @@ def sqlite3_limit(db: ImmPointer[sqlite3_connection, _], id: c_int, newVal: c_in
     Returns:
         Previous limit value.
     """
-    return sqlite()._sqlite3_limit(db, id, newVal)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_limit", c_int](db, id, newVal)
+    else:
+        return sqlite()._sqlite3_limit(db, id, newVal)

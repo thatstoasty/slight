@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
-from std.ffi import c_char
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from std.ffi import c_char, external_call
 
 
 comptime ProfileCallbackFn = def(MutExternalPointer[NoneType], ImmExternalPointer[c_char], UInt64) abi("C") thin
@@ -31,6 +31,9 @@ def sqlite3_profile(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_profile`.
     """
-    guard case .some(func) = sqlite()._sqlite3_profile else:
-        raise FunctionUnavailableError("sqlite3_profile")
-    return func(db, xProfile, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_profile", Optional[MutExternalPointer[NoneType]]](db, xProfile, pArg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_profile else:
+            raise FunctionUnavailableError("sqlite3_profile")
+        return func(db, xProfile, pArg)

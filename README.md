@@ -105,6 +105,25 @@ The library is resolved in this order:
 2. **Environment variable** (`SQLITE_LIB_PATH`) — checked if no compilation argument was provided
 3. **Default path** (`.pixi/envs/default/lib/libsqlite3.dylib` or `.so`) — used as a fallback
 
+## Linking SQLite Statically
+
+Instead of loading the shared library at runtime, `slight` can call SQLite through symbols the linker resolves, so the binary carries SQLite and needs no `libsqlite3` at runtime. Build with `-D SQLITE_STATIC` and pass a static archive to the linker:
+
+```bash
+# macOS
+mojo build -I . -D SQLITE_STATIC my_app.mojo -o my_app -Xlinker /path/to/libsqlite3.a
+
+# Linux: the archive also needs libm, libpthread and libdl
+mojo build -I . -D SQLITE_STATIC my_app.mojo -o my_app -Xlinker /path/to/libsqlite3.a \
+    -Xlinker -lm -Xlinker -lpthread -Xlinker -ldl
+```
+
+`scripts/build_static_sqlite.sh path/to/sqlite3.c` compiles a `libsqlite3.a` from the [SQLite amalgamation](https://sqlite.org/download.html) with the same options as conda-forge's build.
+
+- Static linking needs `mojo build`. `mojo run` ignores `-Xlinker`, and under its JIT the symbols resolve against whatever `libsqlite3` is already loaded in the process, if any.
+- A function your archive was built without (for example `sqlite3session_*` without `SQLITE_ENABLE_SESSION`) fails at link time if your program calls it, instead of raising `FunctionUnavailableError` at runtime. Functions you never call are not linked.
+- `SQLITE_LIB_PATH` is ignored in a static build.
+
 ## Connection Shutdown
 
 A connection closes itself when it goes out of scope. To check the result, close it explicitly

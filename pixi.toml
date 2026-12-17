@@ -21,6 +21,8 @@ examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd =
 # Built rather than `mojo run`, which makes each `mojo build` it starts several times slower.
 test_readme_examples = "sh -c 'mkdir -p build && mojo build scripts/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
 cabi_check = "python3 scripts/cabi_check.py"
+# Static linking needs `mojo build` and an archive: set SQLITE_STATIC_LIB (see scripts/build_static_sqlite.sh).
+tests_static = "sh scripts/test_static.sh"
 all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
 
 # Linting and Formatting

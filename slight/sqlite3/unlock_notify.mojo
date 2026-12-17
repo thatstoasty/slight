@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, MutExternalPointer
-from std.ffi import c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
+from std.ffi import c_int, external_call
 
 
 comptime UnlockNotifyCallbackFn = def(MutExternalPointer[MutExternalPointer[NoneType]], c_int) abi("C") thin
@@ -34,6 +34,9 @@ def sqlite3_unlock_notify(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_unlock_notify`.
     """
-    guard case .some(func) = sqlite()._sqlite3_unlock_notify else:
-        raise FunctionUnavailableError("sqlite3_unlock_notify")
-    return func(pBlocked, xNotify, pNotifyArg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_unlock_notify", c_int](pBlocked, xNotify, pNotifyArg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_unlock_notify else:
+            raise FunctionUnavailableError("sqlite3_unlock_notify")
+        return func(pBlocked, xNotify, pNotifyArg)

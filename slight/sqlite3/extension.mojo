@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
-from std.ffi import c_char, c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from std.ffi import c_char, c_int, external_call
 
 
 struct sqlite3_api_routines(Movable):
@@ -54,9 +54,12 @@ def sqlite3_load_extension(
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_load_extension`.
     """
     # return sqlite()._fn_sqlite3_load_extension(db, zFile, zProc, pzErrMsg)
-    guard case .some(func) = sqlite()._sqlite3_load_extension else:
-        raise FunctionUnavailableError("sqlite3_load_extension")
-    return func(db, zFile, zProc, pzErrMsg)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_load_extension", c_int](db, zFile, zProc, pzErrMsg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_load_extension else:
+            raise FunctionUnavailableError("sqlite3_load_extension")
+        return func(db, zFile, zProc, pzErrMsg)
 
 
 def sqlite3_enable_load_extension(
@@ -78,9 +81,12 @@ def sqlite3_enable_load_extension(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_enable_load_extension`.
     """
-    guard case .some(func) = sqlite()._sqlite3_enable_load_extension else:
-        raise FunctionUnavailableError("sqlite3_enable_load_extension")
-    return func(db, onoff)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_enable_load_extension", c_int](db, onoff)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_enable_load_extension else:
+            raise FunctionUnavailableError("sqlite3_enable_load_extension")
+        return func(db, onoff)
 
 
 def sqlite3_auto_extension(xEntryPoint: ExtensionEntrypointCallbackFn) -> c_int:
@@ -97,7 +103,10 @@ def sqlite3_auto_extension(xEntryPoint: ExtensionEntrypointCallbackFn) -> c_int:
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_auto_extension(xEntryPoint)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_auto_extension", c_int](xEntryPoint)
+    else:
+        return sqlite()._sqlite3_auto_extension(xEntryPoint)
 
 
 def sqlite3_cancel_auto_extension(xEntryPoint: ExtensionEntrypointCallbackFn) -> c_int:
@@ -113,7 +122,10 @@ def sqlite3_cancel_auto_extension(xEntryPoint: ExtensionEntrypointCallbackFn) ->
     Returns:
         1 if the extension was found and canceled, 0 otherwise.
     """
-    return sqlite()._sqlite3_cancel_auto_extension(xEntryPoint)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_cancel_auto_extension", c_int](xEntryPoint)
+    else:
+        return sqlite()._sqlite3_cancel_auto_extension(xEntryPoint)
 
 
 def sqlite3_reset_auto_extension() -> c_int:
@@ -127,4 +139,7 @@ def sqlite3_reset_auto_extension() -> c_int:
     Returns:
         Always returns SQLITE_OK.
     """
-    return sqlite()._sqlite3_reset_auto_extension()
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_reset_auto_extension", c_int]()
+    else:
+        return sqlite()._sqlite3_reset_auto_extension()

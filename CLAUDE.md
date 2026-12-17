@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`slight` is a Mojo wrapper around the SQLite3 C library (package name `slight`, repo `mojo-sqlite3`). It dynamically loads `libsqlite3` at runtime via FFI rather than statically linking — see "FFI / dynamic loading" below.
+`slight` is a Mojo wrapper around the SQLite3 C library (package name `slight`, repo `mojo-sqlite3`). By default it loads `libsqlite3` at runtime with `dlopen`; with `-D SQLITE_STATIC` it links a static archive instead — see "FFI: dynamic loading and static linking" below.
 
 ## Commands
 
@@ -12,6 +12,7 @@ This project uses `pixi` (not plain shell scripts) for all tasks, defined in [pi
 
 ```bash
 pixi run tests        # runs every test/test_*.mojo file
+SQLITE_STATIC_LIB=/path/to/libsqlite3.a pixi run tests_static  # builds + runs every test with sqlite linked statically
 pixi run examples      # runs every examples/*.mojo file
 pixi run benchmarks    # runs every benchmarks/*.mojo file
 pixi run format        # mojo format slight --line-length 120
@@ -72,9 +73,16 @@ Scalar/aggregate/window SQL functions are registered via `Connection.create_scal
 
 Several types use `@explicit_destroy` (e.g. `RawStatement`, `ExtensionLoadGuard`) to make the compiler enforce that a cleanup method is called explicitly (`.finalize()`, `.disable_extension_loading()`) rather than relying on implicit destructors — this is intentional for FFI resources where forgetting cleanup is a real footgun. Don't "simplify" these into regular destructors without understanding why explicit destroy was chosen.
 
-### FFI / dynamic loading
+### FFI: dynamic loading and static linking
 
-`slight` does **not** statically link sqlite3. `sqlite()` (`slight/api.mojo`) lazily loads `libsqlite3.{dylib,so}` once per process via `_get_global`, resolving the library path in this order: `-D SQLITE_LIB_PATH=...` compile-time flag → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Only core C API functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are resolved when used. Every other module gets at the C API by calling `sqlite()`, never by linking directly.
+Every C call lives in a free function in `slight/sqlite3/*.mojo`, and each one branches on `comptime if SQLITE_LINK_STATIC` (`slight/sqlite3/types.mojo`, set by `-D SQLITE_STATIC`):
+
+- **Dynamic (default):** `sqlite()` (`slight/sqlite3/api.mojo`) lazily builds the process-global `sqlite3_handle` (`slight/sqlite3/handle.mojo`), which `dlopen`s `libsqlite3.{dylib,so}` once and caches every function pointer. The path resolves in this order: `-D SQLITE_LIB_PATH=...` → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Core functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are `Optional` fields and their wrappers raise `FunctionUnavailableError` when missing.
+- **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run tests_static` (`scripts/test_static.sh`), which builds each test; `scripts/build_static_sqlite.sh` builds the archive from the amalgamation.
+
+When adding a C API wrapper, add both branches: the `sqlite3_handle` field + `_resolve`/`_try_resolve` for dynamic, and the `external_call` for static.
+
+Variadic C functions (`sqlite3_config`, `sqlite3_db_config`, `sqlite3_log`, `sqlite3_vtab_config`): the static branch passes `num_fixed_args=N` to `external_call` so the compiler emits a real variadic call. `_DLCallable` can only make fixed-argument calls, so the dynamic branch keeps the `_VARIADIC_ARGS_ON_STACK`/`_VARIADIC_PAD` workaround for Apple ARM64, which passes variadic arguments on the stack.
 
 ## Untracked TODOs worth knowing about
 

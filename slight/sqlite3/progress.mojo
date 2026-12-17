@@ -1,7 +1,7 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import FunctionUnavailableError, MutExternalPointer
-from std.ffi import c_int
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
+from std.ffi import c_int, external_call
 
 
 comptime QueryProgressCallbackFn = def(MutExternalPointer[NoneType]) abi("C") thin -> c_int
@@ -32,6 +32,9 @@ def sqlite3_progress_handler(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_progress_handler`.
     """
-    guard case .some(func) = sqlite()._sqlite3_progress_handler else:
-        raise FunctionUnavailableError("sqlite3_progress_handler")
-    func(db, nOps, xProgress, pArg)
+    comptime if SQLITE_LINK_STATIC:
+        external_call["sqlite3_progress_handler", NoneType](db, nOps, xProgress, pArg)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_progress_handler else:
+            raise FunctionUnavailableError("sqlite3_progress_handler")
+        func(db, nOps, xProgress, pArg)

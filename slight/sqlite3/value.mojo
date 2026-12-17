@@ -1,6 +1,6 @@
 from slight.sqlite3.api import sqlite
-from slight.sqlite3.types import FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
-from std.ffi import c_char, c_int, c_uchar, c_uint
+from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from std.ffi import c_char, c_int, c_uchar, c_uint, external_call
 
 
 comptime SQLITE_INTEGER: c_int = 1
@@ -91,7 +91,10 @@ def sqlite3_value_blob(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExter
     Returns:
         Pointer to the BLOB data or None if the value is not a BLOB or an OOM error occurred.
     """
-    return sqlite()._sqlite3_value_blob(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_blob", Optional[ImmExternalPointer[NoneType]]](value)
+    else:
+        return sqlite()._sqlite3_value_blob(value)
 
 
 def sqlite3_value_double(value: MutPointer[sqlite3_value, _]) -> Float64:
@@ -105,7 +108,10 @@ def sqlite3_value_double(value: MutPointer[sqlite3_value, _]) -> Float64:
     Returns:
         The value as a double precision floating point number.
     """
-    return sqlite()._sqlite3_value_double(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_double", Float64](value)
+    else:
+        return sqlite()._sqlite3_value_double(value)
 
 
 def sqlite3_value_int64(value: MutPointer[sqlite3_value, _]) -> Int64:
@@ -119,7 +125,10 @@ def sqlite3_value_int64(value: MutPointer[sqlite3_value, _]) -> Int64:
     Returns:
         The value as a 64-bit signed integer.
     """
-    return sqlite()._sqlite3_value_int64(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_int64", Int64](value)
+    else:
+        return sqlite()._sqlite3_value_int64(value)
 
 
 def sqlite3_value_pointer(
@@ -141,9 +150,14 @@ def sqlite3_value_pointer(
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_pointer`.
     """
-    guard case .some(func) = sqlite()._sqlite3_value_pointer else:
-        raise FunctionUnavailableError("sqlite3_value_pointer")
-    return func(value, typeStr.unsafe_origin_cast[ImmUntrackedOrigin]())
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_pointer", Optional[MutExternalPointer[NoneType]]](
+            value, typeStr.unsafe_origin_cast[ImmUntrackedOrigin]()
+        )
+    else:
+        guard case .some(func) = sqlite()._sqlite3_value_pointer else:
+            raise FunctionUnavailableError("sqlite3_value_pointer")
+        return func(value, typeStr.unsafe_origin_cast[ImmUntrackedOrigin]())
 
 
 def sqlite3_value_text(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExternalPointer[c_uchar]]:
@@ -157,7 +171,10 @@ def sqlite3_value_text(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExter
     Returns:
         Pointer to the UTF-8 encoded text or None if the value is not text or an OOM error occurred.
     """
-    return sqlite()._sqlite3_value_text(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_text", Optional[ImmExternalPointer[c_uchar]]](value)
+    else:
+        return sqlite()._sqlite3_value_text(value)
 
 
 def sqlite3_value_bytes(value: MutPointer[sqlite3_value, _]) -> c_int:
@@ -171,7 +188,10 @@ def sqlite3_value_bytes(value: MutPointer[sqlite3_value, _]) -> c_int:
     Returns:
         Number of bytes in the value.
     """
-    return sqlite()._sqlite3_value_bytes(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_bytes", c_int](value)
+    else:
+        return sqlite()._sqlite3_value_bytes(value)
 
 
 def sqlite3_value_type(value: MutPointer[sqlite3_value, _]) -> c_int:
@@ -186,7 +206,10 @@ def sqlite3_value_type(value: MutPointer[sqlite3_value, _]) -> c_int:
     Returns:
         Datatype code.
     """
-    return sqlite()._sqlite3_value_type(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_type", c_int](value)
+    else:
+        return sqlite()._sqlite3_value_type(value)
 
 
 def sqlite3_value_nochange(value: MutPointer[sqlite3_value, _]) raises FunctionUnavailableError -> c_int:
@@ -205,9 +228,12 @@ def sqlite3_value_nochange(value: MutPointer[sqlite3_value, _]) raises FunctionU
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_nochange`.
     """
-    guard case .some(func) = sqlite()._sqlite3_value_nochange else:
-        raise FunctionUnavailableError("sqlite3_value_nochange")
-    return func(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_nochange", c_int](value)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_value_nochange else:
+            raise FunctionUnavailableError("sqlite3_value_nochange")
+        return func(value)
 
 
 def sqlite3_value_subtype(value: MutPointer[sqlite3_value, _]) raises FunctionUnavailableError -> c_uint:
@@ -226,6 +252,9 @@ def sqlite3_value_subtype(value: MutPointer[sqlite3_value, _]) raises FunctionUn
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_value_subtype`.
     """
-    guard case .some(func) = sqlite()._sqlite3_value_subtype else:
-        raise FunctionUnavailableError("sqlite3_value_subtype")
-    return func(value)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_value_subtype", c_uint](value)
+    else:
+        guard case .some(func) = sqlite()._sqlite3_value_subtype else:
+            raise FunctionUnavailableError("sqlite3_value_subtype")
+        return func(value)

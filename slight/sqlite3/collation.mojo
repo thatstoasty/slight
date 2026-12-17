@@ -1,8 +1,8 @@
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, ImmExternalPointer, MutExternalPointer
 from slight.sqlite3.value import ResultDestructorFn
-from std.ffi import c_char, c_int
+from std.ffi import c_char, c_int, external_call
 
 
 comptime CollationCompareCallbackFn = def(
@@ -52,14 +52,24 @@ def sqlite3_create_collation_v2(
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_create_collation_v2(
-        db,
-        zName,
-        eTextRep,
-        pArg,
-        xCompare,
-        destructor_callback,
-    )
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_create_collation_v2", c_int](
+            db,
+            zName,
+            eTextRep,
+            pArg,
+            xCompare,
+            destructor_callback,
+        )
+    else:
+        return sqlite()._sqlite3_create_collation_v2(
+            db,
+            zName,
+            eTextRep,
+            pArg,
+            xCompare,
+            destructor_callback,
+        )
 
 
 def sqlite3_collation_needed(
@@ -83,4 +93,7 @@ def sqlite3_collation_needed(
     Returns:
         SQLITE_OK on success, or an error code on failure.
     """
-    return sqlite()._sqlite3_collation_needed(db, pArg, callback)
+    comptime if SQLITE_LINK_STATIC:
+        return external_call["sqlite3_collation_needed", c_int](db, pArg, callback)
+    else:
+        return sqlite()._sqlite3_collation_needed(db, pArg, callback)
