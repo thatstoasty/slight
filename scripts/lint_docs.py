@@ -16,7 +16,7 @@ COMMAND = [
     "./slight",
 ]
 
-# Mojo 1.2.0's doc diagnostic reports __enum cases as undocumented even when
+# Mojo 1.2.0's doc diagnostic reports enum cases as undocumented even when
 # the case has an immediately attached docstring. Validate those declarations
 # directly while retaining strict failure for every other diagnostic.
 MISSING_DOC = re.compile(

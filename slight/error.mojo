@@ -200,7 +200,7 @@ struct SQLInputError(Copyable, Writable):
         writer.write(")")
 
 
-__union PrepareError(Copyable, Writable):
+union PrepareError(Copyable, Writable):
     """Why SQL could not be compiled into a statement."""
 
     case sqlite(SqliteError)
@@ -266,7 +266,7 @@ __union PrepareError(Copyable, Writable):
                 return None
 
 
-__union BindError(Copyable, Writable):
+union BindError(Copyable, Writable):
     """Why parameters could not be bound to a statement."""
 
     case parameter_count(InvalidParameterCountError)
@@ -342,7 +342,7 @@ __union BindError(Copyable, Writable):
                 return None
 
 
-__union ColumnError(Copyable, Writable):
+union ColumnError(Copyable, Writable):
     """Why a result column could not be read."""
 
     case invalid_index(InvalidColumnIndexError)
@@ -418,7 +418,7 @@ __union ColumnError(Copyable, Writable):
                 return None
 
 
-__union QueryError(Copyable, Writable):
+union QueryError(Copyable, Writable):
     """A query returned a different result than the method expects."""
 
     case sqlite(SqliteError)
@@ -482,7 +482,7 @@ __union QueryError(Copyable, Writable):
         self = Self.changed_rows(error^)
 
 
-__union TransactionError(Copyable, Writable):
+union TransactionError(Copyable, Writable):
     """A transaction or savepoint was dropped without being committed or rolled back."""
 
     case transaction_closed(TransactionClosedUnexpectedlyError)
@@ -510,7 +510,7 @@ __union TransactionError(Copyable, Writable):
         self = Self.savepoint_closed(error^)
 
 
-__union PragmaError(Copyable, Writable):
+union PragmaError(Copyable, Writable):
     """A pragma name or value is not valid."""
 
     case invalid_keyword(InvalidPragmaKeywordError)
@@ -538,7 +538,7 @@ __union PragmaError(Copyable, Writable):
         self = Self.invalid_value(error^)
 
 
-__union SqliteCallError(Copyable, Writable):
+union SqliteCallError(Copyable, Writable):
     """A call into SQLite failed, or the function isn't in the loaded libsqlite3.
 
     Raised by methods that wrap a single SQLite C function, most of them optional ones such as
@@ -583,7 +583,7 @@ __union SqliteCallError(Copyable, Writable):
                 return None
 
 
-__union SlightError(Copyable, Writable):
+union SlightError(Copyable, Writable):
     """Every error the `slight` API can raise.
 
     The cases group errors by what failed, and the groups are smaller unions you can match on

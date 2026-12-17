@@ -1,5 +1,6 @@
 """Tests for the pre-update hook."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.hooks import PreupdateCase, UpdateOperation
 from slight.sqlite3.types import MutExternalPointer
@@ -249,4 +250,4 @@ def test_attached_database_name() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

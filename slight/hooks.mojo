@@ -43,7 +43,7 @@ from std.os import abort
 # ── Update operation codes ─────────────────────────────────────────────
 
 
-__enum UpdateOperation(Equatable, ImplicitlyCopyable, Writable):
+enum UpdateOperation(Equatable, ImplicitlyCopyable, Writable):
     """The kind of row-level change reported by an update hook callback.
 
     Corresponds to the `SQLITE_INSERT`, `SQLITE_UPDATE`, and `SQLITE_DELETE`

@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.connection import Connection
 from slight.vtab.csvtab import (
     CsvCursor,
@@ -265,4 +266,4 @@ def test_csv_all_rows_ordered() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

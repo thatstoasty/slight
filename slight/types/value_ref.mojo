@@ -18,7 +18,7 @@ from slight.types.from_sql import FromSQLError, InvalidTypeError
 from slight.util import _sized_text
 
 
-__union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
+union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
     """A non-owning dynamic type value. Typically, the memory backing this value is owned by SQLite.
 
     Parameters:

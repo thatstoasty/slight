@@ -13,7 +13,7 @@ from std.sys import size_of
 from slight.types import value
 
 
-__union ToSQLError(Copyable, Writable):
+union ToSQLError(Copyable, Writable):
     """Error available for the implementors of the `ToSql` trait."""
 
     case out_of_range()
@@ -22,7 +22,7 @@ __union ToSQLError(Copyable, Writable):
     """The underlying error explaining why the value could not be converted."""
 
 
-__union ToSQLOutput[ref_origin: ImmOrigin](Movable):
+union ToSQLOutput[ref_origin: ImmOrigin](Movable):
     """What a `ToSQL` implementation returns: either a borrow or an owned value.
 
     Return a `ValueRef` when the SQL representation already exists in memory —

@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.connection import Connection
 from slight.flags import OpenFlag
 from slight.row import Row
@@ -110,7 +111,7 @@ def test_open_failure() raises:
 #         assert_equal(
 #             String(
 #                 db.execute("""
-#                 INSERT INTO COMPANY (ID, NAME, AGE, ADDRESS, SALARY, IS_ACTIVE) VALUES 
+#                 INSERT INTO COMPANY (ID, NAME, AGE, ADDRESS, SALARY, IS_ACTIVE) VALUES
 #                 (1, 'Bob', 30, '123 Main St', 45000.0, False),
 #                 (2, 'Alice', 30, '123 Main St', 50000.0, True);
 #                 """),
@@ -153,17 +154,17 @@ def test_bad_open_flags() raises:
 
 
 def test_execute_batch() raises:
-    var db = Connection.open_in_memory()    
+    var db = Connection.open_in_memory()
     db.execute_batch("""CREATE TABLE foo(x INTEGER);
     INSERT INTO foo VALUES(1);
     INSERT INTO foo VALUES(2);
     INSERT INTO foo VALUES(3);
     INSERT INTO foo VALUES(4);""")
     db.execute_batch("UPDATE foo SET x = 3 WHERE x < 3")
-    
+
     with assert_raises():
         db.execute_batch("INVALID SQL")
-    
+
     # db.execute_batch("PRAGMA locking_mode = EXCLUSIVE")
 
 
@@ -177,7 +178,7 @@ def test_execute_multiple() raises:
     var db = Connection.open_in_memory()
     with assert_raises(contains="MultipleStatementError"):
         _ = db.execute("CREATE TABLE foo(x INTEGER); CREATE TABLE foo(x INTEGER)")
-    
+
     # Tail comment should be ignored
     _ = db.execute("CREATE TABLE t(c); -- bim")
 
@@ -185,11 +186,11 @@ def test_execute_multiple() raises:
 def test_prepare_column_names() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo(x INTEGER);")
-    
+
     var stmt = db.prepare("SELECT * FROM foo")
     assert_equal(stmt.column_count(), 1)
     assert_equal(stmt.column_names()[0], "x")
-    
+
     var stmt2 = db.prepare("SELECT x AS a, x AS b FROM foo")
     assert_equal(stmt2.column_count(), 2)
     assert_equal(stmt2.column_names()[0], "a")
@@ -200,10 +201,10 @@ comptime dummy: Int = 1
 
 def test_execute() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
-    
+
     db.execute_batch("CREATE TABLE foo(x INTEGER)")
     assert_equal(db.execute("INSERT INTO foo(x) VALUES (?1)", [1]), 1)
     assert_equal(db.execute("INSERT INTO foo(x) VALUES (?1)", [2]), 1)
@@ -213,7 +214,7 @@ def test_execute() raises:
 def test_insert_bytes() raises:
     var db = Connection.open_in_memory()
     var example = "hello".as_bytes()
-    
+
     db.execute_batch("CREATE TABLE foo(x BLOB)")
     assert_equal(db.execute("INSERT INTO foo(x) VALUES (?1)", [example]), 1)
 
@@ -228,17 +229,17 @@ def test_insert_bytes() raises:
 def test_prepare_execute() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo(x INTEGER);")
-    
+
     var insert_stmt = db.prepare("INSERT INTO foo(x) VALUES(?1)")
     assert_equal(insert_stmt.execute([1]), 1)
     assert_equal(insert_stmt.execute([2]), 1)
     assert_equal(insert_stmt.execute([3]), 1)
-    
+
     assert_equal(insert_stmt.execute(["hello"]), 1)
     assert_equal(insert_stmt.execute(["goodbye"]), 1)
     # TODO: Need to implement NULL parameter binding
     # assert_equal(insert_stmt.execute([types.Null]), 1)
-    
+
     var update_stmt = db.prepare("UPDATE foo SET x=?1 WHERE x<?2")
     assert_equal(update_stmt.execute([3, 3]), 2)
     assert_equal(update_stmt.execute([3, 3]), 0)
@@ -248,14 +249,14 @@ def test_prepare_execute() raises:
 def test_prepare_query() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo(x INTEGER);")
-    
+
     var insert_stmt = db.prepare("INSERT INTO foo(x) VALUES(?1)")
     assert_equal(insert_stmt.execute([1]), 1)
     assert_equal(insert_stmt.execute([2]), 1)
     assert_equal(insert_stmt.execute([3]), 1)
-    
+
     var query = db.prepare("SELECT x FROM foo WHERE x < ?1 ORDER BY x DESC")
-    
+
     # First query with parameter 4
     var rows = query.query([4])
     var v = List[Int]()
@@ -265,7 +266,7 @@ def test_prepare_query() raises:
     assert_equal(v[0], 3)
     assert_equal(v[1], 2)
     assert_equal(v[2], 1)
-    
+
     # TODO: Need to figure out how to reset and reuse statements
     # Second query with parameter 3
     # query = db.prepare("SELECT x FROM foo WHERE x < ?1 ORDER BY x DESC")
@@ -280,18 +281,18 @@ def test_prepare_query() raises:
 
 def test_query_map() raises:
     var db = Connection.open_in_memory()
-    
+
     db.execute_batch("""CREATE TABLE foo(x INTEGER, y TEXT);
     INSERT INTO foo VALUES(4, 'hello');
     INSERT INTO foo VALUES(3, ', ');
     INSERT INTO foo VALUES(2, 'world');
     INSERT INTO foo VALUES(1, '!');""")
-    
+
     var query = db.prepare("SELECT x, y FROM foo ORDER BY x DESC")
     var results = List[String]()
     for row in query.query():
         results.append(row.get[String](1))
-    
+
     var concat = ""
     for i in range(len(results)):
         concat += results[i]
@@ -366,20 +367,20 @@ def test_query_row() raises:
     INSERT INTO foo VALUES(2);
     INSERT INTO foo VALUES(3);
     INSERT INTO foo VALUES(4);"""
-    
+
     def get_int64(r: Row) raises -> Int64:
         return r.get[Int64](0)
 
     db.execute_batch(sql)
     assert_equal(db.one_row("SELECT SUM(x) FROM foo", get_int64), 10)
-    
+
     # This should return no rows error
     with assert_raises(contains="QueryReturnedNoRowsError"):
         _ = db.one_row("SELECT x FROM foo WHERE x > 5", get_int64)
-    
+
     with assert_raises():
         _ = db.one_row("NOT A PROPER QUERY; test123", get_int64)
-    
+
     with assert_raises():
         _ = db.one_row("SELECT 1; SELECT 2;", get_int64)
 
@@ -439,7 +440,7 @@ def test_pragma_query_row() raises:
 
     var mode = db.one_row("PRAGMA journal_mode", get_string)
     assert_equal(mode, "memory")
-    
+
     var mode2 = db.one_row("PRAGMA journal_mode=off", get_string)
     # Note: system SQLite behavior may vary
     assert_true(mode2 == "memory" or mode2 == "off")
@@ -448,7 +449,7 @@ def test_pragma_query_row() raises:
 def test_prepare_failures() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo(x INTEGER);")
-    
+
     with assert_raises(contains="does_not_exist"):
         _ = db.prepare("SELECT * FROM does_not_exist")
 
@@ -457,9 +458,9 @@ def test_last_insert_rowid() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo(x INTEGER PRIMARY KEY)")
     db.execute_batch("INSERT INTO foo DEFAULT VALUES")
-    
+
     assert_equal(db.last_insert_row_id(), 1)
-    
+
     var stmt = db.prepare("INSERT INTO foo DEFAULT VALUES")
     for _ in range(9):
         _ = stmt.execute()
@@ -510,10 +511,10 @@ def test_table_exists() raises:
 
 def test_column_metadata() raises:
     var db = Connection.open_in_memory()
-    
+
     # Get column metadata for the 'type' column in sqlite_master table
     var metadata = db.column_metadata("sqlite_master", "type")
-    
+
     # Check data type (should be TEXT). Asserted unconditionally so a missing output is caught.
     var data_type = metadata.data_type
     assert_true(data_type)
@@ -537,7 +538,7 @@ def test_column_metadata() raises:
     var name_meta = db.column_metadata("t", "name")
     assert_true(name_meta.not_null)
     assert_equal(name_meta.collation_sequence.value(), "NOCASE")
-    
+
     # Test that querying non-existent column raises an error
     with assert_raises():
         _ = db.column_metadata("sqlite_master", "foo")
@@ -550,7 +551,7 @@ def test_column_metadata() raises:
 #         assert_false(db.is_busy())
 #         var stmt = db.prepare("PRAGMA schema_version")
 #         assert_false(db.is_busy())
-        
+
 #         var rows = stmt.query()
 #         assert_false(db.is_busy())
 #         var row = rows.__next__()
@@ -570,7 +571,7 @@ def test_statement_debugging() raises:
 def test_notnull_constraint_error() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo(x NOT NULL)")
-    
+
     with assert_raises(contains="constraint"):
         _ = db.execute("INSERT INTO foo (x) VALUES (NULL)")
 
@@ -581,13 +582,13 @@ def test_notnull_constraint_error() raises:
 def test_get_raw() raises:
     var db = Connection.open_in_memory()
     var vals: List[String] = ["foobar", "1234", "qwerty"]
-    
+
     db.execute_batch("CREATE TABLE foo(i, x);")
     var insert_stmt = db.prepare("INSERT INTO foo(i, x) VALUES(?1, ?2)")
-    
+
     for i in range(len(vals)):
         assert_equal(insert_stmt.execute((i, vals[i])), 1)
-    
+
     # TODO: Add tests for get_ref and as_str methods when implemented
     var query = db.prepare("SELECT i, x FROM foo")
     for row in query.query():
@@ -603,22 +604,22 @@ def test_dynamic() raises:
     var db = Connection.open_in_memory()
     var sql = """CREATE TABLE foo(x INTEGER, y TEXT);
     INSERT INTO foo VALUES(4, 'hello');"""
-    
+
     def check_columns(r: Row) raises -> NoneType:
         # TODO: column_count() method not yet implemented
         assert_equal(r.stmt[].column_count(), 2)
         return None
-    
+
     db.execute_batch(sql)
     _ = db.one_row("SELECT * FROM foo", check_columns)
 
 
 def test_params() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
-    
+
     var result = db.one_row("""
     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
     ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
@@ -661,7 +662,7 @@ def test_alter_table() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_trivial_typed_rows_collect]()
     # suite^.run()

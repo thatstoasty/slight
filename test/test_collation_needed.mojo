@@ -1,5 +1,6 @@
 """Tests for `Connection.set_collation_needed` and the auto-extension functions."""
 
+from harness import run_suite
 from slight.collation import CollationNeeded
 from slight.connection import Connection
 from slight.load_extension import cancel_auto_extension, register_auto_extension, reset_auto_extension
@@ -78,4 +79,4 @@ def test_reset_auto_extension() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

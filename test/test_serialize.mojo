@@ -1,5 +1,6 @@
 """Tests for Connection.serialize / Connection.deserialize."""
 
+from harness import run_suite
 from std import os
 from std.os.path import join
 from std.tempfile import mkdtemp
@@ -133,4 +134,4 @@ def test_no_copy_view_round_trips() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

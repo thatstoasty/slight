@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.pragma import Sql, is_identifier
 from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
@@ -9,10 +10,10 @@ from slight import Connection, Row
 def test_pragma_query_value() raises:
     """Test querying a single value from a pragma."""
     var db = Connection.open_in_memory()
-    
+
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
-    
+
     var user_version = db.pragma_query_value("user_version", get_int)
     assert_equal(user_version, 0)
 
@@ -69,12 +70,12 @@ def test_pragma_func() raises:
     var db = Connection.open_in_memory()
     var table_info = db.prepare("SELECT * FROM pragma_table_info(?1)")
     var columns = List[String]()
-    
+
     var rows = table_info.query(["sqlite_master"])
     for row in rows:
         var column = row.get[String](1)
         columns.append(column)
-    
+
     assert_equal(len(columns), 5)
 
 
@@ -82,11 +83,11 @@ def test_pragma_update() raises:
     """Test updating a pragma value."""
     var db = Connection.open_in_memory()
     db.pragma_update("user_version", 1)
-    
+
     # Verify the update worked
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
-    
+
     var user_version = db.pragma_query_value("user_version", get_int)
     assert_equal(user_version, 1)
 
@@ -94,10 +95,10 @@ def test_pragma_update() raises:
 def test_pragma_update_and_check() raises:
     """Test updating a pragma and checking the returned value."""
     var db = Connection.open_in_memory()
-    
+
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
-    
+
     var journal_mode = db.pragma_update_and_check(
         "journal_mode", "OFF"
     , get_string)
@@ -106,7 +107,7 @@ def test_pragma_update_and_check() raises:
         journal_mode == "off" or journal_mode == "memory",
         String(t"Unexpected journal mode: {journal_mode}")
     )
-    
+
     # Second call to ensure consistency
     var mode2 = db.pragma_update_and_check(
         "journal_mode", "OFF"
@@ -147,11 +148,11 @@ def test_locking_mode() raises:
     var db = Connection.open_in_memory()
     # TODO: Pragma returns a result set sometimes which causes execute_batch to throw
     db.pragma_update("locking_mode", "exclusive")
-    
+
     # Verify it was set
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
-    
+
     var mode = db.pragma_query_value("locking_mode", get_string)
     assert_equal(mode, "exclusive")
 
@@ -159,16 +160,16 @@ def test_locking_mode() raises:
 def test_sql_builder_keyword() raises:
     """Test SQL builder keyword validation."""
     var sql = Sql()
-    
+
     # Valid keyword should work
     sql.push_keyword("PRAGMA")
     assert_equal(String(sql), "PRAGMA")
-    
+
     # Invalid keyword should raise
     var sql2 = Sql()
     with assert_raises(contains="InvalidPragmaKeywordError"):
         sql2.push_keyword("INVALID KEYWORD")
-    
+
     # Empty keyword should raise
     var sql3 = Sql()
     with assert_raises(contains="InvalidPragmaKeywordError"):
@@ -180,7 +181,7 @@ def test_sql_builder_pragma() raises:
     var sql = Sql()
     sql.push_pragma("user_version")
     assert_equal(String(sql), "PRAGMA user_version")
-    
+
     # With schema name
     var sql2 = Sql()
     sql2.push_pragma("user_version", "main")
@@ -192,12 +193,12 @@ def test_sql_builder_value() raises:
     var sql = Sql()
     sql.push_int(42)
     assert_equal(String(sql), "42")
-    
+
     var sql2 = Sql()
     sql2.push_real(3.14)
     var result = String(sql2)
     assert_true(result.startswith("3.14"))
-    
+
     var sql3 = Sql()
     sql3.push_string_literal("hello")
     assert_equal(String(sql3), "'hello'")
@@ -237,14 +238,14 @@ def test_identifier_edge_cases() raises:
 #     """Test pragma with integer parameter."""
 #     var db = Connection.open_in_memory()
 #     var columns = List[String]()
-    
+
 #     def collect_column(r: Row) raises:
 #         var column = r.get[String](1)
 #         columns.append(column)
-    
+
 #     # Create a test table first
 #     db.execute_batch("CREATE TABLE test (id INTEGER, name TEXT)")
-    
+
 #     # Query table info using pragma with string parameter
 #     db.pragma[collect_column](None, "table_info", "test")
 #     assert_equal(len(columns), 2)
@@ -296,4 +297,4 @@ def test_sql_builder_owned_value() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

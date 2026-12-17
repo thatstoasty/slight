@@ -1,5 +1,6 @@
 """Tests for Connection.backup / Connection.backup_to."""
 
+from harness import run_suite
 from slight.backup import Progress
 from std import tempfile
 from std.pathlib import Path
@@ -100,4 +101,4 @@ def test_run_to_completion_reports_progress() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

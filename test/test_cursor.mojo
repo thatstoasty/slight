@@ -3,6 +3,7 @@
 The compile-time guarantees (a view can't outlive the row it came from) can't be
 tested from inside a passing program; these cover the runtime behavior.
 """
+from harness import run_suite
 from slight.connection import Connection
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises
 
@@ -161,4 +162,4 @@ def test_rows_on_an_empty_result() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

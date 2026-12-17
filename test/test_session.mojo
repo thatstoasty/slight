@@ -1,5 +1,6 @@
 """Tests for the session extension."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
 from slight.hooks import PreupdateCase, UpdateOperation
@@ -596,4 +597,4 @@ def test_operation_before_next_raises_misuse() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

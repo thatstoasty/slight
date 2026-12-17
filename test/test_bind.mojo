@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.bind import BindIndex  # Brings the BindIndex extensions (`.bind_idx()`) for Int and String into scope.
 from slight.connection import Connection
 from slight.row import Row
@@ -198,7 +199,7 @@ def test_bind_owned_value() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_insert_bytes]()
     # suite^.run()

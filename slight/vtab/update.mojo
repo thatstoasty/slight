@@ -12,7 +12,7 @@ from std.builtin.rebind import downcast
 from std.ffi import c_int
 
 
-__enum ConflictMode(Equatable, ImplicitlyCopyable, Writable):
+enum ConflictMode(Equatable, ImplicitlyCopyable, Writable):
     """The `ON CONFLICT` mode of the statement a writable virtual table is applying.
 
     Returned by `UpdateArgs.on_conflict()`. It only matters to a table that turned on

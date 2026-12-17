@@ -4,6 +4,7 @@
 arguments itself (see `_VARIADIC_ARGS_ON_STACK` in `slight/c/raw_bindings.mojo`).
 These tests check that the arguments arrive where SQLite reads them.
 """
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.sqlite3.types import ImmExternalStringSpan, MutExternalPointer
@@ -175,4 +176,4 @@ def main() raises:
     check_log_passes_message_verbatim()
     check_sqlite_errors_are_logged()
     check_clear_config_log_stops_logging()
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

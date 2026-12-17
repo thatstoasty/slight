@@ -1,5 +1,6 @@
 """Tests for `ValueArray` parameters and the `rarray` table-valued function."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.vtab.array import load_module
@@ -138,4 +139,4 @@ def test_eponymous_only() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

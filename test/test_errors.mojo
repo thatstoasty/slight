@@ -1,5 +1,6 @@
 """Tests for how `SlightError` groups errors, and for the `sqlite_error()` / `code()` helpers."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.error import BindError, ColumnError, PrepareError, SlightError, SqliteCallError
 from slight.result import SqliteResult
@@ -216,4 +217,4 @@ def test_statement_query_raises_bind_error() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

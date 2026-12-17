@@ -1,5 +1,6 @@
 """Tests for Connection.blob_open and incremental BLOB I/O."""
 
+from harness import run_suite
 from slight.sqlite3.blob import sqlite3_blob_write
 from std.ffi import c_int
 from std.testing import TestSuite, assert_equal, assert_raises
@@ -125,4 +126,4 @@ def test_blob_offset_beyond_c_int_raises_toobig() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

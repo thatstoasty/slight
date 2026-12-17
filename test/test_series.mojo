@@ -1,5 +1,6 @@
 """Tests for the `generate_series` table-valued function."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.vtab.series import load_module
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises
@@ -104,4 +105,4 @@ def test_eponymous_only() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

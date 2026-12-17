@@ -1,5 +1,6 @@
 """Tests for custom collating sequences."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.row import Row
 from std.testing import TestSuite, assert_equal, assert_raises
@@ -80,4 +81,4 @@ def test_remove_collation() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

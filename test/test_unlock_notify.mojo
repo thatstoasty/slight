@@ -1,5 +1,6 @@
 """Tests for unlock notification (shared-cache lock contention)."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.flags import OpenFlag
 from slight.result import SqliteResult
@@ -141,4 +142,4 @@ def test_wait_for_unlock_notify_no_contention() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

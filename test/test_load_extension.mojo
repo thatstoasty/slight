@@ -1,5 +1,6 @@
 """Tests for ExtensionLoadGuard lifecycle and extension loading behavior."""
 
+from harness import run_suite
 from slight.load_extension import ExtensionLoadGuard
 from std.testing import TestSuite, assert_raises
 
@@ -89,4 +90,4 @@ def test_multiple_connections_independent_guards() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

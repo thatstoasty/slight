@@ -121,7 +121,7 @@ rolls back its changes, and re-raises the error from `Connection.apply()`.
 # ── Enums and flags ─────────────────────────────────────────────────────
 
 
-__enum ConflictType(Equatable, ImplicitlyCopyable, Writable):
+enum ConflictType(Equatable, ImplicitlyCopyable, Writable):
     """Why a change could not be applied cleanly; passed to a `ConflictHandlerFn`."""
 
     case data
@@ -194,7 +194,7 @@ __enum ConflictType(Equatable, ImplicitlyCopyable, Writable):
                 writer.write("SQLITE_CHANGESET_FOREIGN_KEY")
 
 
-__enum ConflictAction(Equatable, ImplicitlyCopyable, Writable):
+enum ConflictAction(Equatable, ImplicitlyCopyable, Writable):
     """How `Connection.apply()` should resolve a conflict; returned by a `ConflictHandlerFn`."""
 
     case omit
@@ -540,7 +540,7 @@ struct ChangeSetChange(Copyable, Writable):
         writer.write(self.code, " ", self.table_name)
 
 
-__enum _ChangeValueKind(ImplicitlyCopyable):
+enum _ChangeValueKind(ImplicitlyCopyable):
     """Which of a change's values `ChangeSetItem._value` reads."""
 
     case old

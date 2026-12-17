@@ -4,7 +4,7 @@ from slight.error import SlightError, SqliteError
 from slight.row import RowTransformFn
 
 
-__enum TransactionBehavior(Equatable, ImplicitlyCopyable):
+enum TransactionBehavior(Equatable, ImplicitlyCopyable):
     """Options for transaction behavior.
 
     See [BEGIN TRANSACTION](http://www.sqlite.org/lang_transaction.html) for details.
@@ -63,7 +63,7 @@ struct DeleteBehavior(Equatable, ImplicitlyCopyable, TrivialRegisterPassable):
         return self.value == other.value
 
 
-__enum TransactionState(ImplicitlyCopyable, Writable):
+enum TransactionState(ImplicitlyCopyable, Writable):
     """Transaction state of a database."""
 
     case none

@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.enums import DataType
@@ -224,7 +225,7 @@ def test_remove_function() raises:
 
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
-    
+
     db.remove_function("double_it", n_arg=1)
     with assert_raises(contains="no such function: double_it"):
         _ = db.one_row("SELECT double_it(5)", get_int)
@@ -399,7 +400,7 @@ def test_context_get_typed() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_remove_function]()
     # suite^.run()

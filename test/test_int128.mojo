@@ -1,6 +1,7 @@
 """Tests for 128-bit integers: `Int128` and `UInt128` are stored as 16-byte BLOBs that sort
 numerically (rusqlite's `i128_blob` format), and also read from INTEGER columns."""
 
+from harness import run_suite
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises
 
 from slight import Connection
@@ -83,4 +84,4 @@ def test_null() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

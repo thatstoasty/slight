@@ -4,6 +4,7 @@
 writable callback, so each test checks one of them through plain SQL.
 """
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.sqlite3.types import MutExternalPointer
@@ -339,4 +340,4 @@ def test_writable_module_is_not_eponymous() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

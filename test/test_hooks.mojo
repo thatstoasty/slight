@@ -1,5 +1,6 @@
 """Tests for commit, rollback, and update hooks."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.hooks import UpdateOperation
 from slight.row import Row
@@ -227,4 +228,4 @@ def test_hooks_stop_firing_after_clear() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

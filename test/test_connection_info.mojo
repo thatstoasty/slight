@@ -1,6 +1,7 @@
 """Tests for statement and connection introspection: parameter names, column declared types and
 sources, `db_config`, transaction state, attached databases, memory, and the library version."""
 
+from harness import run_suite
 from slight.config import DbConfig
 from slight.connection import Connection
 from slight.error import SlightError
@@ -214,4 +215,4 @@ def test_default_transaction_behavior() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

@@ -11,7 +11,7 @@ implementation returns to choose between borrowing and owning.
 """
 
 
-__union Value(Copyable, Defaultable, Writable):
+union Value(Copyable, Defaultable, Writable):
     """An owning dynamic SQL value.
 
     This mirrors `ValueRef`, but every payload is owned rather than borrowed,
@@ -36,7 +36,7 @@ __union Value(Copyable, Defaultable, Writable):
     def __init__(out self):
         """Creates a SQL NULL value.
 
-        `Defaultable` can't be derived for a `__union`, so it is defined explicitly.
+        `Defaultable` can't be derived for a `union`, so it is defined explicitly.
         """
         self = Self.null()
 

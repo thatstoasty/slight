@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This project uses `pixi` for all tasks, defined in [pixi.toml](pixi.toml).
 
 ```bash
-pixi run tests                  # runs every test/test_*.mojo with `mojo run`
+pixi run tests                  # builds scripts/run_tests.mojo, runs every test/test_*.mojo in parallel
 pixi run all_tests              # tests + test_readme_examples + cabi_check
 pixi run download_sqlite 3.55.0  # downloads the SQLite amalgamation to build/sqlite-amalgamation-3550000/
 pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
@@ -25,13 +25,13 @@ pixi run lint_docs              # scripts/lint_docs.py: doc-string diagnostics
 pixi run -e lint check_imports  # scripts/check_unused_imports.py
 ```
 
-To run a single test file directly:
+Arguments after `pixi run tests` go to the runner (`-h` lists them): files, directories or `file::test_name` to pick tests, `-k TEXT` to filter files, `-x`, `-v`, `-j N`, `--durations N`. To run a single test file directly instead:
 
 ```bash
 mojo -D ASSERT=all -I . test/test_connection.mojo
 ```
 
-`tests` is `find test -name "test_*.mojo" -exec mojo ... {} \;`, which does **not** fail when a test fails: read the output, don't trust the exit code. `mojo run` can also hide bugs that `mojo build` exposes (for example a value destroyed before a raw pointer derived from it is used), and `test_static` builds every test, so it catches those.
+The runner starts each file as its own `mojo` process (`posix_spawnp`), passing `--report <path>`. A test file's `main` calls `run_suite(TestSuite.discover_tests[__functions_in_module()]())` from `test/harness.mojo`, which with `--report` writes each test's result to that path from `TestSuite.generate_report` instead of printing, and without it just calls `.run()`. A file that exits without a report (compile error, crash, timeout) is an error with its output shown; one whose `main` doesn't call `run_suite` (the plain-script vtab tests) passes by exiting 0. The runner exits non-zero on any failure or error. `mojo run` can also hide bugs that `mojo build` exposes (for example a value destroyed before a raw pointer derived from it is used), and `test_static` builds every test, so it catches those.
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run `format`, `lint_docs` and `check_imports`; CI does not auto-fix formatting.
 

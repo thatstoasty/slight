@@ -9,7 +9,7 @@ See the official documentation for more information:
 """
 
 
-__enum CheckpointMode(Equatable, ImplicitlyCopyable, Writable):
+enum CheckpointMode(Equatable, ImplicitlyCopyable, Writable):
     """Checkpoint modes for `Connection.wal_checkpoint_v2()`.
 
     Each case corresponds to a `SQLITE_CHECKPOINT_*` constant from the

@@ -34,7 +34,7 @@ struct InvalidTypeError(Copyable, Writable):
         writer.write("value is ", self.actual.name(), ", expected ", self.expected)
 
 
-__union FromSQLError(Copyable, Writable):
+union FromSQLError(Copyable, Writable):
     """Why a SQLite value could not be converted to the requested Mojo type.
 
     Raised by `FromSQL` initializers and the `ValueRef.as_*` accessors. It carries

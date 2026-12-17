@@ -1,5 +1,6 @@
 """Tests for trace event codes, statement status, and trace_v2."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.trace import StatementStatus, TraceEvent, TraceEventCodes, log
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
@@ -178,4 +179,4 @@ def test_log() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

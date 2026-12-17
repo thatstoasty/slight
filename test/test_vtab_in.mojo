@@ -6,6 +6,7 @@ reads the list back as rows. Its other columns report what the table saw: how ma
 xFilter ran, the constraint's right-hand side at planning time, and the DISTINCT mode.
 """
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.sqlite3.types import MutExternalPointer
@@ -197,4 +198,4 @@ def test_distinct() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

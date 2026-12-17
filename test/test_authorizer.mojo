@@ -1,5 +1,6 @@
 """Tests for the authorizer callback."""
 
+from harness import run_suite
 from slight.authorizer import AuthAction, AuthResult
 from slight.connection import Connection
 from slight.sqlite3.types import ImmExternalStringSpan
@@ -99,4 +100,4 @@ def test_authorizer_allows_normally() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

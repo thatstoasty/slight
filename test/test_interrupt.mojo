@@ -1,5 +1,6 @@
 """Tests for Connection.interrupt / Connection.is_interrupted."""
 
+from harness import run_suite
 from std.testing import TestSuite, assert_false
 
 from slight import Connection
@@ -18,4 +19,4 @@ def test_interrupt_is_callable() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

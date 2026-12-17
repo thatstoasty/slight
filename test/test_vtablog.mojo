@@ -4,6 +4,7 @@ vtablog prints every call SQLite makes to it, so running this file also shows th
 The assertions check what the table returns and which arguments it accepts.
 """
 
+from harness import run_suite
 from slight.connection import Connection
 from std.testing import TestSuite, assert_equal, assert_raises
 
@@ -63,4 +64,4 @@ def test_invalid_arguments() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

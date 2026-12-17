@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.row import Row
@@ -214,4 +215,4 @@ def test_window_value_before_any_step() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

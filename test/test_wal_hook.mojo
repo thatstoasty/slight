@@ -3,6 +3,7 @@
 WAL mode needs a real file, so these tests use a temporary directory.
 """
 
+from harness import run_suite
 from slight.checkpoint import CheckpointMode
 from slight.connection import Connection
 from slight.hooks import Wal
@@ -122,4 +123,4 @@ def test_size_limit_needs_memdb() raises:
         )
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

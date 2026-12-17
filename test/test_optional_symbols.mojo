@@ -8,6 +8,7 @@ missing one now raises `FunctionUnavailableError`.
 The library is chosen once per process, so this file sets `SQLITE_LIB_PATH`
 in `main` before anything touches SQLite, and must stay a separate test file.
 """
+from harness import run_suite
 from slight.connection import Connection
 from slight.sqlite3.types import SQLITE_LINK_STATIC
 from std import os
@@ -44,4 +45,4 @@ def test_missing_function_raises_instead_of_aborting() raises:
 def main() raises:
     comptime if CompilationTarget.is_macos():
         _ = os.setenv("SQLITE_LIB_PATH", SYSTEM_SQLITE)
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

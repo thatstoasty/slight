@@ -1,5 +1,6 @@
 """Tests for the query progress handler."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.sqlite3.types import MutExternalPointer
 from std.ffi import _get_global
@@ -94,4 +95,4 @@ def test_progress_handler_interrupts_query() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

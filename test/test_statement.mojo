@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.connection import Connection
 from slight.error import SlightError
 from slight.result import SqliteResult
@@ -1005,7 +1006,7 @@ def test_text_with_embedded_nul_is_read_in_full() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_empty_stmt]()
     # suite^.run()

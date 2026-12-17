@@ -40,7 +40,7 @@ from std.builtin.rebind import downcast
 from std.ffi import CStringSpan, c_int, c_uchar
 
 
-__enum DistinctMode(Equatable, ImplicitlyCopyable, Writable):
+enum DistinctMode(Equatable, ImplicitlyCopyable, Writable):
     """How much of the `ORDER BY` a query really needs, from `IndexInfo.distinct()`.
 
     It tells a virtual table when it may return rows in a looser order than the `ORDER BY`

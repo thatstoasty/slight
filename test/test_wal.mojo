@@ -4,6 +4,7 @@ WAL mode requires a real file on disk (it does not apply to in-memory
 databases), so these tests use a temporary directory.
 """
 
+from harness import run_suite
 from slight.checkpoint import CheckpointMode
 from std import tempfile
 from std.pathlib import Path
@@ -62,4 +63,4 @@ def test_wal_checkpoint_v2_truncate_mode() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

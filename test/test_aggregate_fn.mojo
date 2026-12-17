@@ -1,3 +1,4 @@
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.row import Row
@@ -237,4 +238,4 @@ def test_aggregate_with_filter() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
