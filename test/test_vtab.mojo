@@ -1,27 +1,13 @@
-from std.ffi import c_int, c_uchar
+from harness import run_suite
 from slight.connection import Connection
-from slight.c.types import (
-    MutExternalPointer,
-    _sqlite3_index_info_sqlite3_index_constraint_usage,
-    sqlite3_connection,
-    sqlite3_index_info,
-    sqlite3_value,
-)
-from slight.api import sqlite_ffi
 from slight.context import Context
-from slight.vtab.vtab import (
-    VTabConnectFn,
-    VTabConnectResult,
-    VTabBestIndexFn,
-    VTabOpenFn,
-    VTabFilterFn,
-    VTabNextFn,
-    VTabEofFn,
-    VTabColumnFn,
-    VTabRowidFn,
-    VTabConnection,
-)
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value, sqlite3_value_int64
+from slight.sqlite3.vtab import sqlite3_index_info
+from std.ffi import c_int, c_uchar
 from std.testing import TestSuite, assert_equal
+
+from slight.vtab.vtab import VTabConnection, VTabConnectResult
 
 
 # ===----------------------------------------------------------------------=== #
@@ -112,7 +98,7 @@ def gs_best_index(
         elif col == 3:  # step
             index_info[].aConstraintUsage[unsafe_offset=i].argvIndex = c_int(3)
             index_info[].aConstraintUsage[unsafe_offset=i].omit = c_uchar(1)
-    return False
+    return True
 
 
 # ---- xOpen ---------------------------------------------------------------
@@ -140,11 +126,11 @@ def gs_filter(
     var stop: Int64 = cursor[].stop
     var step: Int64 = cursor[].step
     if argc > 0:
-        start = sqlite_ffi()[].value_int64(argv[unsafe_offset=0])
+        start = sqlite3_value_int64(argv[unsafe_offset=0])
     if argc > 1:
-        stop = sqlite_ffi()[].value_int64(argv[unsafe_offset=1])
+        stop = sqlite3_value_int64(argv[unsafe_offset=1])
     if argc > 2:
-        step = sqlite_ffi()[].value_int64(argv[unsafe_offset=2])
+        step = sqlite3_value_int64(argv[unsafe_offset=2])
     if step <= 0:
         step = 1
     cursor[].start = start
@@ -280,4 +266,4 @@ def test_generate_series_empty() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

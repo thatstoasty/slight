@@ -1,27 +1,12 @@
 """Test generate_series with CREATE VIRTUAL TABLE."""
-from std.ffi import c_int, c_uchar
 from slight.connection import Connection
-from slight.c.types import (
-    MutExternalPointer,
-    _sqlite3_index_info_sqlite3_index_constraint_usage,
-    sqlite3_connection,
-    sqlite3_index_info,
-    sqlite3_value,
-)
-from slight.api import sqlite_ffi
 from slight.context import Context
-from slight.vtab.vtab import (
-    VTabConnectFn,
-    VTabConnectResult,
-    VTabBestIndexFn,
-    VTabOpenFn,
-    VTabFilterFn,
-    VTabNextFn,
-    VTabEofFn,
-    VTabColumnFn,
-    VTabRowidFn,
-    VTabConnection,
-)
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import sqlite3_index_info
+from std.ffi import c_int
+
+from slight.vtab.vtab import VTabConnection, VTabConnectResult
 
 
 @fieldwise_init
@@ -72,7 +57,7 @@ def counter_best_index(
     index_info: MutExternalPointer[sqlite3_index_info],
 ) raises -> Bool:
     print("counter_best_index called!")
-    return False
+    return True
 
 
 def counter_open(vtab: MutExternalPointer[CounterVTab]) raises -> CounterCursor:

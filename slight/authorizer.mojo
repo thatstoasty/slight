@@ -12,8 +12,8 @@ See:
 - https://www.sqlite.org/c3ref/c_alter_table.html
 """
 
-from std.ffi import c_char, c_int, CStringSpan
-from slight.c.types import MutExternalPointer, ImmExternalPointer, ImmExternalStringSlice
+from slight.sqlite3.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
+from std.ffi import CStringSpan, c_char, c_int
 
 
 # ── Authorizer action codes ─────────────────────────────────────────────
@@ -82,10 +82,10 @@ struct AuthResult(Equatable, TrivialRegisterPassable, Writable):
 
 comptime AuthorizerFn = def(
     AuthAction,
-    Optional[ImmExternalStringSlice],
-    Optional[ImmExternalStringSlice],
-    Optional[ImmExternalStringSlice],
-    Optional[ImmExternalStringSlice],
+    Optional[ImmExternalStringSpan],
+    Optional[ImmExternalStringSpan],
+    Optional[ImmExternalStringSpan],
+    Optional[ImmExternalStringSpan],
 ) thin -> AuthResult
 """User-provided authorizer callback type for `Connection.register_authorizer()`.
 
@@ -101,7 +101,7 @@ ignore the action.
 # ── C-compatible callback ────────────────────────────────────────────────
 
 
-def _to_string_span(ptr: Optional[ImmExternalPointer[c_char]]) -> Optional[ImmExternalStringSlice]:
+def _to_string_span(ptr: Optional[ImmExternalPointer[c_char]]) -> Optional[ImmExternalStringSpan]:
     """Decode a possibly-NULL `const char*` into an `Optional[StringSpan]`.
 
     Args:
@@ -110,9 +110,9 @@ def _to_string_span(ptr: Optional[ImmExternalPointer[c_char]]) -> Optional[ImmEx
     Returns:
         `None` if `ptr` is NULL, otherwise the decoded `StringSpan`.
     """
-    if not ptr:
+    guard case .some(p) = ptr else:
         return None
-    return StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=ptr.value()))
+    return StringSpan(unsafe_from_utf8=CStringSpan(unsafe_from_ptr=p))
 
 
 def _authorizer_callback(

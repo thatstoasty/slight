@@ -1,9 +1,10 @@
 """Tests for the query progress handler."""
 
+from harness import run_suite
+from slight.connection import Connection
+from slight.sqlite3.types import MutExternalPointer
 from std.ffi import _get_global
 from std.memory.alloc import unsafe_alloc
-from slight.c.types import MutExternalPointer
-from slight.connection import Connection
 from std.testing import TestSuite, assert_raises, assert_true
 
 
@@ -82,8 +83,11 @@ def test_progress_handler_interrupts_query() raises:
 
     with assert_raises():
         var stmt = db.prepare("SELECT COUNT(*) FROM t WHERE x > 0")
-        for row in stmt.query():
+        # A `for` loop can't raise, so the interrupt ends the loop and is stored on `rows`.
+        var rows = stmt.query()
+        for row in rows:
             _ = row.get[Int64](0)
+        rows.raise_if_error()
 
     assert_true(_progress_state()[].calls > 0)
 
@@ -91,4 +95,4 @@ def test_progress_handler_interrupts_query() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

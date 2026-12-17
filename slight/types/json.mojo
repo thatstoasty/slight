@@ -95,7 +95,7 @@ values.
 #         elif value.isa[Real]():
 #             self = Self(value.as_float64())
 #         elif value.isa[Text[value.stmt]]():
-#             self = Self(parse_string=String(value.as_string_slice()))
+#             self = Self(parse_string=String(value.as_string_span()))
 #         elif value.isa[Blob[value.stmt]]():
 #             self = Self(parse_bytes=value.as_blob())
 #         else:

@@ -1,12 +1,13 @@
 """Tests for unlock notification (shared-cache lock contention)."""
 
+from harness import run_suite
 from slight.connection import Connection
 from slight.flags import OpenFlag
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.transaction import TransactionBehavior
-from slight.unlock_notify import is_locked, wait_for_unlock_notify
-from slight import Row
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+
+from slight import Row
 
 
 # ===----------------------------------------------------------------------=== #
@@ -17,7 +18,7 @@ from std.testing import TestSuite, assert_equal, assert_false, assert_true
 # ===----------------------------------------------------------------------=== #
 def test_is_locked_with_locked_sharedcache() raises:
     var db = Connection.open_in_memory()
-    assert_true(is_locked(db.db.db, SQLite3Result.LOCKED_SHAREDCACHE))
+    assert_true(db.is_locked(SqliteResult.LOCKED_SHAREDCACHE))
 
 
 # ===----------------------------------------------------------------------=== #
@@ -28,11 +29,11 @@ def test_is_locked_with_locked_sharedcache() raises:
 # ===----------------------------------------------------------------------=== #
 def test_is_locked_with_non_locked_codes() raises:
     var db = Connection.open_in_memory()
-    assert_false(is_locked(db.db.db, SQLite3Result.OK))
-    assert_false(is_locked(db.db.db, SQLite3Result.BUSY))
-    assert_false(is_locked(db.db.db, SQLite3Result.ERROR))
-    assert_false(is_locked(db.db.db, SQLite3Result.DONE))
-    assert_false(is_locked(db.db.db, SQLite3Result.ROW))
+    assert_false(db.is_locked(SqliteResult.OK))
+    assert_false(db.is_locked(SqliteResult.BUSY))
+    assert_false(db.is_locked(SqliteResult.ERROR))
+    assert_false(db.is_locked(SqliteResult.DONE))
+    assert_false(db.is_locked(SqliteResult.ROW))
 
 
 # ===----------------------------------------------------------------------=== #
@@ -43,8 +44,8 @@ def test_is_locked_with_non_locked_codes() raises:
 # masked to 0xFF equals SQLITE_LOCKED (6).
 # ===----------------------------------------------------------------------=== #
 def test_locked_sharedcache_result_code() raises:
-    assert_equal(Int(SQLite3Result.LOCKED_SHAREDCACHE.value), 262)
-    assert_equal(Int(SQLite3Result.LOCKED_SHAREDCACHE.value & 0xFF), Int(SQLite3Result.LOCKED.value))
+    assert_equal(Int(SqliteResult.LOCKED_SHAREDCACHE.value), 262)
+    assert_equal(Int(SqliteResult.LOCKED_SHAREDCACHE.value & 0xFF), Int(SqliteResult.LOCKED.value))
 
 
 # ===----------------------------------------------------------------------=== #
@@ -69,7 +70,7 @@ def test_shared_cache_open() raises:
         return r.get[Int](0)
 
     # db2 should see the table and data created by db1.
-    var result = db2.one_row[get_int]("SELECT x FROM bar")
+    var result = db2.one_row("SELECT x FROM bar", get_int)
     assert_equal(result, 1)
 
     # Keep db1 alive until after the query — ASAP destruction would
@@ -116,7 +117,7 @@ def test_shared_cache_locked() raises:
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    var result = db2.one_row[get_int]("SELECT SUM(x) FROM foo")
+    var result = db2.one_row("SELECT SUM(x) FROM foo", get_int)
     assert_equal(result, 99)
 
 
@@ -135,10 +136,10 @@ def test_wait_for_unlock_notify_no_contention() raises:
     var rc = db.wait_for_unlock_notify()
     # We just verify it doesn't hang and returns a result code.
     assert_true(
-        rc == SQLite3Result.OK or rc == SQLite3Result.LOCKED or rc == SQLite3Result.LOCKED_SHAREDCACHE,
+        rc == SqliteResult.OK or rc == SqliteResult.LOCKED or rc == SqliteResult.LOCKED_SHAREDCACHE,
         String(t"Unexpected result from wait_for_unlock_notify: {rc}"),
     )
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

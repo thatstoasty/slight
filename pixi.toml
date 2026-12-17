@@ -11,38 +11,66 @@ repository = "https://github.com/thatstoasty/slight"
 preview = ["pixi-build"]
 
 [tasks]
-tests = "sh -c 'find test -name \"test_*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
+# Builds scripts/run_tests.mojo and runs every test/test_*.mojo in parallel; extra arguments go to the runner (`pixi run tests -h`).
+tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_tests && ./build/run_tests"
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
-examples = "sh -c 'find examples -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
-test_readme_examples = "python3 utils/test_readme_examples.py"
+examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension"] }
+examples_top_level = "sh -c 'find examples -maxdepth 1 -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
+
+# The subfolders are their own pixi projects that read files next to main.mojo, so run them from there.
+examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
+examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
+
+# Built rather than `mojo run`, which makes each `mojo build` it starts several times slower.
+test_readme_examples = "sh -c 'mkdir -p build && mojo build scripts/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
+cabi_check = "python3 scripts/cabi_check.py"
+all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
+
+# Static linking needs `mojo build` and an archive: set SQLITE_STATIC_LIB (see scripts/build_static_sqlite.py).
+# Downloads the SQLite amalgamation into build/, e.g. `pixi run download_sqlite 3.55.0`.
+download_sqlite = { cmd = "python3 scripts/download_sqlite_amalgamation.py {{ version }}", args = [{ arg = "version", default = "3.55.0" }] }
+# Builds build/sqlite-static/libsqlite3.a; see `python3 scripts/build_static_sqlite.py --help` for -D/-U options.
+build_static = "python3 scripts/build_static_sqlite.py"
+tests_static = "sh scripts/test_static.sh"
 
 # Linting and Formatting
-lint_docs = "mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null ./slight"
-format = "mojo format slight --line-length 120"
+[feature.lint.tasks]
+lint_docs = "python3 scripts/lint_docs.py"
+check_imports = "python3 scripts/check_unused_imports.py"
+mojo_format = "mojo format slight --line-length 120"
+sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"
+format = [{ task = "mojo_format" }, { task = "sort_imports" }]
 
 [package]
 name = "slight"
-version = "0.4.0"
+version = "0.5.0"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = "0.*" }
 
 [dependencies]
-mojo = "=1.2.0"
+mojo = ">=1.3.0,<1.4.0"
 sqlite = ">=3.50.4,<4"
 
 # TODO: json feature should be optional when Mojo supports conditional dependencies.
 # emberjson = { git = "https://github.com/bgreni/EmberJson", tag = "0.3.2" }
 
 [package.build-dependencies]
-mojo-compiler = "=1.2.0"
+mojo-compiler = ">=1.3.0,<1.4.0"
 
 [package.host-dependencies]
-mojo-compiler = "=1.2.0"
+mojo-compiler = ">=1.3.0,<1.4.0"
 sqlite = ">=3.50.4,<4"
 # emberjson = { git = "https://github.com/bgreni/EmberJson", tag = "0.3.2" }
 
 [package.run-dependencies]
-mojo-compiler = "=1.2.0"
+mojo-compiler = ">=1.3.0,<1.4.0"
 sqlite = ">=3.50.4,<4"
 # emberjson = { git = "https://github.com/bgreni/EmberJson", tag = "0.3.2" }
+
+[feature.lint.dependencies]
+isort = ">=8.0.1,<9"
+
+[environments]
+default = { solve-group = "default" }
+lint = { features = ["lint"], solve-group = "default" }

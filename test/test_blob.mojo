@@ -1,10 +1,11 @@
 """Tests for Connection.blob_open and incremental BLOB I/O."""
 
-from std.testing import assert_equal, assert_raises, TestSuite
-
+from harness import run_suite
+from slight.sqlite3.blob import sqlite3_blob_write
 from std.ffi import c_int
-from slight import Connection, Row
-from slight.api import sqlite_ffi
+from std.testing import TestSuite, assert_equal, assert_raises
+
+from slight import Connection
 
 
 def test_blob_read_matches_inserted_data() raises:
@@ -79,7 +80,7 @@ def test_blob_write_to_read_only_fails() raises:
     try:
         var span = Span(patch)
         blob._conn[].raise_if_error(
-            sqlite_ffi()[].blob_write(
+            sqlite3_blob_write(
                 blob.unsafe_ptr(),
                 span.unsafe_ptr().unsafe_bitcast[NoneType](),
                 c_int(len(span)),
@@ -110,5 +111,19 @@ def test_blob_write_to_read_only_fails() raises:
         assert_equal(result[i], original[i])
 
 
+def test_blob_offset_beyond_c_int_raises_toobig() raises:
+    """Offsets past 2^31 - 1 raise SQLITE_TOOBIG instead of wrapping to a small value."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, data BLOB)")
+    _ = db.execute("INSERT INTO t (id, data) VALUES (1, zeroblob(8))")
+    var blob = db.blob_open("t", "data", 1)
+    try:
+        # 2^32 + 1 would wrap to an offset of 1 if narrowed unchecked.
+        with assert_raises(contains="TOOBIG"):
+            _ = blob.read(1, offset=4294967297)
+    finally:
+        blob^.close()
+
+
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

@@ -41,4 +41,4 @@ def main() raises:
         print("---")
 
     # The connection is closed automatically when the object is destroyed, but we can close it explicitly.
-    db^.close()
+    _ = db^.close()

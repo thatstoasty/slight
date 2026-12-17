@@ -1,11 +1,12 @@
 """Tests for commit, rollback, and update hooks."""
 
-from std.ffi import _get_global
-from std.memory.alloc import unsafe_alloc
-from slight.c.types import MutExternalPointer
+from harness import run_suite
 from slight.connection import Connection
 from slight.hooks import UpdateOperation
 from slight.row import Row
+from slight.sqlite3.types import MutExternalPointer
+from std.ffi import _get_global
+from std.memory.alloc import unsafe_alloc
 from std.testing import TestSuite, assert_equal, assert_raises
 
 
@@ -128,7 +129,7 @@ def test_commit_hook_allows_commit() raises:
 
     assert_equal(_hook_state()[].commit_calls, 1)
 
-    var count = db.one_row[_get_count]("SELECT COUNT(*) FROM t")
+    var count = db.one_row("SELECT COUNT(*) FROM t", _get_count)
     assert_equal(count, 1)
 
     db.clear_commit_hook()
@@ -155,7 +156,7 @@ def test_commit_hook_veto_rolls_back() raises:
     assert_equal(_hook_state()[].commit_calls, 1)
 
     # Data should not be visible since the commit was converted to rollback.
-    var count = db.one_row[_get_count]("SELECT COUNT(*) FROM t")
+    var count = db.one_row("SELECT COUNT(*) FROM t", _get_count)
     assert_equal(count, 0)
 
     db.clear_commit_hook()
@@ -184,7 +185,7 @@ def test_rollback_hook_fires_on_rollback() raises:
 
     assert_equal(_hook_state()[].rollback_calls, 1)
 
-    var count = db.one_row[_get_count]("SELECT COUNT(*) FROM t")
+    var count = db.one_row("SELECT COUNT(*) FROM t", _get_count)
     assert_equal(count, 0)
 
     db.clear_rollback_hook()
@@ -227,4 +228,4 @@ def test_hooks_stop_firing_after_clear() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

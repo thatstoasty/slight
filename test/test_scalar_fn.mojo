@@ -1,12 +1,11 @@
+from harness import run_suite
 from slight.connection import Connection
-from slight.enums import DataType
 from slight.context import Context
-from slight.functions import FunctionFlags
+from slight.enums import DataType
 from slight.row import Row
-from slight.types.value_ref import ValueRef
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
-from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 
 # ===----------------------------------------------------------------------=== #
@@ -44,6 +43,22 @@ def user_data_adder(mut ctx: Context) raises -> Int64:
     return ctx.get_int64(0) + offset
 
 
+struct MoveOnlyPrefix(Movable):
+    """User data that is movable but not copyable, and owns heap memory."""
+
+    var prefix: String
+
+    def __init__(out self, var prefix: String):
+        self.prefix = prefix^
+
+
+def prefixed(mut ctx: Context) raises -> String:
+    """Prepend the `MoveOnlyPrefix` user data to the first argument."""
+    var data = ctx.user_data().value().unsafe_bitcast[MoveOnlyPrefix]()
+    var text = ctx.get_text(0)
+    return String(t"{data[].prefix}{text.value() if text else StringSpan('')}")
+
+
 def nullable_double(mut ctx: Context) raises -> Optional[Int64]:
     """Return arg*2 if arg is non-zero, else None (NULL)."""
     var v = ctx.get_int64(0)
@@ -79,9 +94,9 @@ def test_scalar_int64() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT double_it(5)"), 10)
-    assert_equal(db.one_row[get_int]("SELECT double_it(-3)"), -6)
-    assert_equal(db.one_row[get_int]("SELECT double_it(0)"), 0)
+    assert_equal(db.one_row("SELECT double_it(5)", get_int), 10)
+    assert_equal(db.one_row("SELECT double_it(-3)", get_int), -6)
+    assert_equal(db.one_row("SELECT double_it(0)", get_int), 0)
 
 
 def test_scalar_float64() raises:
@@ -92,8 +107,8 @@ def test_scalar_float64() raises:
     def get_float(row: Row) raises -> Float64:
         return row.get[Float64](0)
 
-    assert_equal(db.one_row[get_float]("SELECT add_two(1.5, 2.5)"), 4.0)
-    assert_equal(db.one_row[get_float]("SELECT add_two(0.0, 0.0)"), 0.0)
+    assert_equal(db.one_row("SELECT add_two(1.5, 2.5)", get_float), 4.0)
+    assert_equal(db.one_row("SELECT add_two(0.0, 0.0)", get_float), 0.0)
 
 
 def test_scalar_text() raises:
@@ -104,8 +119,8 @@ def test_scalar_text() raises:
     def get_text(row: Row) raises -> String:
         return row.get[String](0)
 
-    assert_equal(db.one_row[get_text]("SELECT greet('World')"), "Hello, World!")
-    assert_equal(db.one_row[get_text]("SELECT greet('Mojo')"), "Hello, Mojo!")
+    assert_equal(db.one_row("SELECT greet('World')", get_text), "Hello, World!")
+    assert_equal(db.one_row("SELECT greet('Mojo')", get_text), "Hello, Mojo!")
 
 
 def test_scalar_zero_args() raises:
@@ -116,7 +131,7 @@ def test_scalar_zero_args() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT constant_42()"), 42)
+    assert_equal(db.one_row("SELECT constant_42()", get_int), 42)
 
 
 def test_scalar_with_user_data() raises:
@@ -131,8 +146,24 @@ def test_scalar_with_user_data() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT add_offset(5)"), 105)
-    assert_equal(db.one_row[get_int]("SELECT add_offset(-50)"), 50)
+    assert_equal(db.one_row("SELECT add_offset(5)", get_int), 105)
+    assert_equal(db.one_row("SELECT add_offset(-50)", get_int), 50)
+
+
+def test_scalar_with_move_only_user_data() raises:
+    """User data only needs to be movable; ownership moves to SQLite, which frees it on replace and close."""
+    var db = Connection.open_in_memory()
+    var data = MoveOnlyPrefix("hello, ")
+    db.create_scalar_function[prefixed]("prefixed", n_arg=1, user_data=data^)
+
+    def get_text(row: Row) raises -> String:
+        return row.get[String](0)
+
+    assert_equal(db.one_row("SELECT prefixed('world')", get_text), "hello, world")
+
+    # Re-registering the same name makes SQLite destroy the previous user data.
+    db.create_scalar_function[prefixed]("prefixed", n_arg=1, user_data=MoveOnlyPrefix("bye, "))
+    assert_equal(db.one_row("SELECT prefixed('world')", get_text), "bye, world")
 
 
 # CRASHING
@@ -144,11 +175,11 @@ def test_scalar_with_user_data() raises:
 #     def get_optional_int(row: Row) raises -> Optional[Int64]:
 #         return row.get[Optional[Int64]](0)
 
-#     var result = db.one_row[get_optional_int]("SELECT nullable_double(3)")
+#     var result = db.one_row("SELECT nullable_double(3)", get_optional_int)
 #     assert_true(result)
 #     assert_equal(result.value(), 6)
 
-#     var null_result = db.one_row[get_optional_int]("SELECT nullable_double(0)")
+#     var null_result = db.one_row("SELECT nullable_double(0)", get_optional_int)
 #     assert_false(null_result)
 
 
@@ -183,7 +214,7 @@ def test_scalar_multiple_functions() raises:
 
     # Use both in one query
     assert_equal(
-        db.one_row[get_int]("SELECT double_it(constant_42())"),
+        db.one_row("SELECT double_it(constant_42())", get_int),
         84,
     )
 
@@ -194,10 +225,10 @@ def test_remove_function() raises:
 
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
-    
+
     db.remove_function("double_it", n_arg=1)
     with assert_raises(contains="no such function: double_it"):
-        _ = db.one_row[get_int]("SELECT double_it(5)")
+        _ = db.one_row("SELECT double_it(5)", get_int)
 
 
 def my_concat(mut ctx: Context) raises -> String:
@@ -219,9 +250,9 @@ def test_varargs_function() raises:
     def get_text(row: Row) raises -> String:
         return row.get[String](0)
 
-    assert_equal(db.one_row[get_text]("SELECT my_concat()"), "")
-    assert_equal(db.one_row[get_text]("SELECT my_concat('one', 'two')"), "onetwo")
-    assert_equal(db.one_row[get_text]("SELECT my_concat('a', 'b', 'c')"), "abc")
+    assert_equal(db.one_row("SELECT my_concat()", get_text), "")
+    assert_equal(db.one_row("SELECT my_concat('one', 'two')", get_text), "onetwo")
+    assert_equal(db.one_row("SELECT my_concat('a', 'b', 'c')", get_text), "abc")
 
 
 def blob_len(mut ctx: Context) raises -> Int:
@@ -242,11 +273,11 @@ def test_blob() raises:
         return row.get[Int](0)
 
     # X'53514C697465' is the hex encoding of "SQLite" (6 bytes)
-    assert_equal(db.one_row[get_int]("SELECT test_len(X'53514C697465')"), 6)
+    assert_equal(db.one_row("SELECT test_len(X'53514C697465')", get_int), 6)
     # Empty blob
-    assert_equal(db.one_row[get_int]("SELECT test_len(X'')"), 0)
+    assert_equal(db.one_row("SELECT test_len(X'')", get_int), 0)
     # NULL
-    assert_equal(db.one_row[get_int]("SELECT test_len(NULL)"), 0)
+    assert_equal(db.one_row("SELECT test_len(NULL)", get_int), 0)
 
 
 def blob_len_or_minus_one(mut ctx: Context) raises -> Int:
@@ -265,10 +296,10 @@ def test_empty_blob_argument_is_not_null() raises:
     def get_int(row: Row) raises -> Int:
         return row.get[Int](0)
 
-    assert_equal(db.one_row[get_int]("SELECT blob_len(X'0102')"), 2)
-    assert_equal(db.one_row[get_int]("SELECT blob_len(X'')"), 0)
-    assert_equal(db.one_row[get_int]("SELECT blob_len(zeroblob(0))"), 0)
-    assert_equal(db.one_row[get_int]("SELECT blob_len(NULL)"), -1)
+    assert_equal(db.one_row("SELECT blob_len(X'0102')", get_int), 2)
+    assert_equal(db.one_row("SELECT blob_len(X'')", get_int), 0)
+    assert_equal(db.one_row("SELECT blob_len(zeroblob(0))", get_int), 0)
+    assert_equal(db.one_row("SELECT blob_len(NULL)", get_int), -1)
 
 
 # ===----------------------------------------------------------------------=== #
@@ -282,7 +313,7 @@ struct Computed(Copyable, Movable):
 
 
 __extension Computed(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
         if self.kind == 0:
             return Value()
         elif self.kind == 1:
@@ -336,8 +367,40 @@ def test_scalar_value_type() raises:
     assert_true(DataType.integer != DataType.text)
 
 
+def _text_byte_length(mut ctx: Context) raises -> Int64:
+    var text = ctx.get_text(0)
+    if not text:
+        raise Error("argument must be TEXT")
+    return Int64(text.value().byte_length())
+
+
+def test_get_text_keeps_embedded_nul() raises:
+    """`Context.get_text` is sized by `sqlite3_value_bytes`, so a NUL byte doesn't truncate it."""
+    var db = Connection.open_in_memory()
+    db.create_scalar_function[_text_byte_length]("text_byte_length", n_arg=1)
+    assert_equal(db.one_column[Int]("SELECT text_byte_length('a' || char(0) || 'b')"), 3)
+
+
+
+def _typed_args(mut ctx: Context) raises -> String:
+    var n = ctx.get[Int](0)
+    var s = ctx.get[String](1)
+    var maybe = ctx.get[Optional[Float64]](2)
+    return String(n * 2, s, maybe.or_else(-1.0))
+
+
+def test_context_get_typed() raises:
+    var db = Connection.open_in_memory()
+    db.create_scalar_function[_typed_args]("typed_args", 3)
+    var stmt = db.prepare("SELECT typed_args(21, 'x', NULL)")
+    assert_equal(stmt.one_column[String](), "42x-1.0")
+    with assert_raises(contains="expected INTEGER"):
+        var bad = db.prepare("SELECT typed_args(NULL, 'x', 1.5)")
+        _ = bad.one_column[String]()
+
+
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_remove_function]()
     # suite^.run()

@@ -1,12 +1,10 @@
 """SQLite transactions and savepoints."""
-from std.os import abort
 from slight.connection import Connection
-from slight.params import Params
+from slight.error import SlightError, SqliteError
 from slight.row import RowTransformFn
-from slight.types.from_sql import FromSQL
 
 
-__enum TransactionBehavior(Equatable, ImplicitlyCopyable):
+enum TransactionBehavior(Equatable, ImplicitlyCopyable):
     """Options for transaction behavior.
 
     See [BEGIN TRANSACTION](http://www.sqlite.org/lang_transaction.html) for details.
@@ -21,17 +19,6 @@ __enum TransactionBehavior(Equatable, ImplicitlyCopyable):
     case exclusive
     """EXCLUSIVE prevents other database connections from reading the database
     while the transaction is underway."""
-
-    def __eq__(self, other: Self) -> Bool:
-        """Check if two values are equal.
-
-        Args:
-            other: The other value to compare against.
-
-        Returns:
-            True if the values are equal, False otherwise.
-        """
-        return self.to_sql() == other.to_sql()
 
     def to_sql(self) -> StaticString:
         """Convert the transaction behavior to its SQL representation.
@@ -76,29 +63,22 @@ struct DeleteBehavior(Equatable, ImplicitlyCopyable, TrivialRegisterPassable):
         return self.value == other.value
 
 
-@fieldwise_init
-struct TransactionState(Equatable, ImplicitlyCopyable, TrivialRegisterPassable):
+enum TransactionState(ImplicitlyCopyable, Writable):
     """Transaction state of a database."""
 
-    var value: Int
-    """Internal enum value."""
-    comptime NONE = Self(0)
+    case none
     """No transaction is active. Equivalent to `SQLITE_TXN_NONE`."""
-    comptime READ = Self(1)
+    case read
     """A read transaction is active. Equivalent to `SQLITE_TXN_READ`."""
-    comptime WRITE = Self(2)
+    case write
     """A write transaction is active. Equivalent to `SQLITE_TXN_WRITE`."""
 
-    def __eq__(self, other: Self) -> Bool:
-        """Check if two values are equal.
 
-        Args:
-            other: The other value to compare against.
+@fieldwise_init
+struct TransactionClosedUnexpectedlyError(Copyable, Writable):
+    """Error when a `Transaction` with the `PANIC` drop behavior is finished without being committed or rolled back."""
 
-        Returns:
-            True if the values are equal, False otherwise.
-        """
-        return self.value == other.value
+    pass
 
 
 struct Transaction[conn_origin: MutOrigin](Movable):
@@ -138,7 +118,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         conn: Pointer[Connection, Self.conn_origin],
         behavior: TransactionBehavior = TransactionBehavior.deferred,
         delete_behavior: DeleteBehavior = DeleteBehavior.ROLLBACK,
-    ) raises:
+    ) raises SlightError:
         """Begin a new transaction.
 
         Args:
@@ -179,7 +159,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         """
         return self^
 
-    def savepoint(self, name: Optional[String] = None) raises -> Savepoint[Self.conn_origin]:
+    def savepoint(self, name: Optional[String] = None) raises SlightError -> Savepoint[Self.conn_origin]:
         """Create a new savepoint within this transaction.
 
         Args:
@@ -196,7 +176,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         else:
             return Savepoint[Self.conn_origin](self.conn)
 
-    def execute[P: AnyType](self, var sql: String, params: P = ()) raises -> Int64:
+    def execute[P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> Int64:
         """Executes a SQL statement with the given parameters on the underlying connection.
 
         Thin forwarding method to `Connection.execute`.
@@ -216,7 +196,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].execute(sql^, params)
 
-    def execute_batch(self, sql: Some[Writable]) raises:
+    def execute_batch(self, sql: Some[Writable]) raises SqliteError:
         """Executes a batch of SQL statements on the underlying connection.
 
         Thin forwarding method to `Connection.execute_batch`.
@@ -239,49 +219,52 @@ struct Transaction[conn_origin: MutOrigin](Movable):
     # Use `tx.prepare(...)` / `sp.prepare(...)` directly instead.
 
     def one_row[
-        T: Movable,
+        T: Movable & Deinitable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> T:
+    ](self, var sql: String, var transform: F, params: P = ()) raises -> T:
         """Executes a SQL query and returns a single row, using the underlying connection.
 
         Thin forwarding method to `Connection.one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
             The single row returned by the query.
 
         Raises:
-            Error: If the query fails or does not return exactly one row.
+            SlightError: If the query fails, or returns no rows or more than one
+                (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`).
         """
-        return self.conn[].one_row[transform](sql^, params)
+        return self.conn[].one_row(sql^, transform^, params)
 
     def maybe_one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> Optional[T]:
+    ](self, var sql: String, var transform: F, params: P = ()) raises SlightError -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Thin forwarding method to `Connection.maybe_one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -290,9 +273,9 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         Raises:
             Error: If the query fails.
         """
-        return self.conn[].maybe_one_row[transform](sql^, params)
+        return self.conn[].maybe_one_row(sql^, transform^, params)
 
-    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises -> T:
+    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> T:
         """Fetches a single column from the first row of the result set, using the underlying connection.
 
         Thin forwarding method to `Connection.one_column`.
@@ -334,25 +317,25 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].changes()
 
-    def commit(mut self) raises:
+    def commit(mut self) raises SqliteError:
         """A convenience method which consumes and commits a transaction.
 
         Raises:
-            Error: If the commit fails.
+            SqliteError: If the commit fails.
         """
         self.conn[].execute_batch("COMMIT")
         self.finished = True
 
-    def rollback(mut self) raises:
+    def rollback(mut self) raises SqliteError:
         """A convenience method which consumes and rolls back a transaction.
 
         Raises:
-            Error: If the rollback fails.
+            SqliteError: If the rollback fails.
         """
         self.conn[].execute_batch("ROLLBACK")
         self.finished = True
 
-    def finish(deinit self) raises:
+    def finish(deinit self) raises SlightError:
         """Consumes the transaction, committing or rolling back according to the
         current setting (see `delete_behavior`).
 
@@ -360,7 +343,8 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         callers to see any errors that occur.
 
         Raises:
-            Error: If the finish operation fails.
+            SqliteError: If the finish operation fails.
+            TransactionClosedUnexpectedlyError: If the delete behavior is set to PANIC, the Transaction is deinitialized, and it's not already finished.
         """
         if self.finished:
             return
@@ -379,7 +363,14 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         elif self.delete_behavior == DeleteBehavior.IGNORE:
             return
         elif self.delete_behavior == DeleteBehavior.PANIC:
-            raise Error("Transaction deleted unexpectedly")
+            raise TransactionClosedUnexpectedlyError()
+
+
+@fieldwise_init
+struct SavepointClosedUnexpectedlyError(Copyable, Writable):
+    """Error when a `Savepoint` with the `PANIC` drop behavior is finished without being committed or rolled back."""
+
+    pass
 
 
 struct Savepoint[conn_origin: MutOrigin](Movable):
@@ -422,7 +413,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         conn: Pointer[Connection, Self.conn_origin],
         name: String = "_slight_sp",
         delete_behavior: DeleteBehavior = DeleteBehavior.ROLLBACK,
-    ) raises:
+    ) raises SlightError:
         """Begin a new savepoint.
 
         Args:
@@ -431,7 +422,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             delete_behavior: The cleanup behavior, defaults to ROLLBACK.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SlightError: If the underlying SQLite call fails.
         """
         self.conn = conn
         self.name = name
@@ -463,7 +454,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         """
         return self^
 
-    def savepoint(self, name: Optional[String] = None) raises -> Self:
+    def savepoint(self, name: Optional[String] = None) raises SlightError -> Self:
         """Create a new nested savepoint within this savepoint.
 
         Args:
@@ -480,7 +471,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         else:
             return Self(self.conn)
 
-    def execute[P: AnyType](self, var sql: String, params: P = ()) raises -> Int64:
+    def execute[P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> Int64:
         """Executes a SQL statement with the given parameters on the underlying connection.
 
         Thin forwarding method to `Connection.execute`.
@@ -496,11 +487,11 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             The number of rows affected by the statement.
 
         Raises:
-            Error: If parameter binding fails or the underlying SQLite call fails.
+            SlightError: If parameter binding fails or the underlying SQLite call fails.
         """
         return self.conn[].execute(sql^, params)
 
-    def execute_batch(self, sql: Some[Writable]) raises:
+    def execute_batch(self, sql: Some[Writable]) raises SqliteError:
         """Executes a batch of SQL statements on the underlying connection.
 
         Thin forwarding method to `Connection.execute_batch`.
@@ -509,7 +500,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             sql: The batch of SQL statements to execute.
 
         Raises:
-            Error: If the underlying SQLite call fails while preparing the statement.
+            SqliteError: If the underlying SQLite call fails while preparing the statement.
         """
         self.conn[].execute_batch(sql)
 
@@ -523,49 +514,52 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
     # Use `tx.prepare(...)` / `sp.prepare(...)` directly instead.
 
     def one_row[
-        T: Movable,
+        T: Movable & Deinitable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> T:
+    ](self, var sql: String, var transform: F, params: P = ()) raises -> T:
         """Executes a SQL query and returns a single row, using the underlying connection.
 
         Thin forwarding method to `Connection.one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
             The single row returned by the query.
 
         Raises:
-            Error: If the query fails or does not return exactly one row.
+            SlightError: If the query fails, or returns no rows or more than one
+                (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`).
         """
-        return self.conn[].one_row[transform](sql^, params)
+        return self.conn[].one_row(sql^, transform^, params)
 
     def maybe_one_row[
         T: Movable,
+        F: RowTransformFn[T],
         P: AnyType,
         //,
-        transform: RowTransformFn[T],
-    ](self, var sql: String, params: P = ()) raises -> Optional[T]:
+    ](self, var sql: String, var transform: F, params: P = ()) raises -> Optional[T]:
         """Executes a SQL query and returns a single row, or None if no rows are returned.
 
         Thin forwarding method to `Connection.maybe_one_row`.
 
         Parameters:
             T: The type to transform the row into.
+            F: The type of the transform function.
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
-            transform: A function to transform the row into the desired type.
 
         Args:
             sql: The SQL query to execute.
+            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
             params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
 
         Returns:
@@ -574,9 +568,9 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         Raises:
             Error: If the query fails.
         """
-        return self.conn[].maybe_one_row[transform](sql^, params)
+        return self.conn[].maybe_one_row(sql^, transform^, params)
 
-    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises -> T:
+    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> T:
         """Fetches a single column from the first row of the result set, using the underlying connection.
 
         Thin forwarding method to `Connection.one_column`.
@@ -618,16 +612,16 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         """
         return self.conn[].changes()
 
-    def commit(mut self) raises:
+    def commit(mut self) raises SqliteError:
         """A convenience method which consumes and commits a savepoint.
 
         Raises:
-            Error: If the commit fails.
+            SqliteError: If the commit fails.
         """
         self.conn[].execute_batch(t"RELEASE {self.name}")
         self.committed = True
 
-    def rollback(mut self) raises:
+    def rollback(mut self) raises SqliteError:
         """Roll back a savepoint.
 
         ## Note
@@ -636,11 +630,11 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         rolled back, and can be rolled back again or committed.
 
         Raises:
-            Error: If the rollback fails.
+            SqliteError: If the rollback fails.
         """
         self.conn[].execute_batch(t"ROLLBACK TO {self.name}")
 
-    def finish(deinit self) raises:
+    def finish(deinit self) raises SlightError:
         """Consumes the savepoint, committing or rolling back according to the
         current setting (see `delete_behavior`).
 
@@ -648,7 +642,8 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         callers to see any errors that occur.
 
         Raises:
-            Error: If the finish operation fails.
+            SqliteError: If the finish operation fails.
+            SavepointClosedUnexpectedlyError: ...
         """
         if self.committed:
             return
@@ -666,4 +661,4 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         elif self.delete_behavior == DeleteBehavior.IGNORE:
             pass
         elif self.delete_behavior == DeleteBehavior.PANIC:
-            raise Error("Savepoint deleted unexpectedly")
+            raise SavepointClosedUnexpectedlyError()

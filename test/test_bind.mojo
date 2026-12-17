@@ -1,10 +1,10 @@
-from slight.bind import BindIndex, BindIndexError
+from harness import run_suite
+from slight.bind import BindIndex  # Brings the BindIndex extensions (`.bind_idx()`) for Int and String into scope.
 from slight.connection import Connection
 from slight.row import Row
-from slight.statement import eq_ignore_ascii_case
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
-from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_not_equal, assert_raises, assert_true
 
 
 def test_bind_index_with_int() raises:
@@ -27,7 +27,7 @@ def test_bind_index_with_int() raises:
     def get_id(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    var result = db.one_row[get_id]("SELECT id FROM test WHERE name = 'test_value'")
+    var result = db.one_row("SELECT id FROM test WHERE name = 'test_value'", get_id)
     assert_equal(result, 42)
 
 
@@ -56,7 +56,7 @@ def test_bind_index_with_string() raises:
     def get_name(r: Row) raises -> String:
         return r.get[String](1)
 
-    var result = db.one_row[get_name]("SELECT * FROM test WHERE id = 123")
+    var result = db.one_row("SELECT * FROM test WHERE id = 123", get_name)
     assert_equal(result, "hello")
 
 
@@ -174,7 +174,7 @@ struct Computed(Copyable, Movable):
 
 
 __extension Computed(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
         if self.kind == 0:
             return Value()
         elif self.kind == 1:
@@ -199,7 +199,7 @@ def test_bind_owned_value() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_insert_bytes]()
     # suite^.run()

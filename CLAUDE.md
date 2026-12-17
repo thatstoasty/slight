@@ -4,52 +4,62 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`slight` is a Mojo wrapper around the SQLite3 C library (package name `slight`, repo `mojo-sqlite3`). It dynamically loads `libsqlite3` at runtime via FFI rather than statically linking — see "FFI / dynamic loading" below.
+`slight` is a Mojo wrapper around the SQLite3 C library (package name `slight`, repo `mojo-sqlite3`). By default it loads `libsqlite3` at runtime with `dlopen`; with `-D SQLITE_STATIC` it links a static archive instead — see "FFI: dynamic loading and static linking" below.
 
 ## Commands
 
-This project uses `pixi` (not plain shell scripts) for all tasks, defined in [pixi.toml](pixi.toml).
+This project uses `pixi` for all tasks, defined in [pixi.toml](pixi.toml).
 
 ```bash
-pixi run tests        # runs every test/test_*.mojo file
-pixi run examples      # runs every examples/*.mojo file
-pixi run benchmarks    # runs every benchmarks/*.mojo file
-pixi run format        # mojo format slight --line-length 120
-pixi run lint_docs     # mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null ./slight
-pixi run build         # pixi build -o .
+pixi run tests                  # builds scripts/run_tests.mojo, runs every test/test_*.mojo in parallel
+pixi run all_tests              # tests + test_readme_examples + cabi_check
+pixi run download_sqlite 3.55.0  # downloads the SQLite amalgamation to build/sqlite-amalgamation-3550000/
+pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
+SQLITE_STATIC_LIB=build/sqlite-static/libsqlite3.a pixi run test_static  # builds + runs every test with sqlite linked statically
+pixi run test_readme_examples   # compiles and runs the Mojo code blocks in README.md
+pixi run cabi_check             # checks constants and struct layouts against the installed sqlite3.h
+pixi run examples               # runs examples/*.mojo plus the examples/csvtab and examples/load_extension projects
+pixi run benchmarks             # runs benchmarks/run.mojo
+pixi run format                 # mojo format slight + isort (lint env)
+pixi run lint_docs              # scripts/lint_docs.py: doc-string diagnostics
+pixi run -e lint check_imports  # scripts/check_unused_imports.py
 ```
 
-To run a single test file directly (not through the `tests` task):
+Arguments after `pixi run tests` go to the runner (`-h` lists them): files, directories or `file::test_name` to pick tests, `-k TEXT` to filter files, `-x`, `-v`, `-j N`, `--durations N`. To run a single test file directly instead:
 
 ```bash
 mojo -D ASSERT=all -I . test/test_connection.mojo
 ```
 
-All `tests`/`examples`/`benchmarks` tasks simply `find <dir> -name "test_*.mojo" -exec mojo ... {} \;`, so an individual file can always be invoked the same way the task does, just pointed at one file.
+The runner starts each file as its own `mojo` process (`posix_spawnp`), passing `--report <path>`. A test file's `main` calls `run_suite(TestSuite.discover_tests[__functions_in_module()]())` from `test/harness.mojo`, which with `--report` writes each test's result to that path from `TestSuite.generate_report` instead of printing, and without it just calls `.run()`. A file that exits without a report (compile error, crash, timeout) is an error with its output shown; one whose `main` doesn't call `run_suite` (the plain-script vtab tests) passes by exiting 0. The runner exits non-zero on any failure or error. `mojo run` can also hide bugs that `mojo build` exposes (for example a value destroyed before a raw pointer derived from it is used), and `test_static` builds every test, so it catches those.
 
-Pre-commit hooks (`.pre-commit-config.yaml`) run `pixi run format` and `pixi run lint_docs` — run these before committing since CI does not auto-fix formatting.
+Pre-commit hooks (`.pre-commit-config.yaml`) run `format`, `lint_docs` and `check_imports`; CI does not auto-fix formatting.
 
-CI (`.github/workflows/test.yml`) runs `pixi run tests` on linux-64, osx-arm64, and linux-aarch64 whenever `slight/**` or `pixi.toml` changes.
+CI: `.github/workflows/test.yml` runs `cabi_check`, `tests`, `test_readme_examples`, and `test_static` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
 
 ## Architecture
 
 ### Layering
 
 ```
-slight/c/raw_bindings.mojo   raw extern "C" FFI declarations matching sqlite3.h, loaded via DLHandle
-slight/c/types.mojo          opaque pointer/callback typedefs (sqlite3_stmt, sqlite3_context, callback fn types, ...)
-slight/bindings.mojo         `sqlite3` struct: thin per-function wrappers around raw_bindings, adds error/null handling
-slight/api.mojo              `sqlite_ffi()` — lazily-initialized process-global handle to the `sqlite3` bindings struct
+slight/sqlite3/types.mojo    FFI typedefs (Imm/MutExternalPointer, _NULL_PTR), SQLITE_LINK_STATIC, FunctionUnavailableError, variadic + _c_fn_ptr helpers
+slight/sqlite3/handle.mojo   `sqlite3_handle`: dlopens libsqlite3 and caches every function pointer (dynamic mode only)
+slight/sqlite3/api.mojo      `sqlite()`: lazily-initialized process-global `sqlite3_handle`
+slight/sqlite3/<area>.mojo   one free function per C API, plus that area's opaque types and constants
+                             (db, statement, context, value, session, vtab, hooks, ...); the only code that calls C
         ↓
-slight/raw_statement.mojo    `RawStatement` — owns a `sqlite3_stmt*`, thin wrapper calling sqlite_ffi()
-slight/inner_connection.mojo `InnerConnection` — owns a `sqlite3*`, all the actual FFI call sites for the connection
+slight/inner_connection.mojo `InnerConnection`: owns the `sqlite3*`
+slight/raw_statement.mojo    `RawStatement`: owns a `sqlite3_stmt*`
+slight/<feature>.mojo        session, hooks, backup, blob, trace, serialize, ...: safe wrappers over slight/sqlite3/
         ↓
-slight/connection.mojo       `Connection` — public-facing API wrapping `InnerConnection`
-slight/statement.mojo        `Statement` — public-facing API wrapping `RawStatement`, exposes `.query()`/`.query[T]()`
-slight/row.mojo              `Row`, `Rows`, `MappedRows`, `TypedRows` — result iteration and column access
+slight/connection.mojo       `Connection`: public API, wraps `InnerConnection`
+slight/statement.mojo        `Statement`: public API, wraps `RawStatement`, exposes `.query()`/`.query[T]()`
+slight/row.mojo              `Row`, `Rows`, `MappedRows`, `TypedRows`: result iteration and column access
 ```
 
-`Connection` and `Statement` are the user-facing types; `InnerConnection` and `RawStatement` hold the raw pointers and are not meant to be used directly by library consumers. When adding a new SQLite C API, the call site goes in `inner_connection.mojo` (connection-level) or `raw_statement.mojo` (statement-level), and the public method goes on `Connection`/`Statement` respectively.
+`slight/c/` only holds `stdio.mojo` (libc `fopen`/`fread` for the CSV reader); it is not part of the SQLite bindings.
+
+To add a SQLite C API: write the wrapper in the matching `slight/sqlite3/<area>.mojo` (both branches; see "FFI" below), then the safe method on `InnerConnection`/`RawStatement` or the feature module, then the public method on `Connection`/`Statement`. `InnerConnection` and `RawStatement` are not meant for library consumers.
 
 ### Type conversion traits
 
@@ -66,20 +76,27 @@ Scalar/aggregate/window SQL functions are registered via `Connection.create_scal
 
 ### Virtual tables (`slight/vtab/`)
 
-`vtab.mojo` provides the generic `VTab`/`VTabCursor` machinery (`VTabConnectFn`, `VTabBestIndexFn`, `VTabOpenFn`, `VTabFilterFn`, etc.) for implementing SQLite virtual tables in Mojo. `csvtab.mojo` is a concrete example (a CSV-backed virtual table) and is exercised by `test/test_csvtab*.mojo` and `benchmarks/bench_csvtab.mojo`.
+`vtab.mojo` provides the generic machinery for implementing SQLite virtual tables in Mojo: callback types (`VTabConnectFn`, `VTabBestIndexFn`, `VTabOpenFn`, `VTabFilterFn`, `VTabUpdateFn`, ...) registered with `Connection.create_module[...]`. `index_info.mojo` and `update.mojo` wrap the xBestIndex/xFilter and xUpdate arguments. The built-in tables are `csvtab.mojo` (CSV-backed; `test/test_csvtab*.mojo`, `benchmarks/functions/bench_csvtab.mojo`), `series.mojo` (`generate_series`), `array.mojo` (`rarray`) and `vtablog.mojo` (logs every call).
 
 ### Resource ownership
 
-Several types use `@explicit_destroy` (e.g. `RawStatement`, `ExtensionLoadGuard`) to make the compiler enforce that a cleanup method is called explicitly (`.finalize()`, `.disable_extension_loading()`) rather than relying on implicit destructors — this is intentional for FFI resources where forgetting cleanup is a real footgun. Don't "simplify" these into regular destructors without understanding why explicit destroy was chosen.
+Several types opt out of implicit destruction with `not Deinitable else "message"` in their conformance list (`InnerConnection`, `RawStatement`, `ExtensionLoadGuard`, `Blob`, `Backup`), so the compiler forces an explicit cleanup call (`.close()`, `.finalize()`, `.disable_extension_loading()`, `.finish()`). This is intentional for FFI resources where forgetting cleanup is a real footgun. Don't "simplify" these into regular destructors.
 
-### FFI / dynamic loading
+A type that holds a raw C pointer obtained from another Mojo value must carry that value's origin as a parameter (as `ChangeSetItem[origin]` does for `ChangeSetIter`). Otherwise Mojo destroys the owner after its last visible use, its destructor frees the C object, and the raw pointer dangles. This usually shows up only under `mojo build`.
 
-`slight` does **not** statically link sqlite3. `sqlite_ffi()` (`slight/api.mojo`) lazily loads `libsqlite3.{dylib,so}` once per process via `_get_global`, resolving the library path in this order: `-D SQLITE_LIB_PATH=...` compile-time flag → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Only core C API functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are resolved when used — check `sqlite_ffi()[].has_function(...)`. Every other module gets at the C API by calling `sqlite_ffi()`, never by linking directly.
+### FFI: dynamic loading and static linking
 
-### `rusqlite/` directory
+Every C call lives in a free function in `slight/sqlite3/*.mojo`, and each one branches on `comptime if SQLITE_LINK_STATIC` (`slight/sqlite3/types.mojo`, set by `-D SQLITE_STATIC`):
 
-This is a vendored copy of the upstream Rust `rusqlite` crate, kept as a design reference (the README states this project is heavily inspired by `rusqlite`). It is not part of the Mojo package and is not built or tested by any pixi task — don't treat changes there as part of this project's source.
+- **Dynamic (default):** `sqlite()` (`slight/sqlite3/api.mojo`) lazily builds the process-global `sqlite3_handle` (`slight/sqlite3/handle.mojo`), which `dlopen`s `libsqlite3.{dylib,so}` once and caches every function pointer. The path resolves in this order: `-D SQLITE_LIB_PATH=...` → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Core functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are `Optional` fields and their wrappers raise `FunctionUnavailableError` when missing.
+- **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run test_static` (`scripts/test_static.sh`), which builds each test; `scripts/download_sqlite_amalgamation.py` (`pixi run download_sqlite <version>`) fetches the amalgamation and `scripts/build_static_sqlite.py` (`pixi run build_static`) builds the archive; its compile options default to conda-forge's and are changed with `-D`/`-U`/`--no-defaults`. Both skip work whose output already exists (`build_static --force` rebuilds).
 
-## Untracked TODOs worth knowing about
+When adding a C API wrapper, add both branches: the `sqlite3_handle` field + `_resolve`/`_try_resolve` for dynamic, and the `external_call` for static.
 
-The README's TODO section documents several intentional, currently-accepted API limitations (loose `AnyType` + comptime-assert trait checking for `Params`/`Row.get`/`ToSQL`/`FromSQL`, no `collect()` on row iterators pending conditional conformance, some possibly-incorrect origins on `ValueRef`). These are deliberate trade-offs given current Mojo trait/extension system limitations, not oversights — read that section before "fixing" any of them.
+`external_call` declares one C prototype per symbol, so every static call to a symbol must pass the same argument types. Passing a callback (a thin `abi("C")` function) in one call and `_NULL_PTR` in another fails with "existing function with conflicting signature"; wrap the callback in `_c_fn_ptr(...)` (`types.mojo`) so both are `Optional[MutExternalPointer[NoneType]]`.
+
+Variadic C functions (`sqlite3_config`, `sqlite3_db_config`, `sqlite3_log`, `sqlite3_vtab_config`): the static branch passes `num_fixed_args=N` to `external_call` so the compiler emits a real variadic call. `_DLCallable` can only make fixed-argument calls, so the dynamic branch keeps the `_VARIADIC_ARGS_ON_STACK`/`_VARIADIC_PAD` workaround for Apple ARM64, which passes variadic arguments on the stack.
+
+## Known, accepted limitations
+
+The README's TODO section documents intentional API limitations: loose `AnyType` + comptime-assert trait checking for `Params`/`Row.get` (`RowIndex`)/`ToSQL`/`FromSQL`, column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) whose results are only bounded by the statement even though SQLite invalidates them on the next `step`/`reset`, and `RowTransformFn` not being parameterized on connection/statement origins. These are deliberate trade-offs given current Mojo trait/origin limitations, not oversights. Read that section before "fixing" any of them.

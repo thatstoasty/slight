@@ -10,7 +10,7 @@ See the official documentation for more information:
 """
 
 
-__enum Limit(ImplicitlyCopyable, Writable):
+enum Limit(ImplicitlyCopyable, Writable):
     """Run-time limit categories for `Connection.limit()` and
     `Connection.set_limit()`.
 

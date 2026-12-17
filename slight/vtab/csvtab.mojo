@@ -19,41 +19,17 @@ Usage::
 Port of ``rusqlite/src/vtab/csvtab.rs``.
 """
 
-from std.ffi import c_char, c_int
-from std.memory import stack_allocation
-from slight.c.types import (
-    ImmUntrackedOrigin,
-    MutExternalPointer,
-    sqlite3_connection,
-    sqlite3_index_info,
-    sqlite3_value,
-)
-from slight.c.stdio import (
-    SEEK_SET,
-    SEEK_CUR,
-    fopen,
-    fclose,
-    fseek,
-    ftell,
-    fread,
-    fgetc,
-    CPointer,
-)
+from slight.c.stdio import SEEK_CUR, SEEK_SET, CPointer, fclose, fgetc, fopen, fseek, ftell
 from slight.connection import Connection
 from slight.context import Context
-from slight.vtab.vtab import (
-    VTabConnectFn,
-    VTabBestIndexFn,
-    VTabOpenFn,
-    VTabFilterFn,
-    VTabNextFn,
-    VTabEofFn,
-    VTabColumnFn,
-    VTabRowidFn,
-    VTabConnectResult,
-    VTabConnection,
-)
+from slight.sqlite3.types import MutExternalPointer
+from slight.sqlite3.value import sqlite3_value
+from slight.sqlite3.vtab import sqlite3_index_info
 from slight.util import as_byte
+from std.ffi import c_int
+
+from slight.vtab.vtab import VTabConnection, VTabConnectResult
+
 
 # Read buffer size for streaming (bytes per fread call).
 comptime _READ_BUF_SIZE: Int = 4096
@@ -440,8 +416,7 @@ def csv_connect[
     # argv[2] = table name, argv[3+] = user-supplied arguments.
     for i in range(len(argv)):
         ref raw_arg = argv[i]
-        var eq_idx = raw_arg.find("=")
-        if eq_idx < 0:
+        guard case .some(eq_idx) = raw_arg.find("=") else:
             raise Error(t"Illegal argument: '{raw_arg}'")
 
         var key = StringSpan(unsafe_from_utf8=raw_arg.as_bytes()[:eq_idx]).strip()
@@ -583,14 +558,14 @@ def csv_best_index(
         index_info: The SQLite index-information structure to fill in.
 
     Returns:
-        ``False`` — output order does not match any index.
+        ``True`` — the full-scan plan is always usable.
 
     Raises:
         Nothing: required by ``VTabBestIndexFn``'s signature, but this
         implementation never raises.
     """
     index_info[].estimatedCost = 1_000_000.0
-    return False
+    return True
 
 
 # ===----------------------------------------------------------------------=== #

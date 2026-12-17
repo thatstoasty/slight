@@ -1,10 +1,13 @@
-from slight.api import sqlite_ffi
+from harness import run_suite
 from slight.connection import Connection
-from slight.result import SQLite3Result
+from slight.error import SlightError
+from slight.result import SqliteResult
 from slight.row import Row
-from slight.statement import InvalidColumnError, InvalidColumnIndexError, InvalidColumnNameError
+from slight.sqlite3.db import sqlite3_next_stmt
+from slight.sqlite3.statement import sqlite3_stmt
+from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
 from slight.trace import StatementStatus
-from std.testing import TestSuite, assert_equal, assert_false, assert_not_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 
 def test_execute_named() raises:
@@ -29,17 +32,15 @@ def test_execute_named() raises:
         return Int32(r.get[Int](0))
 
     assert_equal(
-        db.one_row[get_int32](
-            "SELECT SUM(x) FROM foo WHERE x > :x",
-            {":x": 0},
-        ),
+        db.one_row(
+            "SELECT SUM(x) FROM foo WHERE x > :x", get_int32,
+            {":x": 0}),
         6
     )
     assert_equal(
-        db.one_row[get_int32](
-            "SELECT SUM(x) FROM foo WHERE x > :x",
-            {":x": 1},
-        ),
+        db.one_row(
+            "SELECT SUM(x) FROM foo WHERE x > :x", get_int32,
+            {":x": 1}),
         5
     )
 
@@ -58,7 +59,7 @@ def test_stmt_execute_named() raises:
 
     var stmt2 = db.prepare("SELECT COUNT(*) FROM test WHERE name = :name")
     assert_equal(
-        stmt2.one_row[get_count]({":name": "one"}),
+        stmt2.one_row(get_count, {":name": "one"}),
         2
     )
 
@@ -97,7 +98,7 @@ def test_query_map_named() raises:
             return 0
 
     var stmt = db.prepare("SELECT id FROM test where name = :name")
-    for row in stmt.query[get_doubled_id]({":name": "one"}):
+    for row in stmt.query(get_doubled_id, {":name": "one"}):
         assert_equal(row, 2)
 
 
@@ -139,12 +140,13 @@ def test_unbound_parameters_are_null() raises:
     _ = stmt.execute({":x": "one"})
     def get_value(r: Row) raises -> NoneType:
         # Exercises the get_ref() zero-copy escape hatch.
-        var result = r.get_ref(0)
-        if result.is_null():
-            return
-        raise Error("Expected NULL value!")
+        match r.get_ref(0):
+            case .null():
+                return None
+            case _:
+                raise Error("Expected NULL value!")
 
-    _ = db.one_row[get_value]("SELECT y FROM test WHERE x = 'one'")
+    _ = db.one_row("SELECT y FROM test WHERE x = 'one'", get_value)
 
 
 def test_unbound_parameters_are_reused() raises:
@@ -158,7 +160,7 @@ def test_unbound_parameters_are_reused() raises:
     def get_value(r: Row) raises -> String:
         return r.get[String](0)
 
-    var result = db.one_row[get_value]("SELECT x FROM test WHERE y = 'two'")
+    var result = db.one_row("SELECT x FROM test WHERE y = 'two'", get_value)
     assert_equal(result, "one")
 
 
@@ -169,11 +171,11 @@ def test_insert() raises:
     assert_equal(stmt.insert([1]), 1)
     assert_equal(stmt.insert([2]), 2)
 
-    with assert_raises(contains="0 rows"):
+    with assert_raises(contains="StatementChangedRowsError(row_count=0)"):
         _ = stmt.insert([1])
 
     var multi = db.prepare("INSERT INTO foo (x) SELECT 3 UNION ALL SELECT 4")
-    with assert_raises(contains="2 rows"):
+    with assert_raises(contains="StatementChangedRowsError(row_count=2)"):
         _ = multi.insert()
 
 
@@ -213,7 +215,7 @@ def test_list_params() raises:
         return r.get[String](0)
 
     var params: List[String] = ["abc"]
-    var s = db.one_row[get_string]("SELECT printf('[%s]', ?1)", params)
+    var s = db.one_row("SELECT printf('[%s]', ?1)", get_string, params)
     assert_equal(s, "[abc]")
 
 
@@ -223,7 +225,7 @@ def test_array_params() raises:
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
 
-    var s = db.one_row[get_string]("SELECT printf('[%s]', ?1)", ["abc"])
+    var s = db.one_row("SELECT printf('[%s]', ?1)", get_string, ["abc"])
     assert_equal(s, "[abc]")
 
 
@@ -243,21 +245,21 @@ def test_tuple_params() raises:
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
 
-    var s = db.one_row[get_string]("SELECT printf('[%s]', ?1)", ("abc",))
+    var s = db.one_row("SELECT printf('[%s]', ?1)", get_string, ("abc",))
     assert_equal(s, "[abc]")
 
-    var s2 = db.one_row[get_string](
-        "SELECT printf('%d %s %d', ?1, ?2, ?3)",
+    var s2 = db.one_row(
+        "SELECT printf('%d %s %d', ?1, ?2, ?3)", get_string,
         (1, "abc", 2)
     )
     assert_equal(s2, "1 abc 2")
 
-    var s3 = db.one_row[get_string](
-        "SELECT printf('%d %s %d %d', ?1, ?2, ?3, ?4)",
+    var s3 = db.one_row(
+        "SELECT printf('%d %s %d %d', ?1, ?2, ?3, ?4)", get_string,
         (1, "abc", 2, 4)
     )
     assert_equal(s3, "1 abc 2 4")
-    
+
     # Large tuple test
     var query = """SELECT printf(
         '%d %s | %d %s | %d %s | %d %s || %d %s | %d %s | %d %s | %d %s',
@@ -266,8 +268,8 @@ def test_tuple_params() raises:
         ?9, ?10, ?11, ?12,
         ?13, ?14, ?15, ?16
     )"""
-    var s4 = db.one_row[get_string](
-        query,
+    var s4 = db.one_row(
+        query, get_string,
         (0, "a", 1, "b", 2, "c", 3, "d", 4, "e", 5, "f", 6, "g", 7, "h")
     )
     assert_equal(s4, "0 a | 1 b | 2 c | 3 d || 4 e | 5 f | 6 g | 7 h")
@@ -283,27 +285,27 @@ def test_query_row() raises:
     INSERT INTO foo VALUES(1, 3);
     INSERT INTO foo VALUES(2, 4);""")
     var stmt = db.prepare("SELECT y FROM foo WHERE x = ?1")
-    var y = stmt.one_row[get_int64]([1])
+    var y = stmt.one_row(get_int64, [1])
     assert_equal(y, 3)
 
 
 def query_one() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_int64(r: Row) raises -> Int64:
         return r.get[Int64](0)
 
     db.execute_batch("CREATE TABLE foo(x INTEGER, y INTEGER);")
     var stmt = db.prepare("SELECT y FROM foo WHERE x = ?1")
-    
+
     # This should return no rows error
     with assert_raises(contains="Query returned no rows"):
-        _ = stmt.one_row[get_int64]([1])
-    
+        _ = stmt.one_row(get_int64, [1])
+
     db.execute_batch("INSERT INTO foo VALUES(1, 3);")
-    var y2 = stmt.one_row[get_int64]([1])
+    var y2 = stmt.one_row(get_int64, [1])
     assert_equal(y2, 3)
-    
+
     db.execute_batch("INSERT INTO foo VALUES(1, 3);")
     # This should return more than one row error
     # TODO: Implement query_one method that validates single row
@@ -313,7 +315,7 @@ def query_one() raises:
 
 def test_query_by_column_name() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_string(r: Row) raises -> Int:
         return r.get[Int]("y")
 
@@ -322,7 +324,7 @@ def test_query_by_column_name() raises:
     INSERT INTO foo VALUES(1, 3);
     END;""")
     var stmt = db.prepare("SELECT y FROM foo")
-    var y = stmt.one_row[get_string]()
+    var y = stmt.one_row(get_string)
     assert_equal(y, 3)
 
 
@@ -337,7 +339,7 @@ def test_query_by_column_name_ignore_case() raises:
     INSERT INTO foo VALUES(1, 3);
     END;""")
     var stmt = db.prepare("SELECT y as Y FROM foo")
-    var y = stmt.one_row[get_int]()
+    var y = stmt.one_row(get_int)
     assert_equal(y, 3)
 
 
@@ -350,35 +352,35 @@ def test_expanded_sql() raises:
 
 def test_bind_parameters() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_int(r: Row) raises -> Int:
         return r.get[Int](0)
 
     # Test with list of parameters - one_row doesn't directly support List types like this
     # Instead we'll test parameter binding through the execute path
-    var s = db.one_row[get_int]("SELECT ?1 + ?2", [5, 10])
+    var s = db.one_row("SELECT ?1 + ?2", get_int, [5, 10])
     assert_equal(s, 15)
 
 
 # def test_parameter_name() raises:
 #     var db = Connection.open_in_memory()
-    
+
 #     db.execute_batch("CREATE TABLE test (name TEXT, value INTEGER)")
 #     var stmt = db.prepare("INSERT INTO test (name, value) VALUES (:name, ?3)")
-    
+
 #     # TODO: parameter_name method is not yet implemented
 #     # Test parameter name retrieval
 #     # var name1 = stmt.parameter_name(1)
 #     # assert_true(name1 is not None)
 #     # if name1:
 #     #     assert_equal(name1.value(), ":name")
-    
+
 #     # var name0 = stmt.parameter_name(0)
 #     # assert_true(name0 is None)
-    
+
 #     # var name2 = stmt.parameter_name(2)
 #     # assert_true(name2 is None)
-    
+
 #     # For now, just test that the statement can be prepared
 #     assert_true(stmt.column_count() == 0)
 
@@ -386,7 +388,7 @@ def test_bind_parameters() raises:
 def test_empty_stmt() raises:
     var db = Connection.open_in_memory()
     with assert_raises(contains="NoStatementError"):
-        var stmt = db.prepare("")
+        _ = db.prepare("")
 
 
 def test_comment_stmt() raises:
@@ -403,31 +405,33 @@ def test_comment_and_sql_stmt() raises:
 def test_semi_colon_stmt() raises:
     var db = Connection.open_in_memory()
     with assert_raises(contains="NoStatementError"):
-        var stmt = db.prepare(";")
+        _ = db.prepare(";")
 
 
 def test_utf16_conversion() raises:
     var db = Connection.open_in_memory()
-    
+
     def get_string(r: Row) raises -> String:
         return r.get[String](0)
-    
+
     # TODO: pragma_update and pragma_query_value are not yet implemented
     # db.execute("PRAGMA encoding = 'UTF-16le'")
-    # var encoding = db.one_row[get_string]("PRAGMA encoding")
+    # var encoding = db.one_row("PRAGMA encoding", get_string)
     # assert_equal(encoding, "UTF-16le")
-    
+
     db.execute_batch("CREATE TABLE foo(x TEXT)")
     var expected = "テスト"
     _ = db.execute("INSERT INTO foo(x) VALUES (?1)", [expected])
-    var actual = db.one_row[get_string]("SELECT x FROM foo")
+    var actual = db.one_row("SELECT x FROM foo", get_string)
     assert_equal(actual, expected)
 
 
 def test_is_explain() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("EXPLAIN SELECT 1;")
-    assert_equal(stmt.is_explain(), 1)
+    assert_true(stmt.is_explain() == .explain)
+    assert_true(db.prepare("EXPLAIN QUERY PLAN SELECT 1;").is_explain() == .explain_query_plan)
+    assert_true(db.prepare("SELECT 1;").is_explain() == .other)
 
 
 def test_is_read_only() raises:
@@ -442,25 +446,25 @@ def test_column_name_in_error() raises:
         CREATE TABLE foo(x INTEGER, y TEXT);
         INSERT INTO foo VALUES(4, NULL);
         END;""")
-    
+
     def get_string_from_x(r: Row) raises -> String:
         return r.get[String](0)
-    
+
     def get_string_from_y(r: Row) raises -> String:
         return r.get[String]("y")
-    
+
     var stmt = db.prepare("SELECT x as renamed, y FROM foo")
     var rows = stmt.query()
-    
+
     for row in rows:
         # Test getting integer column as string (should fail)
-        with assert_raises(contains="InvalidColumnType"):
+        with assert_raises(contains="FromSQLError.invalid_type"):
             _ = row.get[String](0)
-        
+
         # Test getting NULL column as string (should fail)
-        with assert_raises(contains="InvalidColumnType"):
+        with assert_raises(contains="FromSQLError.invalid_type"):
             _ = row.get[String]("y")
-        
+
         break  # Only test first row
 
 
@@ -476,11 +480,25 @@ def test_column_name_reference() raises:
     var stmt = db.prepare("SELECT x FROM y;")
     var column_name = stmt.column_name(0)
     assert_equal(column_name, "x")
-    
+
     db.execute_batch("ALTER TABLE y RENAME COLUMN x TO z;")
     # column name is not refreshed until statement is re-prepared
     var same_column_name = stmt.column_name(0)
     assert_equal(same_column_name, column_name)
+
+
+def test_column_names_survive_reprepare() raises:
+    """Column names are copies, so a schema change that makes `step()` re-prepare
+    the statement (freeing SQLite's copies) leaves them intact."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE y (x); INSERT INTO y VALUES (1);")
+    var stmt = db.prepare("SELECT * FROM y;")
+    var names = stmt.column_names()
+    db.execute_batch("ALTER TABLE y RENAME COLUMN x TO renamed_column;")
+    for _ in stmt.query():
+        pass
+    assert_equal(names[0], "x")
+    assert_equal(stmt.column_name(0), "renamed_column")
 
 
 def test_get_status_is_zero_before_running() raises:
@@ -523,7 +541,7 @@ def test_get_status_does_not_reset() raises:
     assert_equal(first, second)
 
 
-def test_reset_status_returns_prior_value_and_clears() raises:
+def test_get_status_reset_returns_prior_value_and_clears() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (1),(2),(3);")
     var stmt = db.prepare("SELECT a FROM t ORDER BY a")
@@ -534,13 +552,13 @@ def test_reset_status_returns_prior_value_and_clears() raises:
     var before = stmt.get_status(StatementStatus.VM_STEP)
     assert_true(before > 0)
 
-    # reset_status reports the value it just cleared...
-    assert_equal(stmt.reset_status(StatementStatus.VM_STEP), before)
+    # Resetting reports the value it just cleared...
+    assert_equal(stmt.get_status(StatementStatus.VM_STEP, reset=True), before)
     # ...and the counter is zero afterwards.
     assert_equal(stmt.get_status(StatementStatus.VM_STEP), 0)
 
 
-def test_reset_status_only_clears_the_requested_counter() raises:
+def test_get_status_reset_only_clears_the_requested_counter() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (1),(2),(3);")
     var stmt = db.prepare("SELECT a FROM t ORDER BY a")
@@ -548,7 +566,7 @@ def test_reset_status_only_clears_the_requested_counter() raises:
     while stmt.step():
         pass
 
-    _ = stmt.reset_status(StatementStatus.VM_STEP)
+    _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
     # RUN is untouched by resetting VM_STEP.
     assert_equal(stmt.get_status(StatementStatus.RUN), 1)
 
@@ -630,7 +648,7 @@ def test_for_loop_without_error_does_not_raise() raises:
 def test_one_row_raises_step_error() raises:
     var db = Connection.open_in_memory()
     with assert_raises(contains="integer overflow"):
-        _ = db.one_row[_get_int]("SELECT abs(-9223372036854775808)")
+        _ = db.one_row("SELECT abs(-9223372036854775808)", _get_int)
     with assert_raises(contains="integer overflow"):
         _ = db.one_column[Int64]("SELECT abs(-9223372036854775808)")
 
@@ -638,33 +656,33 @@ def test_one_row_raises_step_error() raises:
 def test_mapped_rows_collect_raises_transform_error() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 1 UNION ALL SELECT 'text' UNION ALL SELECT 3")
-    with assert_raises(contains="InvalidColumnType"):
-        _ = stmt.query[_get_int]().collect()
+    with assert_raises(contains="FromSQLError.invalid_type"):
+        _ = stmt.query(_get_int).collect()
 
 
 def test_mapped_rows_collect_raises_step_error() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare(OVERFLOW_ON_ROW_2)
     with assert_raises(contains="integer overflow"):
-        _ = stmt.query[_get_int]().collect()
+        _ = stmt.query(_get_int).collect()
 
 
 def test_mapped_rows_for_loop_stores_error() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 1 UNION ALL SELECT 'text' UNION ALL SELECT 3")
-    var mapped = stmt.query[_get_int]()
+    var mapped = stmt.query(_get_int)
     var seen = 0
     for _ in mapped:
         seen += 1
     assert_equal(seen, 1)
-    with assert_raises(contains="InvalidColumnType"):
+    with assert_raises(contains="FromSQLError.invalid_type"):
         mapped.raise_if_error()
 
 
 def test_typed_rows_collect_raises_conversion_error() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 1 UNION ALL SELECT 'text'")
-    with assert_raises(contains="InvalidColumnType"):
+    with assert_raises(contains="FromSQLError.invalid_type"):
         _ = stmt.query[T=_IntRow]().collect()
 
 
@@ -675,8 +693,11 @@ def test_statement_reusable_after_early_exit() raises:
     assert_true(stmt.exists())
     assert_true(stmt.exists())
     assert_true(stmt.exists())
-    assert_equal(stmt.one_row[_get_int](), 1)
-    assert_equal(stmt.one_row[_get_int](), 1)
+    # `one_row` stops after the second row to report it, which also leaves the statement mid-query.
+    with assert_raises(contains="more_than_one_row"):
+        _ = stmt.one_row(_get_int)
+    with assert_raises(contains="more_than_one_row"):
+        _ = stmt.one_row(_get_int)
     assert_equal(stmt.one_column[Int64](), 1)
 
 
@@ -687,7 +708,7 @@ def test_break_resets_statement() raises:
         assert_equal(row.get[Int64](0), 10)
         break
     # Binding would fail with SQLITE_MISUSE if the statement had been left mid-query.
-    var got = stmt.query[_get_int]([20]).collect()
+    var got = stmt.query(_get_int, [20]).collect()
     assert_equal(len(got), 2)
     assert_equal(got[0], 20)
     assert_equal(got[1], 21)
@@ -747,15 +768,15 @@ def test_empty_blob_column() raises:
 
 def test_integer_out_of_range_is_rejected() raises:
     var db = Connection.open_in_memory()
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="FromSQLError.out_of_range"):
         _ = db.one_column[UInt8]("SELECT 256")
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="FromSQLError.out_of_range"):
         _ = db.one_column[Int8]("SELECT -129")
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="FromSQLError.out_of_range"):
         _ = db.one_column[Int32]("SELECT 2147483648")
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="FromSQLError.out_of_range"):
         _ = db.one_column[UInt64]("SELECT -1")
-    with assert_raises(contains="IntegralValueOutOfRange"):
+    with assert_raises(contains="FromSQLError.out_of_range"):
         _ = db.one_column[UInt16]("SELECT -1")
 
 
@@ -766,18 +787,58 @@ def test_integer_boundaries_are_accepted() raises:
     assert_equal(db.one_column[Int8]("SELECT 127"), 127)
     assert_equal(db.one_column[Int32]("SELECT -2147483648"), -2147483648)
     assert_equal(db.one_column[UInt32]("SELECT 4294967295"), 4294967295)
-    assert_equal(db.one_column[Int64]("SELECT -9223372036854775808"), Int64.MIN)
-    assert_equal(db.one_column[UInt64]("SELECT 9223372036854775807"), UInt64(Int64.MAX))
+    assert_equal(db.one_column[Int64]("SELECT -9223372036854775808"), Int64.min)
+    assert_equal(db.one_column[UInt64]("SELECT 9223372036854775807"), UInt64(Int64.max))
 
 
 def test_unsigned_above_int64_max_is_rejected_when_binding() raises:
     var db = Connection.open_in_memory()
-    with assert_raises(contains="IntegralValueOutOfRange"):
-        _ = db.one_column[Int64]("SELECT ?1", (UInt64.MAX,))
-    with assert_raises(contains="IntegralValueOutOfRange"):
-        _ = db.one_column[Int64]("SELECT ?1", (UInt64(Int64.MAX) + 1,))
-    assert_equal(db.one_column[Int64]("SELECT ?1", (UInt64(Int64.MAX),)), Int64.MAX)
-    assert_equal(db.one_column[Int64]("SELECT ?1", (UInt32.MAX,)), Int64(UInt32.MAX))
+    with assert_raises(contains="ToSQLError.out_of_range"):
+        _ = db.one_column[Int64]("SELECT ?1", (UInt64.max,))
+    with assert_raises(contains="ToSQLError.out_of_range"):
+        _ = db.one_column[Int64]("SELECT ?1", (UInt64(Int64.max) + 1,))
+    assert_equal(db.one_column[Int64]("SELECT ?1", (UInt64(Int64.max),)), Int64.max)
+    assert_equal(db.one_column[Int64]("SELECT ?1", (UInt32.max,)), Int64(UInt32.max))
+
+
+def test_wide_integers_bind_when_in_int64_range() raises:
+    var db = Connection.open_in_memory()
+    comptime sql = "SELECT typeof(?1) || ':' || quote(?1)"
+    assert_equal(db.one_column[String](sql, (Scalar[DType.int256](7),)), "integer:7")
+    assert_equal(db.one_column[String](sql, (Scalar[DType.uint256](9),)), "integer:9")
+    assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.min),)), Int64.min)
+    assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.max),)), Int64.max)
+    assert_equal(db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256](Int64.max),)), Int64.max)
+    # Int128 and UInt128 are always stored as 16-byte BLOBs instead; see test_int128.mojo.
+
+
+def test_wide_integers_outside_int64_are_rejected_when_binding() raises:
+    var db = Connection.open_in_memory()
+    with assert_raises(contains="ToSQLError.out_of_range"):
+        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.max) + 1,))
+    with assert_raises(contains="ToSQLError.out_of_range"):
+        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.int256](Int64.min) - 1,))
+    with assert_raises(contains="ToSQLError.out_of_range"):
+        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256](Int64.max) + 1,))
+    with assert_raises(contains="ToSQLError.out_of_range"):
+        _ = db.one_column[Int64]("SELECT ?1", (Scalar[DType.uint256].max,))
+
+
+def test_narrow_float_dtypes_bind_as_real() raises:
+    var db = Connection.open_in_memory()
+    comptime sql = "SELECT typeof(?1) || ':' || quote(?1)"
+    # Built from Float32: a float literal constructs float8_e8m0fnu incorrectly (1.5 -> 2^-127).
+    # float4_e2m1fn, float6_e2m3fn, float6_e3m2fn and float8_e3m4 are rejected at compile time.
+    comptime for dt in [
+        DType.bfloat16,
+        DType.float8_e4m3fn,
+        DType.float8_e4m3fnuz,
+        DType.float8_e5m2,
+        DType.float8_e5m2fnuz,
+    ]:
+        assert_equal(db.one_column[String](sql, (Scalar[dt](Float32(1.5)),)), "real:1.5", String(dt))
+    # float8_e8m0fnu only holds powers of two.
+    assert_equal(db.one_column[String](sql, (Scalar[DType.float8_e8m0fnu](Float32(2.0)),)), "real:2.0")
 
 
 def test_missing_params_are_rejected() raises:
@@ -803,12 +864,12 @@ def test_missing_params_are_rejected() raises:
 
 def test_prepare_errors_do_not_leak_statements() raises:
     var db = Connection.open_in_memory()
-    with assert_raises(contains="MultipleStatementsError"):
+    with assert_raises(contains="MultipleStatementError"):
         _ = db.prepare("SELECT 1; SELECT 2")
     with assert_raises(contains="syntax error"):
         _ = db.prepare("SELECT 1; SELEC 2")
     # Both statements prepared above must have been finalized.
-    assert_false(sqlite_ffi()[].next_stmt(db.unsafe_ptr(), None))
+    assert_false(sqlite3_next_stmt(db.unsafe_ptr(), Optional[MutPointer[sqlite3_stmt, MutUntrackedOrigin]](None)))
 
     # Trailing whitespace or comments are not a second statement.
     _ = db.prepare("SELECT 1;  -- trailing comment")
@@ -844,10 +905,13 @@ def test_invalid_column_name_error() raises:
 
 
 def test_invalid_column_error_describes_wrapped_error() raises:
-    var by_index = InvalidColumnError(InvalidColumnIndexError(2, 1))
-    assert_equal(String(by_index), "InvalidColumnIndexError: column index 2 is out of range for a result with 1 column(s).")
-    var by_name = InvalidColumnError(InvalidColumnNameError("x"))
-    assert_equal(String(by_name), "InvalidColumnNameError: Name provided does not match any column. Column name: x")
+    # `InvalidColumnError` was folded into `SlightError`; its text should still carry the wrapped message.
+    var by_index = SlightError(InvalidColumnIndexError(2, 1))
+    assert_true(
+        "InvalidColumnIndexError: column index 2 is out of range for a result with 1 column(s)." in String(by_index)
+    )
+    var by_name = SlightError(InvalidColumnNameError("x"))
+    assert_true("InvalidColumnNameError: Name provided does not match any column. Column name: x" in String(by_name))
 
 
 def test_statement_repr() raises:
@@ -864,13 +928,13 @@ def test_statement_repr() raises:
 def test_error_message_includes_extended_code_name() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE t(x INTEGER UNIQUE, y NOT NULL); INSERT INTO t VALUES (1, 1);")
-    with assert_raises(contains="sqlite3 Error (19, SQLITE_CONSTRAINT_UNIQUE): UNIQUE constraint failed: t.x"):
+    with assert_raises(contains="code=[SQLITE_CONSTRAINT_UNIQUE (2067)] constraint failed, message=UNIQUE constraint failed: t.x"):
         _ = db.execute("INSERT INTO t VALUES (1, 2)")
-    with assert_raises(contains="sqlite3 Error (19, SQLITE_CONSTRAINT_NOTNULL): NOT NULL constraint failed: t.y"):
+    with assert_raises(contains="code=[SQLITE_CONSTRAINT_NOTNULL (1299)] constraint failed, message=NOT NULL constraint failed: t.y"):
         _ = db.execute("INSERT INTO t VALUES (2, NULL)")
     # Errors from stepping a statement used to carry only SQLite's message, without the code.
     var stmt = db.prepare("SELECT abs(-9223372036854775808)")
-    with assert_raises(contains="sqlite3 Error (1, SQLITE_ERROR): integer overflow"):
+    with assert_raises(contains="code=[SQLITE_ERROR (1)] SQL logic error, message=integer overflow"):
         _ = stmt.one_column[Int64]()
 
 
@@ -881,20 +945,20 @@ def test_error_code_accessors() raises:
         _ = db.execute("INSERT INTO t VALUES (1, 0)")
         raise Error("expected a CHECK constraint failure")
     except:
-        assert_true(db.error_code() == SQLite3Result.CONSTRAINT)
-        assert_true(db.extended_error_code() == SQLite3Result.CONSTRAINT_CHECK)
-        assert_true(db.extended_error_code().primary() == SQLite3Result.CONSTRAINT)
+        assert_true(db.error_code() == SqliteResult.CONSTRAINT)
+        assert_true(db.extended_error_code() == SqliteResult.CONSTRAINT_CHECK)
+        assert_true(db.extended_error_code().primary() == SqliteResult.CONSTRAINT)
 
 
 def test_result_code_names() raises:
-    assert_equal(String(SQLite3Result.OK.name()), "SQLITE_OK")
-    assert_equal(String(SQLite3Result.CONSTRAINT.name()), "SQLITE_CONSTRAINT")
-    assert_equal(String(SQLite3Result(2067).name()), "SQLITE_CONSTRAINT_UNIQUE")
-    assert_equal(String(SQLite3Result.IOERR_READ.name()), "SQLITE_IOERR_READ")
-    assert_equal(String(SQLite3Result(12345).name()), "SQLITE_UNKNOWN")
-    assert_true(SQLite3Result.BUSY_TIMEOUT.primary() == SQLite3Result.BUSY)
+    assert_equal(String(SqliteResult.OK.name()), "SQLITE_OK")
+    assert_equal(String(SqliteResult.CONSTRAINT.name()), "SQLITE_CONSTRAINT")
+    assert_equal(String(SqliteResult(2067).name()), "SQLITE_CONSTRAINT_UNIQUE")
+    assert_equal(String(SqliteResult.IOERR_READ.name()), "SQLITE_IOERR_READ")
+    assert_equal(String(SqliteResult(12345).name()), "SQLITE_UNKNOWN")
+    assert_true(SqliteResult.BUSY_TIMEOUT.primary() == SqliteResult.BUSY)
     # `write_to` used to test SQLITE_NOTFOUND twice, so SQLITE_NOTADB was never described.
-    assert_true("SQLITE_NOTADB" in String(SQLite3Result(26)))
+    assert_true("SQLITE_NOTADB" in String(SqliteResult(26)))
 
 
 def test_float64_accepts_integer() raises:
@@ -904,7 +968,7 @@ def test_float64_accepts_integer() raises:
     assert_equal(db.one_column[Float32]("SELECT 7"), 7.0)
     assert_equal(db.one_column[Optional[Float64]]("SELECT 4").value(), 4.0)
     assert_false(db.one_column[Optional[Float64]]("SELECT NULL"))
-    with assert_raises(contains="InvalidColumnTypeError: value is TEXT, expected REAL"):
+    with assert_raises(contains="FromSQLError.invalid_type"):
         _ = db.one_column[Float64]("SELECT 'x'")
 
 
@@ -913,11 +977,11 @@ def test_conversion_error_names_column_and_types() raises:
     var stmt = db.prepare("SELECT 1 AS id, 'bob' AS name, NULL AS age")
     var rows = stmt.query()
     var row = rows.next().value()
-    with assert_raises(contains='Column 1 ("name"): InvalidColumnTypeError: value is TEXT, expected INTEGER'):
+    with assert_raises(contains='Column 1 ("name"): FromSQLError.invalid_type(value is TEXT, expected INTEGER)'):
         _ = row.get[Int64](1)
-    with assert_raises(contains='Column 2 ("age"): InvalidColumnTypeError: value is NULL, expected TEXT'):
+    with assert_raises(contains='Column 2 ("age"): FromSQLError.invalid_type(value is NULL, expected TEXT)'):
         _ = row.get[String]("age")
-    with assert_raises(contains='Column 0 ("id"): IntegralValueOutOfRange'):
+    with assert_raises(contains='Column 0 ("id"): FromSQLError.out_of_range(300)'):
         _ = db.one_column[UInt8]("SELECT 300 AS id")
 
 
@@ -933,8 +997,88 @@ def test_parameter_count_error_reports_given_count() raises:
         _ = db.one_column[Int64]("SELECT ?1 + ?2", [1])
 
 
+def test_text_with_embedded_nul_is_read_in_full() raises:
+    """TEXT is sized by `sqlite3_column_bytes`, not `strlen`, so a NUL byte doesn't truncate it."""
+    var db = Connection.open_in_memory()
+    var s = db.one_column[String]("SELECT 'a' || char(0) || 'b'")
+    assert_equal(s.byte_length(), 3)
+    assert_equal(s, String("a\x00b"))
+
+
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_empty_stmt]()
     # suite^.run()
+
+# A `Row` saves its statement's step count; every step or reset makes it stale.
+# Reading a stale row trips a `debug_assert`, which aborts, so these check `_is_current()` directly.
+
+
+def test_row_is_current_until_next_step() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2")
+    var rows = stmt.query()
+    var first = rows.next().value()
+    assert_true(first._is_current())
+    assert_equal(first.get[Int](0), 1)
+
+    var second = rows.next().value()
+    assert_false(first._is_current())
+    assert_true(second._is_current())
+    assert_equal(second.get[Int](0), 2)
+
+
+def test_row_kept_past_for_loop_is_stale() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2")
+    var kept = Optional[Row[origin_of(db), origin_of(stmt)]](None)
+    for row in stmt.query():
+        assert_true(row._is_current())
+        if not kept:
+            kept = row
+    # The loop stepped past the first row, then reset the statement.
+    assert_false(kept.value()._is_current())
+
+
+def test_row_is_stale_after_manual_reset() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1")
+    assert_true(stmt.step())
+    var row = Row(Pointer(to=stmt))
+    assert_true(row._is_current())
+    stmt.reset()
+    assert_false(row._is_current())
+
+
+def test_for_loop_reads_pass_the_check() raises:
+    """Reading each row inside its own iteration never trips the check."""
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3")
+    var total = 0
+    for row in stmt.query():
+        total += row.get[Int](0)
+    assert_equal(total, 6)
+
+
+def test_unsafe_column_text_on_null_raises_mismatch() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT NULL, 'x'")
+    assert_true(stmt.step())
+    with assert_raises(contains="SQLITE_MISMATCH"):
+        _ = stmt.stmt._unsafe_column_text(0)
+    assert_equal(String(stmt.stmt._unsafe_column_text(1)), "x")
+
+
+def test_unsafe_column_blob_errors_and_empty_values() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT NULL, x'', '', x'0102'")
+    assert_true(stmt.step())
+    with assert_raises(contains="SQLITE_MISMATCH"):
+        _ = stmt.stmt._unsafe_column_blob(0)
+    # SQLite returns a NULL pointer for zero-length values; these are empty, not errors.
+    assert_equal(len(stmt.stmt._unsafe_column_blob(1)), 0)
+    assert_equal(len(stmt.stmt._unsafe_column_blob(2)), 0)
+    var bytes = stmt.stmt._unsafe_column_blob(3)
+    assert_equal(len(bytes), 2)
+    assert_equal(bytes[1], 2)

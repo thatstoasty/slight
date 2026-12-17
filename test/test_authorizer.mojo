@@ -1,8 +1,9 @@
 """Tests for the authorizer callback."""
 
+from harness import run_suite
 from slight.authorizer import AuthAction, AuthResult
 from slight.connection import Connection
-from slight.c.types import ImmExternalStringSlice
+from slight.sqlite3.types import ImmExternalStringSpan
 from std.testing import TestSuite, assert_equal, assert_raises
 
 
@@ -11,10 +12,10 @@ from std.testing import TestSuite, assert_equal, assert_raises
 # ===----------------------------------------------------------------------=== #
 def _deny_drop_table(
     action: AuthAction,
-    arg1: Optional[ImmExternalStringSlice],
-    arg2: Optional[ImmExternalStringSlice],
-    db_name: Optional[ImmExternalStringSlice],
-    trigger_or_view: Optional[ImmExternalStringSlice],
+    arg1: Optional[ImmExternalStringSpan],
+    arg2: Optional[ImmExternalStringSpan],
+    db_name: Optional[ImmExternalStringSpan],
+    trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
     if action == AuthAction.DROP_TABLE:
         return AuthResult.DENY
@@ -41,10 +42,10 @@ def test_authorizer_denies_drop_table() raises:
 # ===----------------------------------------------------------------------=== #
 def _ignore_secret_column(
     action: AuthAction,
-    arg1: Optional[ImmExternalStringSlice],
-    arg2: Optional[ImmExternalStringSlice],
-    db_name: Optional[ImmExternalStringSlice],
-    trigger_or_view: Optional[ImmExternalStringSlice],
+    arg1: Optional[ImmExternalStringSpan],
+    arg2: Optional[ImmExternalStringSpan],
+    db_name: Optional[ImmExternalStringSpan],
+    trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
     if action == AuthAction.READ:
         if arg2 and arg2.value() == "secret":
@@ -73,10 +74,10 @@ def test_authorizer_ignores_column_read() raises:
 # ===----------------------------------------------------------------------=== #
 def _always_ok(
     action: AuthAction,
-    arg1: Optional[ImmExternalStringSlice],
-    arg2: Optional[ImmExternalStringSlice],
-    db_name: Optional[ImmExternalStringSlice],
-    trigger_or_view: Optional[ImmExternalStringSlice],
+    arg1: Optional[ImmExternalStringSpan],
+    arg2: Optional[ImmExternalStringSpan],
+    db_name: Optional[ImmExternalStringSpan],
+    trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
     return AuthResult.OK
 
@@ -99,4 +100,4 @@ def test_authorizer_allows_normally() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

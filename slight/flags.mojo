@@ -1,5 +1,5 @@
 """Flag option enums."""
-from slight.c.types import (
+from slight.sqlite3.flag import (
     SQLITE_OPEN_AUTOPROXY,
     SQLITE_OPEN_CREATE,
     SQLITE_OPEN_DELETEONCLOSE,

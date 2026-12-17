@@ -1,15 +1,15 @@
 """Result rows."""
-from std.builtin.rebind import downcast
-from slight.types.from_sql import FromSQL
+from slight.error import ColumnConversionError, ColumnError, SlightError, SqliteError
 from slight.statement import InvalidColumnIndexError, Statement
-from slight.types.value_ref import ValueRef
+from slight.types.from_sql import FromSQL
 from slight.util import MoveDestructible
+from std.builtin.rebind import downcast
 
 
 trait RowIndex:
     """A trait for types that can be used to index columns in a Row."""
 
-    def idx(self, stmt: Statement) raises -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -19,13 +19,13 @@ trait RowIndex:
             A UInt representing the column index (0-based).
 
         Raises:
-            Error: If the index cannot be converted to a valid column index.
+            SlightError: If the index cannot be converted to a valid column index.
         """
         ...
 
 
 __extension SIMD(RowIndex):
-    def idx(self, stmt: Statement) raises -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -36,17 +36,17 @@ __extension SIMD(RowIndex):
             A UInt representing the column index (0-based).
 
         Raises:
-            Error: If the index cannot be converted to a valid column index.
+            InvalidColumnIndexError: If the index cannot be converted to a valid column index.
         """
         comptime assert Self.length == 1, "RowIndex must be a scalar SIMD value (length == 1)."
         if self < 0 or UInt(self) >= stmt.column_count():
-            raise Error(InvalidColumnIndexError(Int(self), Int(stmt.column_count())))
+            raise InvalidColumnIndexError(Int(self), Int(stmt.column_count()))
 
         return UInt(self)
 
 
 __extension String(RowIndex):
-    def idx(self, stmt: Statement) raises -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -57,13 +57,14 @@ __extension String(RowIndex):
             A UInt representing the column index (0-based).
 
         Raises:
-            Error: If the index cannot be converted to a valid column index.
+            InvalidColumnNameError: If no column with the specified name exists.
+            InvalidColumnIndexError: If the column index is out of bounds.
         """
         return stmt.column_index(self)
 
 
 __extension StringSpan(RowIndex):
-    def idx(self, stmt: Statement) raises -> UInt:
+    def idx(self, stmt: Statement) raises ColumnError -> UInt:
         """Convert this index type to a UInt column index.
 
         Args:
@@ -74,42 +75,36 @@ __extension StringSpan(RowIndex):
             A UInt representing the column index (0-based).
 
         Raises:
-            Error: If the index cannot be converted to a valid column index.
+            InvalidColumnNameError: If no column with the specified name exists.
+            InvalidColumnIndexError: If the column index is out of bounds.
         """
         return stmt.column_index(self)
 
 
-# comptime RowTransformFn[T: Movable, conn: MutOrigin, statement: MutOrigin] = def(Row[conn, statement]) raises -> T
-# """A type alias for a function that transforms a Row into a value of type T.
+@fieldwise_init
+struct RowTransformError(Copyable, Writable):
+    """An error that occurs during the transformation of a Row into a value of type T."""
 
-# Parameters:
-#     T: The target type to transform the Row into.
-#     conn: The connection associated with the Row.
-#     statement: The statement associated with the Row.
-# """
+    var error: Error
+    """The underlying error that caused the transformation to fail."""
+
 
 # TODO: I tried to include the connection and statement origins in the RowTransformFn type alias,
 # but it causes parameter binding issues in the connection class.
 # And I don't want to constrain functionality more.
-comptime RowTransformFn[T: Movable] = def[conn: MutOrigin, statement: MutOrigin](Row[conn, statement]) raises thin -> T
-"""A type alias for a function that transforms a Row into a value of type T.
+comptime RowTransformFn[T: Movable] = def[conn: MutOrigin, statement: MutOrigin](Row[conn, statement]) raises -> T
+"""A function signature trait for a function that transforms a Row into a value of type T.
+
+It has no `thin`, so it is a trait rather than a function pointer type: plain functions and
+capturing closures both conform, e.g. `def f(row: Row) raises -> T` or a nested
+`def f(row: Row) raises {var x} -> T`. Pass one as an argument, `stmt.query(f)`.
+Any error it raises is wrapped in a `RowTransformError`.
 
 Parameters:
     T: The target type to transform the Row into.
 """
-comptime BoundRowTransformFn[T: Movable, conn: MutOrigin, statement: MutOrigin] = def(
-    Row[conn, statement]
-) raises thin -> T
-"""A type alias for a function that transforms a Row into a value of type T.
-
-Parameters:
-    T: The target type to transform the Row into.
-    conn: The connection associated with the Row.
-    statement: The statement associated with the Row.
-"""
 
 
-@fieldwise_init
 struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
     """Represents a single row in the result set of a SQL query.
 
@@ -129,8 +124,14 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
     A `Row` returned by `Rows.next()` (or a `for` loop over a named `Rows`)
     carries the origin of the `Rows` it came from, so the compiler keeps that
-    `Rows` alive — and the statement un-reset — for as long as the `Row` is in
-    use.
+    `Rows` alive for as long as the `Row` is in use. It does not stop the
+    statement from moving on: a `Row` kept past the next step (or a reset)
+    still compiles.
+
+    That misuse is caught at runtime instead. A `Row` records the statement's
+    step count when it is created, and every accessor checks it with
+    `debug_assert` (enabled with `-D ASSERT=all`, as the tests run). The check
+    covers the `Row` itself, not a `ValueRef` or span already taken from it.
 
     Parameters:
         conn: The connection that produced this row.
@@ -140,6 +141,32 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
     var stmt: Pointer[Statement[Self.conn], Self.statement]
     """A pointer to the statement that produced this row."""
+    var _generation: UInt64
+    """The statement's step count when this row was created. See `_is_current()`."""
+
+    def __init__(out self, stmt: Pointer[Statement[Self.conn], Self.statement]):
+        """Creates a row for the statement's current position.
+
+        Args:
+            stmt: The statement, which must be positioned on a row.
+        """
+        self.stmt = stmt
+        self._generation = stmt[].stmt.generation
+
+    def _is_current(self) -> Bool:
+        """Returns whether the statement is still on this row.
+
+        Returns:
+            False once the statement has stepped or been reset since this row was created.
+        """
+        return self.stmt[].stmt.generation == self._generation
+
+    def _check_current(self):
+        """Asserts (with `-D ASSERT=all`) that the statement is still on this row."""
+        debug_assert(
+            self._is_current(),
+            "Row used after its statement stepped or was reset. Copy values out with get[T]() before the next row.",
+        )
 
     def write_to(self, mut writer: Some[Writer]):
         """Writes a string representation of the row to the provided writer.
@@ -147,15 +174,20 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
         Args:
             writer: A mutable reference to a Writer where the row representation will be written.
         """
+        self._check_current()
         writer.write_string("(")
         var column_count = self.stmt[].column_count()
         for i in range(column_count):
             if i > 0:
                 writer.write_string(", ")
-            writer.write(self.stmt[].value_ref(i))
+            # `Writable` can't raise, so a column SQLite fails to read is written as an error.
+            try:
+                writer.write(self.stmt[].value_ref(i))
+            except e:
+                writer.write("<error: ", e, ">")
         writer.write_string(")")
 
-    def get_ref(self, idx: Some[RowIndex]) raises -> type_of(self.stmt[].value_ref(0)):
+    def get_ref(self, idx: Some[RowIndex]) raises ColumnError -> type_of(self.stmt[].value_ref(0)):
         """Gets a borrowed `ValueRef` view of the specified column.
 
         This is the zero-copy escape hatch. The returned `ValueRef` borrows
@@ -174,14 +206,16 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
         Raises:
             InvalidColumnIndexError: If the column index is out of bounds.
+            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
         """
+        self._check_current()
         var i = idx.idx(self.stmt[])
         if i >= self.stmt[].column_count():
-            raise Error(InvalidColumnIndexError(Int(i), Int(self.stmt[].column_count())))
+            raise InvalidColumnIndexError(Int(i), Int(self.stmt[].column_count()))
 
         return self.stmt[].value_ref(i)
 
-    def get[S: Movable, I: AnyType](self, idx: I) raises -> S:
+    def get[S: Movable, I: AnyType](self, idx: I) raises ColumnError -> S:
         """Gets a value of type S from the specified column using generic type conversion.
 
         This is a generic method that can retrieve values of any supported type,
@@ -200,35 +234,29 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
 
         Raises:
             InvalidColumnIndexError: If the column index is out of bounds.
-            Error: If the column value cannot be converted to type `S`.
+            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
+            ColumnConversionError: If the column value cannot be converted to type `S`.
         """
-        comptime assert conforms_to(S, FromSQL), String(
-            t"S must implement `FromSQL`. {reflect[S].name()} does not implement `FromSQL`."
-        )
-        comptime assert conforms_to(I, RowIndex), String(
-            t"I must implement `RowIndex`. {reflect[I].name()} does not implement `RowIndex`."
-        )
+        comptime assert conforms_to(
+            S, FromSQL
+        ), t"S must implement `FromSQL`. {reflect[S].name()} does not implement `FromSQL`."
+        comptime assert conforms_to(
+            I, RowIndex
+        ), t"I must implement `RowIndex`. {reflect[I].name()} does not implement `RowIndex`."
 
+        self._check_current()
         var i = idx.idx(self.stmt[])
+        var value = self.stmt[].value_ref(i)
         try:
-            return downcast[S, FromSQL](self.stmt[].value_ref(i))
+            return downcast[S, FromSQL](value)
         except e:
-            raise self._column_error(i, e)
-
-    def _column_error(self, idx: UInt, error: Error) -> Error:
-        """Adds the column's index and name to an error raised while converting it.
-
-        Args:
-            idx: The column index.
-            error: The conversion error.
-
-        Returns:
-            An error such as `Column 1 ("age"): InvalidColumnTypeError: value is TEXT, expected INTEGER`.
-        """
-        try:
-            return Error(t'Column {idx} ("{self.stmt[].column_name(idx)}"): {error}')
-        except:
-            return Error(t"Column {idx}: {error}")
+            # Only look up the column name on the error path.
+            var name: Optional[String] = None
+            try:
+                name = String(self.stmt[].column_name(i))
+            except:
+                pass
+            raise ColumnConversionError(i, name^, e^)
 
 
 trait FallibleIterator(Deinitable, Movable):
@@ -244,7 +272,7 @@ trait FallibleIterator(Deinitable, Movable):
     comptime Element: Movable
     """The type of elements produced by this iterator."""
 
-    def _advance(mut self) raises -> Bool:
+    def _advance(mut self) raises SlightError -> Bool:
         """Moves to the next element.
 
         Split from `_current()` so callers never hold an empty
@@ -255,22 +283,22 @@ trait FallibleIterator(Deinitable, Movable):
             True if there is a next element, False when iteration is complete.
 
         Raises:
-            Error: If advancing fails.
+            SlightError: If advancing fails.
         """
         ...
 
-    def _current(mut self) raises -> Self.Element:
+    def _current(mut self) raises SlightError -> Self.Element:
         """Produces the element that `_advance()` just moved to.
 
         Returns:
             The current element.
 
         Raises:
-            Error: If producing the element fails.
+            SlightError: If producing the element fails.
         """
         ...
 
-    def _set_error(mut self, var error: Error):
+    def _set_error(mut self, var error: SlightError):
         """Stores the error that ended a `for` loop over this iterator.
 
         Args:
@@ -402,7 +430,7 @@ struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
 
     var stmt: Pointer[Statement[Self.conn], Self.statement]
     """A pointer to the statement that produces rows."""
-    var error: Optional[Error]
+    var error: Optional[SlightError]
     """The error that ended a `for` loop over these rows, if any."""
     var _done: Bool
     """Whether the statement has finished (or failed), so it must not be stepped again."""
@@ -436,14 +464,14 @@ struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
         self._done = True
         _ = self.stmt[].stmt.reset()
 
-    def _step(mut self) raises -> Bool:
+    def _step(mut self) raises SqliteError -> Bool:
         """Advances the statement to the next row.
 
         Returns:
             True if the statement is positioned on a new row, False when done.
 
         Raises:
-            Error: If stepping the statement fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
         """
         if self._done:
             return False
@@ -459,7 +487,7 @@ struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
             self._finish()
         return has_row
 
-    def next(mut self) raises -> Optional[Row[Self.conn, origin_of(self)]]:
+    def next(mut self) raises SqliteError -> Optional[Row[Self.conn, origin_of(self)]]:
         """Advances to the next row.
 
         The returned `Row` borrows from this `Rows`, which therefore stays
@@ -469,17 +497,17 @@ struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
             The next row, or `None` once every row has been returned.
 
         Raises:
-            Error: If stepping the statement fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
         """
         if self._step():
             return Row(rebind[Pointer[Statement[Self.conn], origin_of(self)]](self.stmt))
         return None
 
-    def raise_if_error(self) raises:
+    def raise_if_error(self) raises SlightError:
         """Re-raises the error that ended a `for` loop over these rows, if there was one.
 
         Raises:
-            Error: The error that stopped iteration.
+            SlightError: The error that stopped iteration.
         """
         if self.error:
             raise self.error.value().copy()
@@ -515,17 +543,22 @@ struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
         self._reset_on_destroy = False
         return OwnedRowsIterator(self^)
 
-    def map[T: Movable, //, transform: RowTransformFn[T]](var self) -> MappedRows[transform[Self.conn, Self.statement]]:
+    def map[
+        T: Movable, F: RowTransformFn[T], //
+    ](var self, var transform: F) -> MappedRows[Self.conn, Self.statement, T, F]:
         """Returns an iterator that transforms each row using the provided function.
 
         Parameters:
             T: The target type to map each row to.
-            transform: A function that takes a Row and returns a value of type T.
+            F: The type of the transform function.
+
+        Args:
+            transform: A function (or capturing closure) that takes a `Row` and returns a `T`.
 
         Returns:
             An iterator that yields transformed rows.
         """
-        return MappedRows[transform[Self.conn, Self.statement]](self^)
+        return MappedRows(self^, transform^)
 
     def as_type[T: MoveDestructible](var self) -> TypedRows[Self.conn, Self.statement, T]:
         """Returns an iterator that converts each row into the struct `T`.
@@ -578,7 +611,7 @@ struct RowsIterator[conn: MutOrigin, statement: MutOrigin, origin: MutOrigin](It
             if self.rows[]._step():
                 return Row(rebind[Pointer[Statement[Self.conn], Self.origin]](self.rows[].stmt))
         except e:
-            self.rows[].error = e^
+            self.rows[].error = SlightError(e^)
         raise StopIteration()
 
 
@@ -625,13 +658,11 @@ struct OwnedRowsIterator[conn: MutOrigin, statement: MutOrigin](Iterator, Movabl
             if self.rows._step():
                 return Row(self.rows.stmt)
         except e:
-            self.rows.error = e^
+            self.rows.error = SlightError(e^)
         raise StopIteration()
 
 
-struct MappedRows[
-    T: Movable, conn: MutOrigin, statement: MutOrigin, //, transform: BoundRowTransformFn[T, conn, statement]
-](FallibleIterator):
+struct MappedRows[conn: MutOrigin, statement: MutOrigin, T: Movable, F: RowTransformFn[T]](FallibleIterator):
     """An iterator that transforms rows using a mapping function.
 
     Errors from stepping the statement or from `transform` are raised by
@@ -639,10 +670,10 @@ struct MappedRows[
     see `Rows` for how to check for it afterwards.
 
     Parameters:
-        T: The target type to map each row to.
         conn: The connection that produced these rows.
         statement: The statement that produces these rows.
-        transform: The function to apply to each row.
+        T: The target type to map each row to.
+        F: The type of the function applied to each row.
     """
 
     comptime Element = Self.T
@@ -650,16 +681,20 @@ struct MappedRows[
 
     var rows: Rows[Self.conn, Self.statement]
     """The underlying rows."""
+    var transform: Self.F
+    """The function to apply to each row."""
 
-    def __init__(out self, var rows: Rows[Self.conn, Self.statement]):
+    def __init__(out self, var rows: Rows[Self.conn, Self.statement], var transform: Self.F):
         """Initializes a new MappedRows iterator.
 
         Args:
             rows: The underlying rows to transform.
+            transform: The function to apply to each row.
         """
         self.rows = rows^
+        self.transform = transform^
 
-    def next(mut self) raises -> Optional[Self.T]:
+    def next(mut self) raises SlightError -> Optional[Self.T]:
         """Returns the next transformed row.
 
         Returns:
@@ -667,35 +702,39 @@ struct MappedRows[
             every row has been returned.
 
         Raises:
-            Error: If stepping the statement or the transformation fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
+            RowTransformError: If the transformation fails.
         """
         if not self._advance():
             return None
         return self._current()
 
-    def _advance(mut self) raises -> Bool:
+    def _advance(mut self) raises SlightError -> Bool:
         """Steps the statement to the next row.
 
         Returns:
             True if the statement is positioned on a new row, False when done.
 
         Raises:
-            Error: If stepping the statement fails.
+            SqliteError: If stepping the statement fails.
         """
         return self.rows._step()
 
-    def _current(mut self) raises -> Self.T:
+    def _current(mut self) raises SlightError -> Self.T:
         """Transforms the row the statement is positioned on.
 
         Returns:
             The transformed row.
 
         Raises:
-            Error: If the transformation fails.
+            RowTransformError: If the transformation fails.
         """
-        return Self.transform(Row[Self.conn, Self.statement](self.rows.stmt))
+        try:
+            return self.transform(Row[Self.conn, Self.statement](self.rows.stmt))
+        except e:
+            raise SlightError(RowTransformError(e^))
 
-    def _set_error(mut self, var error: Error):
+    def _set_error(mut self, var error: SlightError):
         """Stores the error that ended a `for` loop.
 
         Args:
@@ -703,11 +742,11 @@ struct MappedRows[
         """
         self.rows.error = error^
 
-    def raise_if_error(self) raises:
+    def raise_if_error(self) raises SlightError:
         """Re-raises the error that ended a `for` loop, if there was one.
 
         Raises:
-            Error: The error that stopped iteration.
+            SlightError: The error that stopped iteration.
         """
         self.rows.raise_if_error()
 
@@ -731,28 +770,30 @@ struct MappedRows[
         """
         return OwnedIterator(self^)
 
-    def collect(mut self) raises -> List[Self.T] where conforms_to(Self.T, Deinitable):
+    def collect(mut self) raises SlightError -> List[Self.T] where conforms_to(Self.T, Deinitable):
         """Collects the remaining transformed rows into a `List`.
 
         Returns:
             A `List` containing every remaining transformed row.
 
         Raises:
-            Error: If stepping the statement or the transformation fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
+            RowTransformError: If the transformation fails.
         """
         var result = List[Self.T]()
         while self._advance():
             result.append(self._current())
         return result^
 
-    def collect(var self) raises -> List[Self.T] where conforms_to(Self.T, Deinitable):
+    def collect(var self) raises SlightError -> List[Self.T] where conforms_to(Self.T, Deinitable):
         """Collects the remaining transformed rows into a `List`.
 
         Returns:
             A `List` containing every remaining transformed row.
 
         Raises:
-            Error: If stepping the statement or the transformation fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
+            RowTransformError: If the transformation fails.
         """
         var result = List[Self.T]()
         while self._advance():
@@ -764,7 +805,7 @@ def __all_dtors_are_trivial[T: AnyType]() -> Bool:
     comptime r = reflect[T]
     comptime for i in range(r.field_count()):
         comptime type = r.field_types()[i]
-        if not downcast[type, Deinitable].__del__is_trivial:
+        if not downcast[type, Deinitable].__unsafe_is_trivially_deinitable:
             return False
     return True
 
@@ -797,7 +838,7 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
         self.rows = rows^
 
     @staticmethod
-    def _transform(row: Row[Self.conn, Self.statement], out result: Self.T) raises:
+    def _transform(row: Row[Self.conn, Self.statement], out result: Self.T) raises SlightError:
         """Transforms a Row into the target type T.
 
         Args:
@@ -807,7 +848,10 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
             The transformed value of type T.
 
         Raises:
-            Error: If the transformation fails.
+            RowTransformError: If the transformation fails.
+            InvalidColumnIndexError: If the column index is out of bounds.
+            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
+            ColumnConversionError: If the column value cannot be converted to type `S`.
         """
         comptime if conforms_to(Self.T, Defaultable):
             result = Self.T()
@@ -828,7 +872,7 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
 
         var column_count = row.stmt[].column_count()
         if field_count != Int(column_count):
-            raise Error(
+            raise RowTransformError(
                 (
                     t"Field count mismatch: struct '{r.name()}' has {Int(field_count)} fields, but query"
                     t" returned {Int(column_count)} columns."
@@ -838,17 +882,17 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
         comptime for i in range(field_count):
             comptime field_name = field_names[i]
             comptime field_type = field_types[i]
-            comptime assert conforms_to(field_type, FromSQL), String(
-                t"Field '{field_name}' of struct '{r.name()}' does not implement FromSQL."
-            )
+            comptime assert conforms_to(
+                field_type, FromSQL
+            ), t"Field '{field_name}' of struct '{r.name()}' does not implement FromSQL."
 
             ref field = __struct_field_ref(i, result)
-            comptime assert conforms_to(type_of(field), MoveDestructible), String(
-                t"Field '{field_name}' of struct '{r.name()}' does not conform to `Movable & Deinitable`."
-            )
+            comptime assert conforms_to(
+                type_of(field), MoveDestructible
+            ), t"Field '{field_name}' of struct '{r.name()}' does not conform to `Movable & Deinitable`."
             field = row.get[type_of(field)](i)
 
-    def next(mut self) raises -> Optional[Self.T]:
+    def next(mut self) raises SlightError -> Optional[Self.T]:
         """Returns the next converted row.
 
         Returns:
@@ -856,35 +900,38 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
             returned.
 
         Raises:
-            Error: If stepping the statement or the conversion fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
         """
         if not self._advance():
             return None
         return self._current()
 
-    def _advance(mut self) raises -> Bool:
+    def _advance(mut self) raises SlightError -> Bool:
         """Steps the statement to the next row.
 
         Returns:
             True if the statement is positioned on a new row, False when done.
 
         Raises:
-            Error: If stepping the statement fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
         """
         return self.rows._step()
 
-    def _current(mut self) raises -> Self.T:
+    def _current(mut self) raises SlightError -> Self.T:
         """Converts the row the statement is positioned on.
 
         Returns:
             The converted row.
 
         Raises:
-            Error: If the conversion fails.
+            RowTransformError: If the transformation fails.
+            InvalidColumnIndexError: If the column index is out of bounds.
+            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
+            ColumnConversionError: If the column value cannot be converted to type `S`.
         """
         return Self._transform(Row[Self.conn, Self.statement](self.rows.stmt))
 
-    def _set_error(mut self, var error: Error):
+    def _set_error(mut self, var error: SlightError):
         """Stores the error that ended a `for` loop.
 
         Args:
@@ -920,28 +967,30 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
         """
         return OwnedIterator(self^)
 
-    def collect(mut self) raises -> List[Self.T]:
+    def collect(mut self) raises SlightError -> List[Self.T]:
         """Collects the remaining converted rows into a `List`.
 
         Returns:
             A `List` containing every remaining converted row.
 
         Raises:
-            Error: If stepping the statement or the conversion fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
+            RowTransformError: If the transformation fails.
         """
         var result = List[Self.T]()
         while self._advance():
             result.append(self._current())
         return result^
 
-    def collect(var self) raises -> List[Self.T]:
+    def collect(var self) raises SlightError -> List[Self.T]:
         """Collects the remaining converted rows into a `List`.
 
         Returns:
             A `List` containing every remaining converted row.
 
         Raises:
-            Error: If stepping the statement or the conversion fails.
+            SqliteError: If stepping the statement fails due to sqlite function execution failure.
+            RowTransformError: If the transformation fails.
         """
         var result = List[Self.T]()
         while self._advance():

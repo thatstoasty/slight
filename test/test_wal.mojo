@@ -4,12 +4,13 @@ WAL mode requires a real file on disk (it does not apply to in-memory
 databases), so these tests use a temporary directory.
 """
 
+from harness import run_suite
+from slight.checkpoint import CheckpointMode
 from std import tempfile
 from std.pathlib import Path
-from std.testing import assert_equal, assert_true, TestSuite
+from std.testing import TestSuite, assert_equal, assert_true
 
 from slight import Connection, Row
-from slight.checkpoint import CheckpointMode
 
 
 def test_wal_checkpoint_passive() raises:
@@ -27,7 +28,7 @@ def test_wal_checkpoint_passive() raises:
         def get_count(r: Row) raises -> Int:
             return r.get[Int](0)
 
-        assert_equal(db.one_row[get_count]("SELECT COUNT(*) FROM t"), 50)
+        assert_equal(db.one_row("SELECT COUNT(*) FROM t", get_count), 50)
 
 
 def test_wal_checkpoint_v2_returns_sane_frame_counts() raises:
@@ -62,4 +63,4 @@ def test_wal_checkpoint_v2_truncate_mode() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

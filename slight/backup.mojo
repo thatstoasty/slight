@@ -9,13 +9,34 @@ See the official documentation for more information:
 - https://www.sqlite.org/c3ref/backup_finish.html
 """
 
-from slight.c.types import MutExternalPointer, sqlite3_backup
 from slight.connection import Connection
-from slight.result import SQLite3Result
+from slight.error import SqliteError
+from slight.result import SqliteResult
+from slight.sqlite3.backup import sqlite3_backup
+from slight.sqlite3.types import MutExternalPointer
+from std.time import sleep
 
 
-@explicit_destroy("You must call `.finish()` to finish the backup before the `Backup` is destroyed.")
-struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where False, Movable):
+@fieldwise_init
+struct Progress(Equatable, ImplicitlyCopyable, Writable):
+    """How far a backup has got, passed to a `BackupProgressFn`."""
+
+    var remaining: Int
+    """Pages still to copy."""
+    var page_count: Int
+    """Pages in the source database."""
+
+
+comptime BackupProgressFn = def(Progress) thin raises -> None
+"""Called after each step of `Backup.run_to_completion()` with the backup's progress.
+
+Raising stops the backup, which `run_to_completion` then re-raises.
+"""
+
+
+struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
+    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed.", Movable
+):
     """A handle to an in-progress online backup operation, copying the
     contents of one database connection into another.
 
@@ -57,7 +78,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where
         source: Pointer[Connection, Self.source_origin],
         var dest_schema: String = "main",
         var source_schema: String = "main",
-    ) raises:
+    ) raises SqliteError:
         """Initializes a new backup operation.
 
         Args:
@@ -71,9 +92,9 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where
         """
         self.dest = dest
         self.source = source
-        self.handle = source[].db.backup_init(dest[].db, dest_schema^, source_schema^)
+        self.handle = source[].db.backup_init(dest[].db, dest_schema, source_schema)
 
-    def step(mut self, n_pages: Int = -1) raises -> Bool:
+    def step(mut self, n_pages: Int = -1) raises SqliteError -> Bool:
         """Copies up to `n_pages` pages from the source database to the
         destination database.
 
@@ -86,12 +107,12 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where
             complete.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
         """
         var rc = self.source[].db.backup_step(self.handle, n_pages)
-        if rc == SQLite3Result.DONE:
+        if rc == SqliteResult.DONE:
             return False
-        elif rc == SQLite3Result.OK:
+        elif rc == SqliteResult.OK:
             return True
         else:
             raise self.dest[].decode_error(rc)
@@ -103,7 +124,7 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where
             The number of pages remaining to be copied, as of the most
             recent call to `step()`.
         """
-        return self.source[].db.backup_remaining(self.handle)
+        return Int(self.source[].db.backup_remaining(self.handle))
 
     def page_count(self) -> Int:
         """Returns the total number of pages in the source database.
@@ -112,13 +133,58 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](Deinitable where
             The total number of pages in the source database, as of the most
             recent call to `step()`.
         """
-        return self.source[].db.backup_page_count(self.handle)
+        return Int(self.source[].db.backup_page_count(self.handle))
 
-    def finish(deinit self) raises:
+    def progress(self) -> Progress:
+        """Returns the backup's progress as of the most recent `step()`.
+
+        Returns:
+            The pages remaining and the source's page count.
+        """
+        return Progress(self.remaining(), self.page_count())
+
+    def run_to_completion(
+        mut self,
+        pages_per_step: Int = 100,
+        pause_ms: Int = 250,
+        progress: Optional[BackupProgressFn] = None,
+    ) raises:
+        """Copies the whole database, `pages_per_step` pages at a time.
+
+        Between steps it sleeps for `pause_ms` milliseconds so other connections can use the
+        source database, and it waits and retries the same way while the source or destination
+        is busy or locked. A write to the source from another connection restarts the copy.
+        The backup still needs `finish()` afterwards.
+
+        Args:
+            pages_per_step: Pages to copy per step; -1 copies everything in one step.
+            pause_ms: Milliseconds to sleep between steps and before retrying.
+            progress: Called after each step that copied pages.
+
+        Raises:
+            SqliteError: If a step fails other than by the database being busy or locked.
+            Error: Whatever `progress` raises.
+        """
+        while True:
+            var rc = self.source[].db.backup_step(self.handle, pages_per_step)
+            var primary = rc.primary()
+            if rc == SqliteResult.DONE:
+                if progress:
+                    progress.value()(self.progress())
+                return
+            elif rc == SqliteResult.OK:
+                if progress:
+                    progress.value()(self.progress())
+            elif primary != SqliteResult.BUSY and primary != SqliteResult.LOCKED:
+                raise self.dest[].decode_error(rc)
+            if pause_ms > 0:
+                sleep(Float64(pause_ms) / 1000.0)
+
+    def finish(deinit self) raises SqliteError:
         """Finishes the backup operation and releases the backup handle.
 
         Raises:
-            Error: If the underlying SQLite call fails.
+            SqliteError: If the underlying SQLite call fails.
         """
         var rc = self.source[].db.backup_finish(self.handle)
         self.dest[].raise_if_error(rc)

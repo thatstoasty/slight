@@ -1,10 +1,10 @@
 """Tests for busy handler (when the database is locked)."""
 
-from std import tempfile
+from harness import run_suite
 from slight.connection import Connection
-from slight.result import SQLite3Result
+from std import tempfile
 from std.pathlib import Path
-from std.testing import TestSuite, assert_equal, assert_raises, assert_true
+from std.testing import TestSuite, assert_raises
 
 
 # ===----------------------------------------------------------------------=== #
@@ -74,4 +74,4 @@ def test_busy_handler() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

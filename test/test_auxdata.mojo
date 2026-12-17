@@ -1,8 +1,9 @@
+from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
 from slight.row import Row
-from slight.c.types import MutExternalPointer
-from slight.util import ptr_copy
+from slight.sqlite3.types import MutExternalPointer
+from slight.util import _ptr_move
 from std.testing import TestSuite, assert_equal
 
 
@@ -31,7 +32,7 @@ def detect_first_call(mut ctx: Context) raises -> Int64:
     """
     var existing = ctx.get_auxdata(0)
     if not existing:
-        var ptr = ptr_copy(Int64(1))
+        var ptr = _ptr_move(Int64(1))
         ctx.set_auxdata(0, ptr.unsafe_bitcast[NoneType](), free_auxdata)
         return Int64(1)
     return Int64(0)
@@ -43,7 +44,7 @@ def round_trip_auxdata(mut ctx: Context) raises -> Int64:
     Tests that a value stored with set_auxdata is immediately visible via
     get_auxdata within the same function invocation.
     """
-    var ptr = ptr_copy(ctx.get_int64(0) * 2)
+    var ptr = _ptr_move(ctx.get_int64(0) * 2)
     ctx.set_auxdata(0, ptr.unsafe_bitcast[NoneType](), free_auxdata)
     var stored = ctx.get_auxdata(0)
     if not stored:
@@ -57,9 +58,9 @@ def overwrite_auxdata(mut ctx: Context) raises -> Int64:
     Verifies that a second call to set_auxdata on the same index replaces the
     previous value, with the new value returned by the subsequent get_auxdata.
     """
-    var p1 = ptr_copy(Int64(100))
+    var p1 = _ptr_move(Int64(100))
     ctx.set_auxdata(0, p1.unsafe_bitcast[NoneType](), free_auxdata)
-    var p2 = ptr_copy(Int64(200))
+    var p2 = _ptr_move(Int64(200))
     ctx.set_auxdata(0, p2.unsafe_bitcast[NoneType](), free_auxdata)
     var stored = ctx.get_auxdata(0)
     if not stored:
@@ -75,10 +76,10 @@ def sum_two_auxdata(mut ctx: Context) raises -> Int64:
     are reused, demonstrating that auxdata slots are independent per index.
     """
     if not ctx.get_auxdata(0):
-        var p0 = ptr_copy(ctx.get_int64(0))
+        var p0 = _ptr_move(ctx.get_int64(0))
         ctx.set_auxdata(0, p0.unsafe_bitcast[NoneType](), free_auxdata)
     if not ctx.get_auxdata(1):
-        var p1 = ptr_copy(ctx.get_int64(1))
+        var p1 = _ptr_move(ctx.get_int64(1))
         ctx.set_auxdata(1, p1.unsafe_bitcast[NoneType](), free_auxdata)
     var v0 = ctx.get_auxdata(0).value().unsafe_bitcast[Int64]()[]
     var v1 = ctx.get_auxdata(1).value().unsafe_bitcast[Int64]()[]
@@ -119,7 +120,7 @@ def test_auxdata_initially_none() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(99)"), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(99)", get_int), 1)
 
 
 def test_auxdata_round_trip_within_same_call() raises:
@@ -135,9 +136,9 @@ def test_auxdata_round_trip_within_same_call() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT round_trip_auxdata(5)"), 10)
-    assert_equal(db.one_row[get_int]("SELECT round_trip_auxdata(3)"), 6)
-    assert_equal(db.one_row[get_int]("SELECT round_trip_auxdata(0)"), 0)
+    assert_equal(db.one_row("SELECT round_trip_auxdata(5)", get_int), 10)
+    assert_equal(db.one_row("SELECT round_trip_auxdata(3)", get_int), 6)
+    assert_equal(db.one_row("SELECT round_trip_auxdata(0)", get_int), 0)
 
 
 def test_auxdata_set_overwrites_previous_value() raises:
@@ -153,7 +154,7 @@ def test_auxdata_set_overwrites_previous_value() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT overwrite_auxdata()"), 200)
+    assert_equal(db.one_row("SELECT overwrite_auxdata()", get_int), 200)
 
 
 def test_auxdata_cleared_between_statements() raises:
@@ -168,9 +169,9 @@ def test_auxdata_cleared_between_statements() raises:
     def get_int(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(1)"), 1)
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(1)"), 1)
-    assert_equal(db.one_row[get_int]("SELECT detect_first_call(1)"), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(1)", get_int), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(1)", get_int), 1)
+    assert_equal(db.one_row("SELECT detect_first_call(1)", get_int), 1)
 
 
 def test_auxdata_independent_per_argument_index() raises:
@@ -197,4 +198,4 @@ def test_auxdata_independent_per_argument_index() raises:
 
 
 def main() raises:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

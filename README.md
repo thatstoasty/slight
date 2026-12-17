@@ -2,7 +2,7 @@
 
 `slight` is a Mojo wrapper around the SQLite3 C library, providing a safe and ergonomic interface for interacting with SQLite databases in Mojo applications.
 
-![Mojo Version](https://img.shields.io/badge/Mojo%F0%9F%94%A5-1.2.0-orange)
+![Mojo Version](https://img.shields.io/badge/Mojo%F0%9F%94%A5-1.3.0-orange)
 ![Build Status](https://github.com/thatstoasty/slight/actions/workflows/build.yml/badge.svg)
 ![Test Status](https://github.com/thatstoasty/slight/actions/workflows/test.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -14,6 +14,7 @@
 - **Parameter Binding**: Support for positional (`?1`, `?2`) and named (`:name`, `@name`, `$name`) parameters
 - **Type-Safe Queries**: Retrieve data with type-checked column access
 - **Row Mapping**: Transform rows into custom structs using mapping functions
+- **Cursors (experimental)**: Step through a query with an owning cursor, so the compiler rejects row data used after the cursor has moved on
 - **Transactions**: Full transaction support with `DEFERRED`, `IMMEDIATE`, and `EXCLUSIVE` modes
 - **Savepoints**: Nested savepoints for fine-grained rollback control
 - **Pragma Support**: Configure SQLite behavior through pragma statements
@@ -23,6 +24,7 @@
 - **Busy Handlers**: Configure busy-wait behavior when the database is locked
 - **Runtime Limits**: Query and modify SQLite runtime limits
 - **Tracing**: Monitor SQL execution, profiling, and connection events
+- **Error Log**: Receive SQLite's error and warning log, and write your own messages to it
 - **Extension Loading**: Load SQLite extensions with a Linear guard for safe enable/disable
 - **Unlock Notification**: Handle shared-cache lock contention with unlock-notify callbacks
 - **Serialization**: Copy a database to/from an in-memory byte buffer
@@ -30,6 +32,8 @@
 - **Online Backup**: Copy a live database into another connection, all at once or incrementally
 - **Incremental BLOB I/O**: Read and write BLOB values in chunks without loading them fully into memory
 - **WAL Checkpointing**: Manually checkpoint a database in write-ahead-log mode
+- **Introspection and Low-level Controls**: Column declared types and sources, parameter names, connection options (`db_config`), transaction state, file controls, a WAL hook, on-demand collations, and auto-extensions
+- **Virtual Tables**: Implement virtual tables and table-valued functions in Mojo, with writable tables, a built-in CSV table, `generate_series`, `rarray` and `vtablog`
 
 ## Adding the `slight` package to your project
 
@@ -50,7 +54,7 @@ There's two ways to build `slight` from source: directly from the Git repository
 Run the following commands in your terminal:
 
 ```bash
-pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.4.0" && pixi install
+pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.5.0" && pixi install
 ```
 
 #### Building from source: Local
@@ -101,6 +105,54 @@ The library is resolved in this order:
 2. **Environment variable** (`SQLITE_LIB_PATH`) — checked if no compilation argument was provided
 3. **Default path** (`.pixi/envs/default/lib/libsqlite3.dylib` or `.so`) — used as a fallback
 
+## Linking SQLite Statically
+
+Instead of loading the shared library at runtime, `slight` can call SQLite through symbols the linker resolves, so the binary carries SQLite and needs no `libsqlite3` at runtime. Build with `-D SQLITE_STATIC` and pass a static archive to the linker:
+
+```bash
+# macOS
+mojo build -I . -D SQLITE_STATIC my_app.mojo -o my_app -Xlinker /path/to/libsqlite3.a
+
+# Linux: the archive also needs libm, libpthread and libdl
+mojo build -I . -D SQLITE_STATIC my_app.mojo -o my_app -Xlinker /path/to/libsqlite3.a \
+    -Xlinker -lm -Xlinker -lpthread -Xlinker -ldl
+```
+
+To build an archive, download the [SQLite amalgamation](https://sqlite.org/download.html) and compile it with the same options as conda-forge's build:
+
+```bash
+pixi run download_sqlite 3.55.0  # -> build/sqlite-amalgamation-3550000/sqlite3.c
+pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
+```
+
+`build_static` takes `-D NAME[=VALUE]` to add or change a compile option, `-U NAME` to drop a default, `--no-defaults` to start from none, and `--force` to rebuild an existing archive; `python3 scripts/build_static_sqlite.py --help` lists the defaults.
+
+- Static linking needs `mojo build`. `mojo run` ignores `-Xlinker`, and under its JIT the symbols resolve against whatever `libsqlite3` is already loaded in the process, if any.
+- A function your archive was built without (for example `sqlite3session_*` without `SQLITE_ENABLE_SESSION`) fails at link time if your program calls it, instead of raising `FunctionUnavailableError` at runtime. Functions you never call are not linked.
+- `SQLITE_LIB_PATH` is ignored in a static build.
+
+## Connection Shutdown
+
+A connection closes itself when it goes out of scope. To check the result, close it explicitly
+with `close()`, which consumes the connection and returns SQLite's result code:
+
+```mojo
+from slight.connection import Connection
+from slight.result import SqliteResult
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    # Finalize statements and close BLOB/backup handles before this point.
+    var result = db^.close()
+    if result != SqliteResult.OK:
+        raise Error("Could not close SQLite connection")
+```
+
+Cached statements are finalized first. SQLite refuses to close a connection (`SQLITE_BUSY`) while a
+statement, BLOB handle or backup it owns is still open, and the connection can't be retried once
+consumed, so finish those first. Debug builds assert on a failed close. Virtual-table module
+allocations are kept rather than freed when SQLite refuses to close, since it may still use them.
+
 ## Quick Start
 
 ### Opening a Connection
@@ -123,7 +175,7 @@ from slight.connection import Connection
 
 def main() raises:
     var db = Connection.open_in_memory()
-    
+
     # Execute a single statement
     _ = db.execute("""
         CREATE TABLE users (
@@ -132,7 +184,7 @@ def main() raises:
             email TEXT UNIQUE
         )
     """)
-    
+
     # Execute multiple statements at once
     db.execute_batch("""
         INSERT INTO users (name, email) VALUES ('Alice', 'alice@example.com');
@@ -144,7 +196,6 @@ def main() raises:
 
 ```mojo
 from slight.connection import Connection
-from slight import Int, String
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -153,7 +204,7 @@ def main() raises:
         INSERT INTO users VALUES (1, 'Alice', 30);
         INSERT INTO users VALUES (2, 'Bob', 25);
     """)
-    
+
     # Prepare and execute a query
     var stmt = db.prepare("SELECT * FROM users")
     for row in stmt.query():
@@ -166,18 +217,17 @@ def main() raises:
 
 ```mojo
 from slight.connection import Connection
-from slight import Int, String
 
 def main() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-    
+
     # Positional parameters with a list
     _ = db.execute("INSERT INTO users (name) VALUES (?1)", ["Alice"])
-    
+
     # Named parameters with a dictionary
     _ = db.execute("INSERT INTO users (name) VALUES (:name)", {":name": "Bob"})
-    
+
     # Query with parameters
     var stmt = db.prepare("SELECT * FROM users WHERE name = ?1")
     for row in stmt.query(["Alice"]):
@@ -189,7 +239,6 @@ def main() raises:
 ```mojo
 from slight.connection import Connection
 from slight.row import Row
-from slight import Int, String
 
 # `Defaultable` is required for the reflection-based `query[User]()` below:
 # it lets slight default-construct the struct before filling in each field.
@@ -212,35 +261,88 @@ def main() raises:
         INSERT INTO users VALUES (1, 'Alice');
         INSERT INTO users VALUES (2, 'Bob');
     """)
-    
+
     def to_user(row: Row) raises -> User:
         return User(id=row.get[Int](0), name=row.get[String](1))
-    
+
     # Map rows to User structs
     var stmt = db.prepare("SELECT * FROM users")
-    for user in stmt.query[to_user]():
+    for user in stmt.query(to_user):
         print(user)
-    
+
     # Reset the statement to get users using Struct reflection.
     stmt.reset()
     for user in stmt.query[User]():
         print(user)
-    
-    # Get a single row
-    var user = db.one_row[to_user]("SELECT * FROM users WHERE id = ?1", [1])
+
+    # Get exactly one row: no rows or more than one raises a `QueryError`
+    var user = db.one_row("SELECT * FROM users WHERE id = ?1", to_user, [1])
     print("Found:", user)
-    
+
     # Get a single column from a single row, without a transform function
     var count = db.one_column[Int]("SELECT count(*) FROM users")
     print("Count:", count)
-    
+
     # Get a single row that may not exist, without raising
-    var maybe_user = db.maybe_one_row[to_user]("SELECT * FROM users WHERE id = ?1", [99])
+    var maybe_user = db.maybe_one_row("SELECT * FROM users WHERE id = ?1", to_user, [99])
     if maybe_user:
         print("Found:", maybe_user.value())
     else:
         print("No user with that id")
 ```
+
+### Cursors (experimental)
+
+A `Cursor` runs a query and owns its statement. `next()` consumes the cursor and returns it on the next row, so the compiler rejects any `Row` or borrowed view taken from the previous row.
+
+```mojo
+from slight import Connection, Cursor
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+        INSERT INTO users VALUES (1, 'Alice');
+        INSERT INTO users VALUES (2, 'Bob');
+    """)
+
+    var cursor = db.cursor("SELECT id, name FROM users WHERE id >= ?1", [1])
+    while cursor.has_row():
+        var current = cursor^                   # a new variable for each row
+        var row = current.row()                 # borrows `current`
+        var name = row.get_ref(1).unsafe_as_string_span()  # zero-copy, borrows `current`
+        print(row.get[Int](0), name)
+        cursor = current^.next()                # `row` and `name` can't be used after this
+
+    # Get the statement back, reset and ready to run again.
+    var stmt = cursor^.into_statement()
+    var again = Cursor(stmt^, [2])
+    print(again.get[String](1))                 # get[T]() copies the value out
+```
+
+What the compiler catches, and what it doesn't:
+
+- **Caught:** using a row or view after `next()` or `into_statement()` has consumed the cursor it came from, and stepping or resetting the statement while the cursor owns it.
+- **Not caught:** writing `cursor = cursor^.next()` on one variable while an older row from it is still in use. The variable becomes valid again once it's reassigned. Give each row its own variable, as above.
+- **Errors:** if a step fails, the cursor and its statement are dropped, which finalizes the statement.
+
+For a `for` loop, use `rows()`. It starts at the current row and borrows the cursor, so the cursor is still there after the loop:
+
+```mojo
+from slight import Connection
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    var cursor = db.cursor("SELECT 1 UNION ALL SELECT 2")
+    for row in cursor.rows():
+        print(row.get[Int](0))
+    cursor.raise_if_error()               # a `for` loop can't raise the error that ended it
+    var stmt = cursor^.into_statement()   # rows from the loop can't be used after this
+```
+
+Inside the loop, `for` can't consume the previous row, so a row kept from an earlier iteration isn't a compile error. The runtime check below catches it instead. If a step fails, the loop stops, `raise_if_error()` raises the error, and the statement is kept rather than finalized.
+
+The `Row`s that `stmt.query()` yields can't get these compile-time checks, because a `for` loop never hands back the previous row. Instead, each `Row` records how many times its statement has stepped or been reset, and reading a stale row fails a `debug_assert` when compiled with `-D ASSERT=all`. That check covers reads through the `Row` itself, not a `ValueRef` or span already taken from it.
 
 ### Transactions
 
@@ -251,7 +353,7 @@ from slight.transaction import TransactionBehavior
 def main() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE accounts (name TEXT, balance REAL)")
-    
+
     # Basic transaction with context manager
     # `Transaction`/`Savepoint` forward common Connection methods
     # (execute, execute_batch, one_row, maybe_one_row, one_column,
@@ -260,7 +362,7 @@ def main() raises:
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Alice", 1000.0))
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Bob", 500.0))
         tx.commit()  # Explicitly commit; otherwise rolls back on scope exit
-    
+
     # Transaction with specific behavior
     with db.transaction(TransactionBehavior.immediate) as tx:
         _ = tx.execute("UPDATE accounts SET balance = balance - 100 WHERE name = 'Alice'")
@@ -276,10 +378,10 @@ from slight.connection import Connection
 def main() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE log (message TEXT)")
-    
+
     with db.transaction() as tx:
         _ = tx.execute("INSERT INTO log VALUES (?1)", ["Step 1"])
-        
+
         # Create a savepoint for a risky operation
         with tx.savepoint() as sp:
             _ = sp.execute("INSERT INTO log VALUES (?1)", ["Risky step"])
@@ -288,8 +390,67 @@ def main() raises:
             # Try again
             _ = sp.execute("INSERT INTO log VALUES (?1)", ["Safe step"])
             sp.commit()
-        
+
         tx.commit()
+```
+
+### Handling Errors
+
+Most methods raise `SlightError`, which groups errors by what failed. Each group is a smaller
+union you can match on by itself:
+
+| Case | Group | Covers |
+|---|---|---|
+| `sqlite` | `SqliteError` | An underlying SQLite call failed |
+| `prepare` | `PrepareError` | `sqlite`, `sql_input` (with the offset), `multiple_statements`, `no_statement` |
+| `bind` | `BindError` | `parameter_count` (with `given` and `expected`), `index`, `to_sql`, `sqlite`, `function_unavailable` |
+| `column` | `ColumnError` | `invalid_index`, `invalid_name`, `conversion`, `sqlite`, `function_unavailable` |
+| `query` | `QueryError` | `no_rows`, `more_than_one_row`, `execute_returned_results`, `changed_rows` |
+| `transform` | `RowTransformError` | A row transform or pragma callback raised |
+| `transaction` | `TransactionError` | `transaction_closed`, `savepoint_closed` |
+| `pragma` | `PragmaError` | `invalid_keyword`, `invalid_value` |
+| `from_sql` | `FromSQLError` | A value couldn't be converted to the requested type |
+| `function_unavailable` | `FunctionUnavailableError` | The loaded libsqlite3 lacks an optional function |
+
+Methods that can only fail one way raise the group directly: `prepare()` raises `PrepareError`,
+`Row.get` raises `ColumnError`, and `Statement.query` and `Params.bind` raise `BindError`. Methods that
+wrap a single SQLite function, such as `serialize`, `wal_checkpoint` or `blob_open`, raise
+`SqliteCallError`: `sqlite` or `function_unavailable`. To check for a particular
+SQLite failure wherever it happened, use `sqlite_error()` or `code()`.
+
+```mojo
+from slight.connection import Connection
+from slight.error import SlightError
+from slight.result import SqliteResult
+
+
+def insert(mut db: Connection, x: Int64) raises SlightError:
+    _ = db.execute("INSERT INTO t VALUES (?1)", [x])
+
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (x INTEGER UNIQUE)")
+    insert(db, 1)
+
+    try:
+        insert(db, 1)
+    except e:
+        # `code()` finds the SQLite result code wherever it is nested.
+        if e.code() and e.code().value() == SqliteResult.CONSTRAINT_UNIQUE:
+            print("already inserted")
+
+    try:
+        _ = db.execute("SELCT 1")
+    except e:
+        # Match on the group, and on the case within it.
+        match e:
+            case .prepare(.sql_input(input)):
+                print("syntax error at offset", input.offset)
+            case .bind(_):
+                print("bad parameters")
+            case _:
+                print(e)
 ```
 
 ### Scalar Functions
@@ -316,7 +477,7 @@ def main() raises:
     def get_result(row: Row) raises -> Float64:
         return row.get[Float64](0)
 
-    print(db.one_row[get_result]("SELECT halve(10.0)"))  # 5.0
+    print(db.one_row("SELECT halve(10.0)", get_result))  # 5.0
 ```
 
 ### Aggregate Functions
@@ -355,7 +516,7 @@ def main() raises:
     def get_result(row: Row) raises -> Int64:
         return row.get[Int64](0)
 
-    print(db.one_row[get_result]("SELECT my_sum(value) FROM numbers"))  # 6
+    print(db.one_row("SELECT my_sum(value) FROM numbers", get_result))  # 6
 ```
 
 ### Window Functions
@@ -408,7 +569,7 @@ def main() raises:
                my_sum(value) OVER (ORDER BY value ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
         FROM numbers
     """)
-    for row in stmt.query[get_row]():
+    for row in stmt.query(get_row):
         print(row)
     # Output: 1|1, 2|3, 3|5, 4|7, 5|9
 ```
@@ -540,6 +701,37 @@ Trace event types:
 
 Use `TraceEventCodes.all()` to monitor all event types at once.
 
+### Error Log
+
+SQLite writes errors and warnings to a process-wide [error log](https://www.sqlite.org/errlog.html). Install a callback with `config_log()` to receive them, and write your own messages with `log()`:
+
+```mojo
+from slight import Connection, ImmExternalStringSpan, clear_config_log, config_log, log
+
+def print_log(code: Int32, msg: ImmExternalStringSpan):
+    print("[sqlite log]", code, msg)
+
+def main() raises:
+    config_log(print_log)
+
+    var db = Connection.open_in_memory()
+    try:
+        _ = db.prepare("SELECT * FROM missing_table")
+    except:
+        pass  # [sqlite log] 1 no such table: missing_table in "SELECT * FROM missing_table"
+
+    var msg = String("cache warmed to 100%")
+    log(Int32(0), msg)  # [sqlite log] 0 cache warmed to 100%
+
+    clear_config_log()
+```
+
+`log()` writes the message as is, so `%` characters are not treated as format directives. The log callback applies to the whole process, not to one connection. Keep these rules in mind:
+
+- **Threads:** call `config_log()` and `clear_config_log()` while no other thread is using SQLite.
+- **The callback:** it may run on any thread that uses SQLite, and it must not call SQLite itself.
+- **Older SQLite:** versions before 3.42 only accept the callback before the first connection opens, and raise `SQLITE_MISUSE` after that.
+
 ### Commit, Rollback, and Update Hooks
 
 Register callbacks that fire when a transaction commits or rolls back, or when a row is inserted, updated, or deleted:
@@ -578,6 +770,111 @@ def main() raises:
 ```
 
 > **Note:** Returning `True` from a commit hook converts the commit into a rollback (SQLite semantics: a non-zero return aborts the commit). There can only be one hook of each kind per connection; registering a new one replaces the previous one. `UpdateOperation` is one of `insert`, `update`, or `delete`.
+
+### Pre-update Hook
+
+The pre-update hook fires just *before* each row is inserted, updated, or deleted, including in
+`WITHOUT ROWID` tables, and lets the callback read the row's values on both sides of the change
+through a `PreupdateCase`:
+
+```mojo
+from slight.connection import Connection
+from slight.hooks import PreupdateCase, UpdateOperation
+
+def audit(op: UpdateOperation, db_name: String, table_name: String, change: PreupdateCase) -> NoneType:
+    try:
+        if op == UpdateOperation.update:
+            print(table_name, "name:", change.old_value(1), "->", change.new_value(1))
+        elif op == UpdateOperation.insert:
+            print(table_name, "new row", change.new_rowid().value(), "depth", change.depth())
+    except e:
+        print("could not read the change:", e)
+    return NoneType()
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    db.register_preupdate_hook(audit)
+
+    _ = db.execute("INSERT INTO users (id, name) VALUES (1, 'alice')")
+    _ = db.execute("UPDATE users SET name = 'bob' WHERE id = 1")
+
+    db.clear_preupdate_hook()
+```
+
+`old_value(i)` is available for updates and deletes, `new_value(i)` for inserts and updates; the
+other raises. `depth()` is 0 for a direct change and greater inside triggers, and
+`blob_write_column()` identifies changes made through `Blob.write()` (which SQLite reports as
+deletes). The `PreupdateCase` is only valid while the callback runs, and the callback must not
+modify the database.
+
+> **Note:** The pre-update hook requires a libsqlite3 built with `SQLITE_ENABLE_PREUPDATE_HOOK`
+> (the conda-forge build that `pixi` installs has it); otherwise `register_preupdate_hook` raises
+> `FunctionUnavailableError`. SQLite's session extension uses the same hook internally, so a
+> connection can't record a session and run its own pre-update hook at the same time.
+
+### Sessions and ChangeSets
+
+The [session extension](https://www.sqlite.org/sessionintro.html) records the inserts, updates, and
+deletes made to a database so they can be replayed on another copy, undone, or merged. Record changes
+with a `Session`, then apply the resulting `ChangeSet` elsewhere with `Connection.apply()`:
+
+```mojo
+from slight.connection import Connection
+from slight.error import SlightError
+from slight.session import ChangeSetItem, ConflictAction, ConflictType
+
+def keep_existing(kind: ConflictType, item: ChangeSetItem) raises SlightError -> ConflictAction:
+    print("conflict:", kind)
+    return ConflictAction.omit
+
+def main() raises:
+    var schema = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)"
+    var primary = Connection.open_in_memory()
+    var replica = Connection.open_in_memory()
+    primary.execute_batch(schema)
+    replica.execute_batch(schema)
+
+    var session = primary.session()
+    session.attach()  # Record every table; pass a name to record just one.
+    _ = primary.execute("INSERT INTO users (id, name) VALUES (1, 'alice'), (2, 'bob')")
+    _ = primary.execute("UPDATE users SET name = 'carol' WHERE id = 2")
+    var changeset = session.changeset()
+    _ = session^
+
+    # Inspect the changes. Each one is copied out, so it can be kept after the loop.
+    for change in changeset:
+        print(change.code, change.table_name, change.new_values[1].value())
+
+    # Replay them, then undo them again.
+    replica.apply(changeset, keep_existing)
+    replica.apply(changeset.invert(), keep_existing)
+```
+
+- Only tables with a declared `PRIMARY KEY` are recorded, unless `session.set_rowid_tables(True)` is
+  called before attaching.
+- `for change in changeset` yields a `ChangeSetChange` (table, operation, primary key, and the old and
+  new values), copied so it stays valid after the loop. A `for` loop can't raise, so a corrupt
+  changeset just ends it early: to check, loop over a named iterator and call `raise_if_error()`
+  (`var it = changeset.iter(); for change in it: ...; it.raise_if_error()`). For no copying, step
+  with `while it.next():` and read `it.item()` in place; it's only valid until the next `next()`.
+- A session or call with nothing to output (no changes, or inverting an empty changeset) returns an
+  empty `ChangeSet`.
+- `session.patchset()` produces a smaller changeset that can't be inverted. `ChangeSet.concat()` and
+  `ChangeGroup` combine changesets, and `session.diff()` records the difference between a table and
+  its copy in another attached database.
+- The conflict handler decides what happens when a change doesn't match the target database: `omit`
+  skips the change, `replace` overwrites the existing row (for `data` and `conflict` conflicts only),
+  and `abort` rolls the whole apply back and raises. An error raised by the handler also aborts the
+  apply and is re-raised from `apply()`.
+- `ChangeSet.as_bytes()` and `ChangeSet(bytes)` let you save or send a changeset and load it again.
+- `apply()` accepts a `filter` to limit which tables are changed and `ApplyFlags` such as `INVERT`.
+
+> **Note:** Sessions require a libsqlite3 built with `SQLITE_ENABLE_SESSION` and
+> `SQLITE_ENABLE_PREUPDATE_HOOK` (the conda-forge build that `pixi` installs has both); otherwise
+> these APIs raise `FunctionUnavailableError`. Sessions use the connection's pre-update hook, so
+> `Connection.session()` raises while a pre-update hook is registered, and
+> `register_preupdate_hook()` raises while a session exists.
 
 ### Custom Collations
 
@@ -650,15 +947,15 @@ Register a callback invoked during statement preparation for every action that r
 
 ```mojo
 from slight.authorizer import AuthAction, AuthResult
-from slight.c.types import ImmExternalStringSlice
+from slight.sqlite3.types import ImmExternalStringSpan
 from slight.connection import Connection
 
 def deny_drops(
     action: AuthAction,
-    arg1: Optional[ImmExternalStringSlice],
-    arg2: Optional[ImmExternalStringSlice],
-    db_name: Optional[ImmExternalStringSlice],
-    trigger_or_view: Optional[ImmExternalStringSlice],
+    arg1: Optional[ImmExternalStringSpan],
+    arg2: Optional[ImmExternalStringSpan],
+    db_name: Optional[ImmExternalStringSpan],
+    trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
     if action == AuthAction.DROP_TABLE:
         return AuthResult.DENY
@@ -689,7 +986,7 @@ def main() raises:
     var db = Connection.open_in_memory()
 
     # Enable extension loading — returns a guard
-    var guard = db.enable_extension_loading()
+    var loading = db.enable_extension_loading()
 
     # Load an extension (entry point is auto-detected by default)
     try:
@@ -699,10 +996,12 @@ def main() raises:
         db.load_extension("/path/to/extension.dylib", "sqlite3_ext_init")
     finally:
         # MUST disable extension loading when done (required by @explicit_destroy)
-        guard^.disable_extension_loading()
+        loading^.disable_extension_loading()
 ```
 
 The `ExtensionLoadGuard` uses `@explicit_destroy` to enforce that you call `disable_extension_loading()` — the compiler will emit an error if you forget.
+
+SQLite has no call to unload a single extension: whatever it registered stays available, and the library stays loaded, until the connection is closed. See [`examples/load_extension/`](examples/load_extension/) for a complete example with a minimal C extension. It's a pixi project: from that directory, `pixi run build` builds the extension and `pixi run run` builds it and runs the example.
 
 ### Unlock Notification
 
@@ -710,13 +1009,12 @@ When using SQLite's [shared-cache mode](https://www.sqlite.org/sharedcache.html)
 
 #### Checking for Shared-Cache Lock Contention
 
-Use `is_locked` to determine whether a result code indicates shared-cache lock contention (as opposed to other lock types):
+Use `Connection.is_locked` to determine whether a result code indicates shared-cache lock contention (as opposed to other lock types):
 
 ```mojo
 from slight.connection import Connection
 from slight.flags import OpenFlag
-from slight.result import SQLite3Result
-from slight.unlock_notify import is_locked
+from slight.result import SqliteResult
 
 def main() raises:
     var url = "file:my_shared_db?mode=memory&cache=shared"
@@ -724,11 +1022,11 @@ def main() raises:
     var db = Connection.open(url, flags)
 
     # is_locked returns True for SQLITE_LOCKED_SHAREDCACHE (262)
-    print(is_locked(db.db.db, SQLite3Result.LOCKED_SHAREDCACHE))  # True
+    print(db.is_locked(SqliteResult.LOCKED_SHAREDCACHE))  # True
 
     # Returns False for other result codes
-    print(is_locked(db.db.db, SQLite3Result.OK))    # False
-    print(is_locked(db.db.db, SQLite3Result.BUSY))   # False
+    print(db.is_locked(SqliteResult.OK))    # False
+    print(db.is_locked(SqliteResult.BUSY))  # False
 ```
 
 #### Waiting for an Unlock Notification
@@ -738,7 +1036,7 @@ Call `wait_for_unlock_notify` on a connection after it receives `SQLITE_LOCKED` 
 ```mojo
 from slight.connection import Connection
 from slight.flags import OpenFlag
-from slight.result import SQLite3Result
+from slight.result import SqliteResult
 from slight.transaction import TransactionBehavior
 
 def main() raises:
@@ -756,9 +1054,9 @@ def main() raises:
 
     # db2 can check if it's locked and wait for the notification
     var rc = db2.wait_for_unlock_notify()
-    if rc == SQLite3Result.OK:
+    if rc == SqliteResult.OK:
         print("Lock released, safe to retry")
-    elif rc == SQLite3Result.LOCKED:
+    elif rc == SqliteResult.LOCKED:
         print("Deadlock detected, should roll back")
 
     tx^.finish()
@@ -787,7 +1085,7 @@ def main() raises:
     # Deserialize loads that buffer into another connection, replacing its
     # current contents.
     var copy = Connection.open_in_memory()
-    copy.deserialize(data^)
+    copy.deserialize(data.as_bytes())
 
     var stmt = copy.prepare("SELECT id, name FROM users ORDER BY id")
     for row in stmt.query():
@@ -808,7 +1106,7 @@ def main() raises:
     var data = db.serialize()
 
     var snapshot = Connection.open_in_memory()
-    snapshot.deserialize(data^, read_only=True)
+    snapshot.deserialize(data.as_bytes(), read_only=True)
 
     try:
         _ = snapshot.execute("DELETE FROM users")
@@ -816,7 +1114,7 @@ def main() raises:
         print("Write rejected:", e)  # attempt to write a readonly database
 ```
 
-> **Note:** `deserialize` transfers ownership of the buffer to SQLite, which frees it when the connection closes (or when that schema is deserialized into again). By default the deserialized database is writable and SQLite is allowed to grow the underlying buffer as it expands; with `read_only=True` it cannot be modified or resized.
+> **Note:** `serialize` returns a `SqliteMallocBuffer`, which frees its memory when it goes out of scope; `as_bytes()` gives a view of its contents. `deserialize` copies the bytes into memory owned by SQLite, so the source buffer can be released as soon as it returns. By default the deserialized database is writable and SQLite is allowed to grow the underlying buffer as it expands; with `read_only=True` it cannot be modified or resized.
 
 ### Interrupt
 
@@ -883,6 +1181,24 @@ def main() raises:
 ```
 
 > **Note:** A `Backup` must be finished explicitly — the compiler enforces it, so forgetting `.finish()` is a compile error. Since `finish()` consumes the handle, wrap the copy loop in `try` / `finally` so it is released even if a step raises.
+
+`Backup.run_to_completion(pages_per_step, pause_ms, progress)` runs that loop for you. It sleeps between steps, retries while either database is busy or locked, and calls `progress` with a `Progress` (`remaining`, `page_count`) after each step; raising from `progress` stops the backup. To copy to or from a file instead of another connection, use `backup_to_file` and `restore_from_file`:
+
+```mojo
+from slight import Connection
+from slight.backup import Progress
+
+def report(p: Progress) raises:
+    print(p.page_count - p.remaining, "/", p.page_count)
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
+    db.backup_to_file("snapshot.db", progress=report)
+
+    var restored = Connection.open_in_memory()
+    restored.restore_from_file("snapshot.db")
+```
 
 ### Incremental BLOB I/O
 
@@ -971,12 +1287,227 @@ def main() raises:
 
 > **Note:** WAL mode requires a real file on disk; it does not apply to in-memory databases (`Connection.open_in_memory()`).
 
+### Introspection and Low-level Controls
+
+```mojo
+from slight import Connection, DbConfig, TransactionState, version
+from slight.hooks import Wal
+from slight.checkpoint import CheckpointMode
+
+def checkpoint_after_commit(mut wal: Wal) raises:
+    if wal.pages > 1000:
+        _ = wal.checkpoint(CheckpointMode.passive)
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    print(version())  # The libsqlite3 actually loaded, e.g. 3.55.0
+
+    # Connection options, including ones with no PRAGMA equivalent.
+    _ = db.set_db_config(DbConfig.ENABLE_FKEY, True)
+    _ = db.set_db_config(DbConfig.DEFENSIVE, True)
+
+    db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name VARCHAR(20))")
+    var stmt = db.prepare("SELECT name AS who, count(*) FROM users WHERE id = :id")
+    print(stmt.parameter_name(1).value())   # :id
+    print(stmt.column_decltype(0).value())  # VARCHAR(20)
+    print(stmt.column_source(0).value())    # ColumnSource(database=main, table=users, column=name)
+
+    print(db.transaction_state() == TransactionState.none)  # True
+    print(db.db_name(0).value(), db.is_read_only())          # main False
+
+    db.register_wal_hook(checkpoint_after_commit)  # Replaces automatic checkpointing.
+```
+
+Also on `Connection`:
+
+- `file(db_name)` returns file-level controls: `data_version()` (changes on every write, to
+  invalidate caches), `persist_wal`/`set_persist_wal`, `has_moved`, `set_chunk_size`,
+  `set_size_hint`, `reserve_bytes`/`set_reserve_bytes`, `powersafe_overwrite`/`set_powersafe_overwrite`,
+  `mmap_size`/`set_mmap_size`, and `size_limit`/`set_size_limit` for a `memdb` database.
+- `set_collation_needed(fn)` defines collations the first time a statement uses one;
+  the callback registers it with `CollationNeeded.create_collation`.
+- `release_memory()` and `cache_flush()`.
+- `set_transaction_behavior(TransactionBehavior.immediate)` changes what `transaction()` uses by default.
+- `set_errmsg(code, message)` sets the error a caller will see, and `set_client_data(name, value)` /
+  `unsafe_client_data[T](name)` / `remove_client_data(name)` store values on the connection that it
+  destroys when they're replaced or it closes.
+
+`Connection.open(path, vfs=String("unix-dotfile"))` picks a VFS. When a statement doesn't compile and
+SQLite knows where, preparing it raises `PrepareError.sql_input` with the message, the SQL and
+the byte `offset` of the offending token, e.g. offset 7 for `SELECT nope FROM t`.
+
+`Context.get[T](i)` converts a function argument like `Row.get[T]` does, e.g. `ctx.get[Optional[Int]](0)`;
+`FilterArgs` and `UpdateArgs` in virtual tables have the same `get[T]`.
+
+`slight.load_extension.register_auto_extension(entry_point)` runs a C-ABI extension entry point
+on every connection opened afterwards in the process (`cancel_auto_extension` and
+`reset_auto_extension` undo it).
+
+### generate_series
+
+`slight.vtab.series` provides `generate_series`, the table-valued function from SQLite's `series.c`
+extension (the `sqlite3` shell has it built in, but the library does not):
+
+```mojo
+from slight.connection import Connection
+from slight.vtab.series import load_module
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    load_module(db)
+
+    var stmt = db.prepare("SELECT group_concat(value) FROM generate_series(10, 1, -3)")
+    print(stmt.one_column[String]())  # 10,7,4,1
+
+    # Pair it with another table, e.g. to expand counts into rows.
+    db.execute_batch("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (2), (3);")
+    var rows = db.prepare("SELECT t.n, s.value FROM t, generate_series(1, t.n) s")
+    for row in rows.query():
+        print(row.get[Int](0), row.get[Int](1))
+```
+
+The arguments are `start`, `stop` (default 4294967295) and `step` (default 1). A negative step counts
+down from `start`, a NULL argument yields no rows, and `ORDER BY value` is satisfied without a sort.
+
+### Array Parameters (rarray)
+
+SQLite can't bind a list to a single `?`. `slight.vtab.array` provides `rarray`, the counterpart of
+SQLite's `carray` extension: bind a `ValueArray` (a shared, reference-counted `List[Value]`) and read it
+back as rows, e.g. for `IN`:
+
+```mojo
+from slight.connection import Connection
+from slight.types import ValueArray, Value
+from slight.vtab.array import load_module
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    load_module(db)
+    db.execute_batch(
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);"
+        "INSERT INTO users VALUES (1, 'ann'), (2, 'bob'), (3, 'cat');"
+    )
+
+    var ids = ValueArray([Value.integer(1), Value.integer(3)])
+    var stmt = db.prepare("SELECT name FROM users WHERE id IN rarray(?1) ORDER BY id")
+    for row in stmt.query([ids]):
+        print(row.get[String](0))  # ann, cat
+```
+
+The array is passed by reference through SQLite's
+[pointer-passing interface](https://www.sqlite.org/bindptr.html), so its values aren't copied, and
+SQLite drops its reference when the parameter is rebound or cleared, or the statement is finalized.
+Outside `rarray(...)` a bound `ValueArray` reads as NULL. A scalar function can also return a `ValueArray` to
+feed `rarray(my_function(...))`.
+
+`ValueArray` is built on `PointerRef`, which any type can use to pass itself through SQL: return
+`PointerRef[ref_origin].to(self, "my_type".as_c_string_span())` from `to_sql`, and read it back
+with `FilterArgs.pointer[MyType](...)` in a virtual table or `Context.get_pointer[MyType](...)` in a
+function. A copy is boxed only when SQLite takes the pointer, so an output that is never bound can't
+leak.
+
+Writing your own virtual table? `slight.vtab` provides `IndexInfo` and `FilterArgs`, safe views over
+what SQLite passes to xBestIndex and xFilter. As in rusqlite 0.43, an xBestIndex callback returns
+`True` to accept the plan or `False` to reject it (for example when the arguments aren't available
+yet in that join order), and SQLite tries another. Pass `eponymous_only=True` to
+`Connection.create_module` for a module that should only be usable as a table-valued function. See
+[slight/vtab/series.mojo](slight/vtab/series.mojo) for a complete example.
+
+`IndexInfo.set_idx_str(s)` passes a string describing the plan to xFilter (as `idx_str`), and
+`set_scan_unique()` tells SQLite the plan returns at most one row. A table declared `WITHOUT ROWID`
+works too: its `UpdateArgs` carry primary keys where other tables have rowids.
+
+`IndexInfo` also exposes SQLite 3.38's planning helpers:
+
+- `distinct()` returns a `DistinctMode` (`ordered`, `grouped`, `distinct`, `distinct_ordered`) saying
+  how strictly a consumed `ORDER BY` has to be honoured.
+- `rhs_value(i)` returns a constraint's right-hand side when it's a constant known while planning.
+- `is_in_constraint(i)` and `set_in_constraint(i)` ask for a whole `IN (...)` list in one xFilter call
+  instead of one call per value. Give the constraint an argv index, then read the list in xFilter with
+  `FilterArgs.in_values(n)`:
+
+```mojo snippet
+var values = args.in_values(0)
+while True:
+    var value = values.next()  # A ValueRef, or None after the last one.
+    if not value:
+        break
+    ...
+```
+
+### Writable Virtual Tables
+
+`Connection.create_update_module` registers a virtual table that supports INSERT, UPDATE and
+DELETE. It takes the same callbacks as `create_module`, plus one each for a delete, an insert
+(returning the new rowid) and an update, each given an `UpdateArgs` in SQLite's xUpdate layout.
+Optional callbacks cover `CREATE VIRTUAL TABLE` (`create_fn`, when it should differ from
+`connect_fn`), `DROP TABLE` (`destroy_fn`) and transactions (`begin_fn`, `sync_fn`, `commit_fn`,
+`rollback_fn`). Raising from a callback fails the statement with the raised message.
+
+```mojo snippet
+def _update(vtab: MutExternalPointer[MyTable], args: UpdateArgs) raises:
+    # args[0] is the old rowid, args[1] the new one, args[2:] the columns.
+    var i = vtab[].find(args.int64(0))
+    if not args.no_change(2):  # A column the UPDATE leaves alone arrives flagged, not as its value.
+        vtab[].names[i] = String(args.get_ref(2).unsafe_as_string_span())
+    if args.on_conflict() == ConflictMode.replace:
+        ...
+
+db.create_update_module[
+    _connect, _best_index, _open, _filter, _next, _eof, _column, _rowid,
+    _delete, _insert, _update,
+    begin_fn=_begin, commit_fn=_commit, rollback_fn=_rollback,
+]("my_table")
+db.execute_batch("CREATE VIRTUAL TABLE t USING my_table")
+```
+
+In xColumn, `Context.no_change()` says SQLite only needs the column for an UPDATE that doesn't
+change it, so it can skip setting a value. Writable modules aren't eponymous: a table has to be
+created with `CREATE VIRTUAL TABLE` before use.
+
+`slight.vtab.vtablog` is a complete example, ported from SQLite's `vtablog.c`. It prints every call
+SQLite makes, which helps when working out how SQLite drives a virtual table:
+
+```mojo
+from slight.connection import Connection
+from slight.vtab import vtablog
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    vtablog.load_module(db)
+    db.execute_batch("CREATE VIRTUAL TABLE temp.log USING vtablog(schema='CREATE TABLE x(a, b, c)', rows=3)")
+    db.execute_batch("UPDATE log SET b = 'new' WHERE a = 'a1'")
+    # VTabLog::begin(tab=log) ... VTabLog::update(tab=log, on_conflict=abort, [1, 1, <no change>, new, <no change>]) ...
+```
+
+### Cached Statements
+
+`prepare_cached` works like `prepare`, but keeps the compiled statement around for reuse. When the
+statement is dropped it is reset, its bindings are cleared, and it goes back into a small
+least-recently-used cache on the connection, keyed by its SQL text. The next `prepare_cached` of the
+same SQL skips compiling it again, which pays off for SQL that runs in a loop:
+
+```mojo
+from slight.connection import Connection
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (value INTEGER)")
+    for i in range(100):
+        var stmt = db.prepare_cached("INSERT INTO t (value) VALUES (?1)")
+        _ = stmt.execute((i,))
+```
+
+The cache holds 16 statements by default; change that with `set_prepared_statement_cache_capacity`
+(0 disables caching) and empty it with `flush_prepared_statement_cache`. Call `stmt^.discard()` to
+finalize a cached statement instead of returning it to the cache.
+
 ### Statement Status Counters
 
 SQLite tracks per-statement counters describing how a prepared statement actually
 executed — how many virtual-machine steps it took, whether it had to sort, how
 many times it ran. `get_status` reads a counter without disturbing it, and
-`reset_status` reads it and clears it back to zero:
+`get_status(..., reset=True)` reads it and clears it back to zero:
 
 ```mojo
 from slight.connection import Connection
@@ -999,7 +1530,7 @@ def main() raises:
     print("full scans:", stmt.get_status(StatementStatus.FULLSCAN_STEP))
 
     # Read-and-clear, so the next measurement starts from zero.
-    _ = stmt.reset_status(StatementStatus.VM_STEP)
+    _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
 ```
 
 Counters accumulate across executions rather than resetting per run, so a
@@ -1020,6 +1551,7 @@ for what each one measures.
 | TEXT | `String` |
 | INTEGER (0/1) | `Bool` |
 | BLOB | `List[Byte]` |
+| 16-byte BLOB or INTEGER | `Int128`, `UInt128` |
 | NULL | `None` |
 | NULLABLE COLUMN | `Optional[T]` where `T` refers to the sqlite to mojo type mappings above |
 
@@ -1033,35 +1565,57 @@ for what each one measures.
 | `String`, `StringLiteral`, `StringSpan` | TEXT |
 | `Bool` | INTEGER (0/1) |
 | `List[Byte]`, `Span[Byte]` | BLOB |
+| `Int128`, `UInt128` | BLOB (16 bytes) |
 | `None` | NULL |
 | `Optional[T]` | NULLABLE COLUMN refers to the sqlite to mojo type mappings above |
 
+#### 128-bit integers
+
+SQLite's INTEGER is 64 bits, so `Int128` and `UInt128` are always stored as a 16-byte BLOB, most
+significant byte first, with the sign bit flipped for `Int128` — even a small value like 5. SQLite
+compares BLOBs byte by byte, so `ORDER BY`, comparisons and indexes on the column follow numeric
+order. `Int128` uses the same bytes as rusqlite's `i128_blob` feature, so either library reads what
+the other wrote. Reading also accepts an INTEGER, widening it; bind an `Int64` instead if you want
+the column to hold INTEGERs.
+
+```mojo
+from slight import Connection
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE balances (amount BLOB)")
+    _ = db.execute("INSERT INTO balances VALUES (?)", (Int128.max,))
+    var stmt = db.prepare("SELECT amount FROM balances ORDER BY amount")
+    for row in stmt.query():
+        print(row.get[Int128](0))
+```
+
 #### Implementing `ToSQL` for your own types
 
-`to_sql` returns a `ToSqlOutput`, which is either a **borrowed** `ValueRef` or an
+`to_sql` returns a `ToSQLOutput`, which is either a **borrowed** `ValueRef` or an
 **owned** `Value`. Return a `ValueRef` when the SQL representation already exists
 in memory (the bytes of a `String`, the elements of a `List[Byte]`, a scalar), so
 nothing is allocated. Return a `Value` when the representation has to be
 *computed* and therefore has nowhere to be borrowed from — a date formatted as
-ISO text, a UUID, an enum rendered as a string:
+ISO text, a UUID, an enum rendered as a string. Both convert to `ToSQLOutput`
+implicitly, so `to_sql` can return either one directly. `ToSQLOutput` is a union,
+so code that reads one uses `match output:` with `case .borrowed(value_ref):` and
+`case .owned(value):`:
 
 ```mojo
 from slight.connection import Connection
-from slight.types import value
-from slight.types.to_sql import ToSQL, ToSqlOutput
+from slight.types import Value
+from slight.types.to_sql import ToSQL, ToSQLError, ToSQLOutput
 
 @fieldwise_init
-struct Date(Movable):
+struct Date(Movable, ToSQL):
     var year: Int
     var month: Int
     var day: Int
 
-__extension Date(ToSQL):
-    def to_sql(ref self) raises -> ToSqlOutput[origin_of(self)]:
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
         # The ISO string exists nowhere in `self`, so it must be owned.
-        return ToSqlOutput[origin_of(self)](
-            value.Value.text(String(self.year, "-", self.month, "-", self.day))
-        )
+        return Value.text(String(self.year, "-", self.month, "-", self.day))
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -1093,6 +1647,9 @@ For more detailed examples, see the `examples/` directory:
 - `06_aggregate_functions.mojo` - Custom aggregate SQL functions
 - `07_window_functions.mojo` - Custom window SQL functions
 - `08_serialize.mojo` - Serializing and deserializing databases
+- `09_error_log.mojo` - Receiving and writing SQLite's error log
+- `10_cursor.mojo` - Stepping through a query with the experimental `Cursor`
+- `load_extension/` - Building, loading, using, and releasing a small C extension (a pixi project: `pixi run run` from that directory)
 
 ## Attributions
 
@@ -1110,9 +1667,8 @@ And took notes from:
 - Add subtype support for UDF results.
 - Made `Row.get` more flexible and ergonomic by allowing users to specify the column using any type that implements a `RowIndex` trait, which would include both `UInt/Int` for positional access and `String` for named access. But instead of checking for types that implement `RowIndex` and `FromSQL` at compilation time, I want to enforce these constraints via the type checker by using trait parameters. This would make the API safer and more user-friendly, as users would get immediate feedback if they try to use unsupported types for column access or retrieval. However, extensions are not fully baked yet and exposing them to users is a worse developer experience than just doing runtime checks and leaving the `get` function signature a bit more vague. I have left this as a TODO for now. Once the extension system is more ergonomic and less buggy, I can re-enable this feature and provide a much better API for column access in `Row.get`.
 - Same goes for parameter binding. Any type that implements a `Params` trait can be used as parameters for queries, but currently this is not enforced by the type checker. For now, functions accept `AnyType` for parameters and we perform a comptime assert to check if the provided type conforms to the `Params` trait, which is a bit clunky. Ideally, we would want to enforce this constraint directly in the function signature, but due to limitations in the current trait system and extension system, this is not possible without causing issues for users who just want to use simple tuples or lists for parameters. Once the trait and extension systems are more robust, I can re-enable this feature and provide a much cleaner API for parameter binding.
-- The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`unsafe_column_text`, `unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
+- The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.
-- Add a `prepare_cached` on `Connection` that caches and reuses compiled `Statement`s by SQL text (like `rusqlite`'s `CachedStatement`). Attempted this and hit a wall: `RawStatement` is `@explicit_destroy` (intentionally, since it wraps a `sqlite3_stmt*`), which rules out `Dict[String, RawStatement]` as a cache (the compiler crashes trying to bind `RawStatement` to `Dict`'s `V: Copyable & Deinitable` value-type constraint) and also rules out `List[RawStatement]` (a `List` of non-`ImplicitlyDeletable` elements must be explicitly destroyed via `destroy_with()`, which doesn't actually exist on `List` in the current stdlib). Revisit once there's a container type that supports non-implicitly-destructible values, or once `RawStatement` gains some other cache-friendly ownership story.
 - `Transaction.prepare`/`Savepoint.prepare` are intentionally not forwarded to the underlying `Connection.prepare` (unlike `execute`, `execute_batch`, `one_row`, `maybe_one_row`, `one_column`, `last_insert_row_id`, `changes`, which are). `Connection.prepare`'s return type is `Statement[origin_of(self)]`, and when called through `self.conn[]` inside a thin wrapper, the compiler treats the resulting origin as a distinct derived origin (`origin_of(conn_origin)`) rather than `Self.conn_origin` itself, so no return-type annotation I tried satisfied the borrow checker. Use `tx.prepare(...)` / `sp.prepare(...)` directly for now.
 - `Connection` and `Statement` now take `mut self` for anything that mutates the underlying handle (preparing, binding, stepping, registering callbacks) and plain `self` for read-only queries. This is why `prepare`, `execute`, and `query` need a `var db`/`var stmt` binding rather than a temporary.

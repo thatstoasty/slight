@@ -1,9 +1,9 @@
 """Informational Enums."""
+from slight.sqlite3.value import ResultDestructorFn
 from std.os import abort
-from slight.c.types import ResultDestructorFn
 
 
-__enum DataType(Equatable, ImplicitlyCopyable, Writable):
+enum DataType(Equatable, ImplicitlyCopyable, Writable):
     """Fundamental Datatypes.
 
     Every value in SQLite has one of five fundamental datatypes:
@@ -67,6 +67,24 @@ __enum DataType(Equatable, ImplicitlyCopyable, Writable):
             case .null:
                 return 5
 
+    def name(self) -> StaticString:
+        """Returns the SQL name of this storage class.
+
+        Returns:
+            One of `INTEGER`, `REAL`, `TEXT`, `BLOB` or `NULL`.
+        """
+        match self:
+            case .integer:
+                return "INTEGER"
+            case .float:
+                return "REAL"
+            case .text:
+                return "TEXT"
+            case .blob:
+                return "BLOB"
+            case .null:
+                return "NULL"
+
     def __eq__(self, other: Self) -> Bool:
         """Checks if two datatypes are the same.
 
@@ -79,7 +97,7 @@ __enum DataType(Equatable, ImplicitlyCopyable, Writable):
         return self.code() == other.code()
 
 
-__enum TextEncoding(ImplicitlyCopyable, Writable):
+enum TextEncoding(ImplicitlyCopyable, Writable):
     """Text Encodings.
 
     These cases correspond to the integer codes SQLite uses for the text
@@ -100,7 +118,7 @@ __enum TextEncoding(ImplicitlyCopyable, Writable):
                 return 1
 
 
-__enum DestructorHint(ImplicitlyCopyable, Writable):
+enum DestructorHint(ImplicitlyCopyable, Writable):
     """If the destructor argument is `SQLITE_STATIC`, it means that the content pointer is constant
     and will never change. It does not need to be destroyed. The
     `SQLITE_TRANSIENT` value means that the content will likely change in
@@ -131,3 +149,25 @@ __enum DestructorHint(ImplicitlyCopyable, Writable):
             case .transient:
                 sentinel = -1
         return Pointer(to=sentinel).unsafe_bitcast[ResultDestructorFn]()[]
+
+
+enum DatabaseReadOnly(Equatable, ImplicitlyCopyable, Writable):
+    """Enum representing if a database is read-only, read/write, or couldn't be found in a Connection."""
+
+    case read_write
+    """Sqlite returned 0, indicating the database is read/write."""
+    case read_only
+    """Sqlite returned 1, indicating the database is read only."""
+    case does_not_exist
+    """Sqlite returned -1, indicating the database name does not exist on the connection."""
+
+
+enum StatementIsExplain(Equatable, ImplicitlyCopyable, Writable):
+    """Enum representing if a statement is an explain, explain query plan, or other."""
+
+    case explain
+    """Statement is an EXPLAIN."""
+    case explain_query_plan
+    """Statement is an EXPLAIN QUERY PLAN."""
+    case other
+    """The statement is an ordinary statement or a NULL pointer."""
