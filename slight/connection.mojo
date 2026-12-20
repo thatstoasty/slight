@@ -81,7 +81,7 @@ from slight.vtab import (
 )
 
 
-struct Connection(Movable):
+struct Connection(not Deinitable else "Connection must be explicitly destroyed. Use self.close() to destroy.", Movable):
     """A connection to a SQLite database."""
 
     var db: InnerConnection
@@ -190,17 +190,32 @@ struct Connection(Movable):
         """
         self = Connection.open(path)
 
-    def __deinit__(deinit self):
-        """Closes the connection when it is deleted."""
-        _ = self^.close()
-
-    def __enter__(var self) -> Self:
+    def __enter__(mut self) -> MutPointer[Self, origin_of(self)]:
         """Enter the context manager.
 
+        The `with` statement owns the connection for the duration of the block
+        and closes it in `__exit__`, so `__enter__` only lends it out.
+
         Returns:
-            The connection itself.
+            A pointer to the connection, valid until the end of the `with` block.
         """
-        return self^
+        return MutPointer(to=self)
+
+    def __exit__(deinit self):
+        """Closes the connection at the end of a `with` block."""
+        _ = self^.close()
+
+    def __exit__(deinit self, err: Error) -> Bool:
+        """Closes the connection when a `with` block raises.
+
+        Args:
+            err: The error raised in the block.
+
+        Returns:
+            False, so the error propagates.
+        """
+        _ = self^.close()
+        return False
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //

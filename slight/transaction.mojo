@@ -81,7 +81,7 @@ struct TransactionClosedUnexpectedlyError(Copyable, Writable):
     pass
 
 
-struct Transaction[conn_origin: MutOrigin](Movable):
+struct Transaction[conn_origin: MutOrigin]:
     """Represents a transaction on a database connection.
 
     Parameters:
