@@ -241,9 +241,13 @@ from slight.connection import Connection
 from slight.row import Row
 
 @fieldwise_init
-struct User(Writable):
+struct User(Defaultable, Writable):
     var id: Int
     var name: String
+
+    def __init__(out self):
+        self.id = 0
+        self.name = ""
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -281,6 +285,8 @@ def main() raises:
     else:
         print("No user with that id")
 ```
+
+Note: Types that don't conform to `Defaultable` are allowed for reflection based serialization, but all of the fields must be trivially deinitable. Practically speaking, any structs that are holding a pointer to data cannot be used. In the above example, the `User` struct has a String field which is not trivially deinitable which means we need to make it conform to `Defaultable`.
 
 ### Cursors (experimental)
 
