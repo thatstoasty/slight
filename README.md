@@ -240,19 +240,10 @@ def main() raises:
 from slight.connection import Connection
 from slight.row import Row
 
-# `Defaultable` is required for the reflection-based `query[User]()` below:
-# it lets slight default-construct the struct before filling in each field.
 @fieldwise_init
-struct User(Defaultable, Movable, Writable):
+struct User(Writable):
     var id: Int
     var name: String
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
-
-    def write_to(self, mut writer: Some[Writer]):
-        writer.write("User(id=", self.id, ", name=", self.name, ")")
 
 def main() raises:
     var db = Connection.open_in_memory()

@@ -103,15 +103,10 @@ def test_query_map_named() raises:
 
 
 @fieldwise_init
-struct TestStruct(Defaultable, Movable):
+struct TestStruct(Writable):
     var id: Int
     var name: String
     var flag: Int
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
-        self.flag = 0
 
 
 def test_query_as_type_named() raises:

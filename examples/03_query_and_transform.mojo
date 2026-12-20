@@ -3,24 +3,13 @@ from slight.row import Row
 
 
 @fieldwise_init
-struct Employee(Copyable, Writable, Defaultable):
+struct Employee(Writable):
     var id: Int
     var name: String
     var age: Int8
     var address: String
     var salary: Float64
     var is_active: Bool
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
-        self.age = 0
-        self.address = ""
-        self.salary = 0.0
-        self.is_active = False
-
-    def write_to(self, mut writer: Some[Writer]):
-        writer.write("Employee(id=", self.id, ", name=", self.name, ", age=", self.age, ", address=", self.address, ", salary=", self.salary, ", is_active=", self.is_active, ")")
 
 
 def main() raises:
@@ -34,7 +23,7 @@ def main() raises:
         SALARY REAL,
         IS_ACTIVE BOOLEAN NOT NULL
     );
-    INSERT INTO COMPANY (ID, NAME, AGE, ADDRESS, SALARY, IS_ACTIVE) VALUES 
+    INSERT INTO COMPANY (ID, NAME, AGE, ADDRESS, SALARY, IS_ACTIVE) VALUES
     (1, 'Bob', 30, '123 Main St', 45000.0, False),
     (2, 'Alice', 30, '123 Main St', 50000.0, True);
     """)
@@ -61,19 +50,19 @@ def main() raises:
     print("\nAll employees mapped by transform function:")
     for row in stmt.query(transform_row):
         print(row)
-    
+
     # Alternatively, we can call `.map` on the Rows iterator returned by `query`.
     # This will return a `MappedRows` iterator which applies the transform function on each row.
     stmt.reset()
     for row in stmt.query().map(transform_row):
         print(row)
-    
+
     # Finally, we can use `as_type` to directly map rows to Employee structs.
     stmt.reset()
     print("\nAll employees mapped by type:")
     for employee in stmt.query[Employee]():
         print(employee)
-    
+
     # Same as with `query`, we can also call `as_type` on the `Rows` iterator returned by `query`.
     stmt.reset()
     for employee in stmt.query().as_type[Employee]():
