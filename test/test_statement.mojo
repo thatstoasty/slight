@@ -103,7 +103,7 @@ def test_query_map_named() raises:
 
 
 @fieldwise_init
-struct TestStruct(Defaultable, Movable):
+struct TestStruct(Writable, Defaultable):
     var id: Int
     var name: String
     var flag: Int
@@ -604,11 +604,8 @@ def _get_int(r: Row) raises -> Int64:
 
 
 @fieldwise_init
-struct _IntRow(Defaultable, Movable):
+struct _IntRow:
     var x: Int64
-
-    def __init__(out self):
-        self.x = 0
 
 
 def test_rows_next_raises_step_error() raises:

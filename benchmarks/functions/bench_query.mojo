@@ -28,15 +28,10 @@ from std.benchmark import Bencher
 
 
 @fieldwise_init
-struct QueryRow(Copyable, Defaultable, Writable):
+struct QueryRow(Writable):
     var id: Int
     var name: String
     var value: Float64
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
-        self.value = 0.0
 
 
 def _to_query_row(row: Row) raises -> QueryRow:

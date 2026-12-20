@@ -300,7 +300,7 @@ def test_query_map() raises:
 
 
 @fieldwise_init
-struct Pair(Copyable, Defaultable, Writable):
+struct Pair(Copyable, Writable, Defaultable):
     var x: Int
     var y: String
 
