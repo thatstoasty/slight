@@ -43,7 +43,27 @@ First, you'll need to enable the `pixi-build` preview by adding this to the `wor
 preview = ["pixi-build"]
 ```
 
-Then, add `"https://prefix.dev/pixi-build-backends"` to the list of channels in your `pixi.toml` file.
+Then, add `"https://prefix.dev/pixi-build-backends"` to the list of channels in your `pixi.toml` file. You can add it with:
+
+```bash
+pixi workspace channel add "https://prefix.dev/pixi-build-backends"
+```
+
+Next, ensure that Modular's `mojo-forge` Conda channel is included in your `Pixi` project's workspace channel list. You can add it with:
+
+```bash
+pixi workspace channel add "https://forge.mojolang.org"
+```
+
+### Installing it from `mojo-forge`
+
+Add `slight` to your project's dependencies and install it from Modular's `mojo-forge` Conda channel with the following command:
+
+```bash
+pixi add slight && pixi install
+```
+
+This will add `slight` to your project's dependencies and install it along with its dependencies.
 
 ### Building it from source
 
@@ -54,7 +74,7 @@ There's two ways to build `slight` from source: directly from the Git repository
 Run the following commands in your terminal:
 
 ```bash
-pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.5.0" && pixi install
+pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.5.1" && pixi install
 ```
 
 #### Building from source: Local
