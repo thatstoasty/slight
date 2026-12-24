@@ -1,5 +1,7 @@
 from harness import run_suite
+from slight.authorizer import AuthAction, AuthResult
 from slight.connection import Connection
+from slight.sqlite3.types import ImmExternalStringSpan
 from slight.transaction import DeleteBehavior, TransactionBehavior
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
@@ -329,6 +331,58 @@ def test_transaction_and_savepoint_forwarding() raises:
         tx.commit()
 
     assert_equal(db.one_column[Int]("SELECT SUM(x) FROM foo"), 7)
+
+
+def test_failed_nested_transaction_keeps_outer() raises:
+    """A `transaction()` whose BEGIN fails must not roll back the transaction already open."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE foo (x INTEGER)")
+
+    var tx = db.transaction()
+    tx.execute_batch("INSERT INTO foo VALUES(1)")
+    with assert_raises(contains="cannot start a transaction within a transaction"):
+        _ = db.transaction()
+
+    assert_false(db.is_autocommit())
+    assert_current_sum(1, db)
+    tx.execute_batch("INSERT INTO foo VALUES(2)")
+    tx.commit()
+    assert_true(db.is_autocommit())
+    assert_current_sum(3, db)
+
+
+def _deny_savepoint_begin(
+    action: AuthAction,
+    arg1: Optional[ImmExternalStringSpan],
+    arg2: Optional[ImmExternalStringSpan],
+    db_name: Optional[ImmExternalStringSpan],
+    trigger_or_view: Optional[ImmExternalStringSpan],
+) -> AuthResult:
+    # 32 is SQLITE_SAVEPOINT; arg1 is the operation (BEGIN, RELEASE or ROLLBACK).
+    if action.value == 32 and arg1 and arg1.value() == "BEGIN":
+        return AuthResult.DENY
+    return AuthResult.OK
+
+
+def test_failed_nested_savepoint_keeps_outer() raises:
+    """A `savepoint()` that fails must not roll back an open savepoint with the same name."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE foo (x INTEGER)")
+
+    # Both savepoints use the default name.
+    var outer = db.savepoint()
+    outer.execute_batch("INSERT INTO foo VALUES(1)")
+    db.register_authorizer(_deny_savepoint_begin)
+    with assert_raises(contains="not authorized"):
+        _ = db.savepoint()
+    db.clear_authorizer()
+
+    assert_false(db.is_autocommit())
+    assert_current_sum(1, db)
+    outer.execute_batch("INSERT INTO foo VALUES(2)")
+    outer.commit()
+    assert_true(db.is_autocommit())
+    assert_current_sum(3, db)
 
 
 def main() raises:

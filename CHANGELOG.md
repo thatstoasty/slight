@@ -225,6 +225,9 @@ Requires Mojo 1.2.0.
 
 ### Fixed
 
+- A `transaction()` that failed to begin because one was already open rolled back the open transaction, so
+  later writes ran in autocommit mode. A failed `savepoint()` did the same to an open savepoint with the same
+  name. Both now raise the error and leave the outer one untouched.
 - `Connection.transaction_state` crashed when called without a schema name, and returned the wrong
   database's state with one. It now raises a `SqliteError` for a schema that isn't attached, as
   rusqlite does, rather than reporting `none`.
