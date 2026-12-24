@@ -135,7 +135,8 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         try:
             conn[].execute_batch(behavior.to_sql())
         except e:
-            self^.finish()
+            # BEGIN failed, so there is nothing to clean up. An already open transaction is the caller's.
+            self.finished = True
             raise e^
 
     def __deinit__(deinit self):
@@ -431,7 +432,8 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         try:
             conn[].execute_batch(t"SAVEPOINT {name}")
         except e:
-            self^.finish()
+            # SAVEPOINT failed, so there is nothing to clean up. An open savepoint with this name is the caller's.
+            self.committed = True
             raise e^
 
     def __deinit__(deinit self):

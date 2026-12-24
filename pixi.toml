@@ -1,6 +1,6 @@
 [workspace]
 name = "slight"
-version = "0.5.1"
+version = "0.5.2"
 description = "Mojo SQLite3 Bindings."
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
 channels = [
