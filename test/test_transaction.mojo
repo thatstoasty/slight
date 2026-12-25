@@ -417,7 +417,7 @@ def test_transaction_and_savepoint_forwarding() raises:
         assert_false(Bool(miss))
 
         # NOTE: `prepare` is not forwarded (see slight/transaction.mojo for why);
-        # use `tx.prepare(...)` directly.
+        # use `tx.conn[].prepare(...)`.
         var stmt = tx.conn[].prepare("SELECT x FROM foo WHERE x = ?1")
         assert_equal(stmt.one_column[Int]([2]), 2)
 

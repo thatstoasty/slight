@@ -106,7 +106,7 @@ trait ConnectionMethods:
     # forwarding wrapper hit:
     #   "cannot implicitly convert 'Statement[origin_of(conn_origin)]' value
     #    to 'Statement[conn_origin]'"
-    # Use `tx.prepare(...)` / `sp.prepare(...)` directly instead.
+    # Use `tx.conn[].prepare(...)` / `sp.conn[].prepare(...)` instead.
 
     def one_row[
         T: Movable & Deinitable,
