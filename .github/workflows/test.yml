@@ -6,6 +6,7 @@ on:
     paths:
       - slight/**
       - test/**
+      - examples/**
       - pixi.lock
       - pixi.toml
       - scripts/cabi_check.py
@@ -49,3 +50,12 @@ jobs:
 
       - name: Run tests
         run: pixi run tests
+
+      # The load_extension example skips itself, and still succeeds, if its extension isn't built.
+      - name: Build the example extension
+        run: |
+          mkdir -p examples/load_extension/build
+          cc -shared -fPIC -Wall -I.pixi/envs/default/include examples/load_extension/greet.c -o examples/load_extension/build/greet.so
+
+      - name: Run examples
+        run: pixi run examples
