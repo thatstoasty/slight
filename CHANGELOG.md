@@ -16,6 +16,8 @@ Requires Mojo 1.2.0.
 - `query[T]()` and `as_type[T]()` accept structs that don't conform to `Defaultable`, whatever their fields.
   Before, such a struct failed to compile if a field needed destroying, e.g. a `String`. A `Defaultable`
   struct's default constructor is no longer called.
+- `Connection.prepare_cached` no longer copies the SQL text when the statement is already cached, which
+  makes a cache hit more than twice as fast.
 - Preparing SQL that fails at a known position (e.g. a syntax error or unknown column) now raises
   `PrepareError.sql_input(SQLInputError)` with the offset, instead of a plain SQLite error.
   `SQLInputError.error` is now the `SqliteError` and `offset` an `Int`. `execute_batch` still

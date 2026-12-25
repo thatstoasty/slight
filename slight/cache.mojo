@@ -24,13 +24,13 @@ struct _CacheEntry(not Deinitable else "_CacheEntry must be explicitly destroyed
         self.key = key^
         self.stmt = stmt^
 
-    def into_statement(deinit self) -> RawStatement:
-        """Consumes the entry and returns its statement.
+    def into_parts(deinit self) -> Tuple[RawStatement, String]:
+        """Consumes the entry and returns what it holds.
 
         Returns:
-            The cached statement.
+            The cached statement and its key.
         """
-        return self.stmt^
+        return (self.stmt^, self.key^)
 
     def finalize(deinit self):
         """Finalizes the cached statement."""
@@ -92,16 +92,18 @@ struct StatementCache(not Deinitable else "StatementCache must be explicitly des
                 return i
         return None
 
-    def take(mut self, index: Int) -> RawStatement:
-        """Removes the entry at `index` (from `find()`) and returns its statement.
+    def take(mut self, index: Int) -> Tuple[RawStatement, String]:
+        """Removes the entry at `index` (from `find()`) and returns its statement and key.
+
+        The key is returned so the caller can pass it back to `put()` instead of allocating a new one.
 
         Args:
             index: The entry's index.
 
         Returns:
-            The cached statement.
+            The cached statement and its key.
         """
-        return self.entries.pop(index).into_statement()
+        return self.entries.pop(index).into_parts()
 
     def put(mut self, var key: String, var stmt: RawStatement):
         """Resets `stmt` and stores it as the most recently used entry.

@@ -459,10 +459,12 @@ struct Connection(Movable):
             NoStatementError: If the SQL string contains no statement.
             MultipleStatementError: If multiple statements are found in the SQL string.
         """
-        var key = String(sql.strip())
-        var index = self.cache.find(key)
+        var trimmed = sql.strip()
+        var index = self.cache.find(trimmed)
         if index:
-            return Statement[origin_of(self)](Pointer(to=self), self.cache.take(index.value()), key^)
+            var cached_stmt, cached_key = self.cache.take(index.value())
+            return Statement[origin_of(self)](Pointer(to=self), cached_stmt^, cached_key^)
+        var key = String(trimmed)
         var stmt = self._prepare_raw(key, PrepFlag.PREPARE_PERSISTENT)
         return Statement[origin_of(self)](Pointer(to=self), stmt^, key^)
 
