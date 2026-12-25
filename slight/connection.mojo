@@ -1834,8 +1834,8 @@ struct Connection(Movable):
         (using `busy_handler`) prior to calling this routine, that other busy
         handler is cleared.
 
-        Newly created connections currently have a default busy timeout of
-        5000ms, but this may be subject to change.
+        New connections have no busy timeout: until one is set, a locked table
+        fails immediately with `SQLITE_BUSY`.
 
         Args:
             ms: Maximum time to wait in milliseconds. Pass 0 to disable.
@@ -1863,8 +1863,7 @@ struct Connection(Movable):
         `PRAGMA busy_timeout=N` will change the busy handler and thus clear
         any previously set busy handler.
 
-        Newly created connections default to a `busy_timeout()` handler with a
-        timeout of 5000ms, although this is subject to change.
+        New connections have no busy handler or busy timeout.
 
         Args:
             callback: Busy handler callback function.

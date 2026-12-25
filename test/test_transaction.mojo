@@ -385,5 +385,29 @@ def test_failed_nested_savepoint_keeps_outer() raises:
     assert_current_sum(3, db)
 
 
+def test_savepoint_names_are_quoted() raises:
+    """Any savepoint name is one identifier: keywords, spaces, quotes and SQL are not interpreted."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE foo (x INTEGER); INSERT INTO foo VALUES(1)")
+
+    for name in ["order", "my sp", 'a"b', "a'b", "", "é", "a; DELETE FROM foo; SAVEPOINT a"]:
+        # Commit, after rolling back to the savepoint.
+        var sp = db.savepoint(String(name))
+        assert_current_sum(1, db)
+        sp.execute_batch("INSERT INTO foo VALUES(2)")
+        sp.rollback()
+        assert_current_sum(1, db)
+        sp.commit()
+        assert_true(db.is_autocommit())
+
+        # Roll back and release on drop, nested in a savepoint with the same name.
+        var outer = db.savepoint(String(name))
+        with outer.savepoint(String(name)) as inner:
+            inner.execute_batch("INSERT INTO foo VALUES(4)")
+        assert_current_sum(1, db)
+        outer.commit()
+        assert_true(db.is_autocommit())
+
+
 def main() raises:
     run_suite(TestSuite.discover_tests[__functions_in_module()]())

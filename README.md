@@ -633,7 +633,7 @@ def main() raises:
     db.clear_busy_handler()
 ```
 
-> **Note:** There can only be one busy handler per connection. Setting a new handler or calling `busy_timeout()` clears the previous one. New connections default to a 5000ms busy timeout.
+> **Note:** There can only be one busy handler per connection. Setting a new handler or calling `busy_timeout()` clears the previous one. New connections have neither, so a locked table fails immediately with `SQLITE_BUSY`.
 
 ### Runtime Limits
 

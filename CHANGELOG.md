@@ -225,6 +225,10 @@ Requires Mojo 1.2.0.
 
 ### Fixed
 
+- Savepoint names are now quoted. A name that was a keyword or contained spaces was a syntax error, and one
+  containing `;` ran the rest of the name as SQL.
+- The documentation said new connections have a 5000ms busy timeout. They have none; call `busy_timeout()` to
+  set one.
 - A `transaction()` that failed to begin because one was already open rolled back the open transaction, so
   later writes ran in autocommit mode. A failed `savepoint()` did the same to an open savepoint with the same
   name. Both now raise the error and leave the outer one untouched.

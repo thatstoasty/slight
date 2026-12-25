@@ -1,6 +1,7 @@
 """SQLite transactions and savepoints."""
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
+from slight.pragma import Sql
 from slight.row import RowTransformFn
 
 
@@ -172,10 +173,9 @@ struct Transaction[conn_origin: MutOrigin](Movable):
         Raises:
             Error: If the underlying SQLite call fails.
         """
-        if name:
-            return Savepoint[Self.conn_origin](self.conn, name.value())
-        else:
-            return Savepoint[Self.conn_origin](self.conn)
+        guard case .some(nm) = name else:
+            return Savepoint(self.conn)
+        return Savepoint(self.conn, nm)
 
     def execute[P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> Int64:
         """Executes a SQL statement with the given parameters on the underlying connection.
@@ -374,6 +374,23 @@ struct SavepointClosedUnexpectedlyError(Copyable, Writable):
     pass
 
 
+def _quote_savepoint_name(name: StringSpan) -> String:
+    """Quotes a savepoint name so it is always parsed as a single identifier.
+
+    Unlike `Sql.push_identifier`, this quotes unconditionally: a bare keyword such as
+    `order` looks like an identifier but is a syntax error as a savepoint name.
+
+    Args:
+        name: The savepoint name.
+
+    Returns:
+        The name in double quotes, with any double quotes in it doubled.
+    """
+    var sql = Sql()
+    sql.wrap_and_escape(name, '"')
+    return String(sql)
+
+
 struct Savepoint[conn_origin: MutOrigin](Movable):
     """Represents a savepoint on a database connection.
 
@@ -430,7 +447,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         self.delete_behavior = delete_behavior
         self.committed = False
         try:
-            conn[].execute_batch(t"SAVEPOINT {name}")
+            conn[].execute_batch(t"SAVEPOINT {_quote_savepoint_name(name)}")
         except e:
             # SAVEPOINT failed, so there is nothing to clean up. An open savepoint with this name is the caller's.
             self.committed = True
@@ -620,7 +637,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         Raises:
             SqliteError: If the commit fails.
         """
-        self.conn[].execute_batch(t"RELEASE {self.name}")
+        self.conn[].execute_batch(t"RELEASE {_quote_savepoint_name(self.name)}")
         self.committed = True
 
     def rollback(mut self) raises SqliteError:
@@ -634,7 +651,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
         Raises:
             SqliteError: If the rollback fails.
         """
-        self.conn[].execute_batch(t"ROLLBACK TO {self.name}")
+        self.conn[].execute_batch(t"ROLLBACK TO {_quote_savepoint_name(self.name)}")
 
     def finish(deinit self) raises SlightError:
         """Consumes the savepoint, committing or rolling back according to the
