@@ -39,20 +39,18 @@ def bench_transaction_commit(mut b: Bencher, conn: MutExternalPointer[Connection
         with conn[].transaction() as tx:
             for i in range(INSERT_COUNT):
                 _ = tx.execute("INSERT INTO t (id) VALUES (?1)", (i,))
-            tx.commit()
 
     b.iter(do)
 
 
 def bench_transaction_rollback(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
-    """50 inserts wrapped in a transaction, rolled back at the end (the
-    default behavior on scope exit without an explicit commit)."""
+    """50 inserts wrapped in a transaction, rolled back at the end."""
 
     def do() raises {imm conn}:
         with conn[].transaction() as tx:
             for i in range(INSERT_COUNT):
                 _ = tx.execute("INSERT INTO t (id) VALUES (?1)", (i,))
-            # No commit -- implicit rollback on scope exit.
+            tx.rollback()
 
     b.iter(do)
 
@@ -64,7 +62,5 @@ def bench_savepoint_nested(mut b: Bencher, conn: MutExternalPointer[Connection])
         with conn[].transaction() as tx:
             with tx.savepoint() as sp:
                 _ = sp.execute("INSERT INTO t (id) VALUES (?1)", (1,))
-                sp.commit()
-            tx.commit()
 
     b.iter(do)

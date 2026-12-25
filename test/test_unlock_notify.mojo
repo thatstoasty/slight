@@ -109,7 +109,7 @@ def test_shared_cache_locked() raises:
     assert_true(locked, "Expected db2 write to fail due to shared-cache lock")
 
     # Rolling back db1's transaction releases the lock.
-    tx^.finish()
+    tx.rollback()
 
     # Now db2 can write successfully.
     db2.execute_batch("INSERT INTO foo VALUES (99)")

@@ -371,17 +371,28 @@ def main() raises:
     # `Transaction`/`Savepoint` forward common Connection methods
     # (execute, execute_batch, one_row, maybe_one_row, one_column,
     # last_insert_row_id, changes) directly, so `tx` is optional here.
+    # The block commits when it ends, and rolls back if it raises.
     with db.transaction() as tx:
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Alice", 1000.0))
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Bob", 500.0))
-        tx.commit()  # Explicitly commit; otherwise rolls back on scope exit
 
     # Transaction with specific behavior
     with db.transaction(TransactionBehavior.immediate) as tx:
         _ = tx.execute("UPDATE accounts SET balance = balance - 100 WHERE name = 'Alice'")
         _ = tx.execute("UPDATE accounts SET balance = balance + 100 WHERE name = 'Bob'")
-        tx.commit()
+
+    # Call `tx.rollback()` to end a transaction without saving anything
+    with db.transaction() as tx:
+        _ = tx.execute("DELETE FROM accounts")
+        tx.rollback()
 ```
+
+A `with` block also commits when it ends by `return` or `break`. If it raises, the transaction is rolled
+back and the error carries on. If the commit itself fails, the transaction is rolled back and the commit's
+error is raised. Without `with`, a transaction is rolled back when dropped unless you call `commit()`.
+
+In a function that returns a value, Mojo requires a `return` after the `with` block even if the block always
+returns, because it assumes a `with` block can swallow errors. This one never does.
 
 ### Savepoints
 
@@ -402,10 +413,10 @@ def main() raises:
             sp.rollback()
             # Try again
             _ = sp.execute("INSERT INTO log VALUES (?1)", ["Safe step"])
-            sp.commit()
-
-        tx.commit()
 ```
+
+Savepoints follow the same rules, but `sp.rollback()` leaves the savepoint open: changes made after it are
+kept when the block ends.
 
 ### Handling Errors
 
@@ -420,7 +431,6 @@ union you can match on by itself:
 | `column` | `ColumnError` | `invalid_index`, `invalid_name`, `conversion`, `sqlite`, `function_unavailable` |
 | `query` | `QueryError` | `no_rows`, `more_than_one_row`, `execute_returned_results`, `changed_rows` |
 | `transform` | `RowTransformError` | A row transform or pragma callback raised |
-| `transaction` | `TransactionError` | `transaction_closed`, `savepoint_closed` |
 | `pragma` | `PragmaError` | `invalid_keyword`, `invalid_value` |
 | `from_sql` | `FromSQLError` | A value couldn't be converted to the requested type |
 | `function_unavailable` | `FunctionUnavailableError` | The loaded libsqlite3 lacks an optional function |
@@ -1072,7 +1082,7 @@ def main() raises:
     elif rc == SqliteResult.LOCKED:
         print("Deadlock detected, should roll back")
 
-    tx^.finish()
+    tx.rollback()
 ```
 
 > **Note:** `wait_for_unlock_notify` uses a `SpinWaiter` internally to block until the callback fires. If `sqlite3_unlock_notify` detects that blocking would cause a deadlock, it returns `SQLITE_LOCKED` immediately — in that case, the caller should roll back the current transaction.

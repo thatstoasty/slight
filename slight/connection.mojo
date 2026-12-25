@@ -970,9 +970,8 @@ struct Connection(Movable):
     ) raises SlightError -> Transaction[origin_of(self)]:
         """Begin a new transaction with the default behavior (DEFERRED).
 
-        The transaction defaults to rolling back when it is dropped. If you
-        want the transaction to commit, you must call `commit()` or
-        `set_delete_behavior(DeleteBehavior.COMMIT())`.
+        Used in a `with` block, it is committed when the block ends normally and rolled back if the
+        block raises. Otherwise it is rolled back when dropped, unless you call `commit()`.
 
         Args:
             behavior: The transaction behavior (DEFERRED, IMMEDIATE, or EXCLUSIVE).
@@ -981,19 +980,17 @@ struct Connection(Movable):
             A new Transaction object.
 
         Raises:
-            SqliteError: If the finish operation fails.
-            TransactionClosedUnexpectedlyError: If the delete behavior is set to PANIC, the Transaction is deinitialized, and it's not already finished.
+            SqliteError: If the transaction can't begin.
 
         #### Example:
 
         ```mojo
         from slight import Connection
 
-        def perform_queries(conn: Connection) raises:
-            var tx = conn.transaction()
-            _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-            _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
-            tx.commit()
+        def perform_queries(mut conn: Connection) raises:
+            with conn.transaction() as tx:
+                _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+                _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
         ```
         """
         return Transaction(Pointer(to=self), behavior.or_else(self._transaction_behavior))
@@ -1094,11 +1091,10 @@ struct Connection(Movable):
         return data.unsafe_bitcast[T]()
 
     def savepoint(mut self, name: Optional[String] = None) raises SlightError -> Savepoint[origin_of(self)]:
-        """Begin a new savepoint with the default behavior (DEFERRED).
+        """Begin a new savepoint.
 
-        The savepoint defaults to rolling back when it is dropped. If you want
-        the savepoint to commit, you must call `commit()` or
-        `set_delete_behavior(DeleteBehavior.COMMIT())`.
+        Used in a `with` block, it is committed when the block ends normally and rolled back if the
+        block raises. Otherwise it is rolled back when dropped, unless you call `commit()`.
 
         Args:
             name: The name of the savepoint. If None, an unnamed savepoint is created.
@@ -1114,11 +1110,10 @@ struct Connection(Movable):
         ```mojo
         from slight import Connection
 
-        def perform_queries(conn: Connection) raises:
-            var sp = conn.savepoint()
-            _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-            _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
-            sp.commit()
+        def perform_queries(mut conn: Connection) raises:
+            with conn.savepoint() as sp:
+                _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+                _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
         ```
         """
         if name:

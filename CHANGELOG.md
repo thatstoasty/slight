@@ -39,6 +39,19 @@ Requires Mojo 1.2.0.
 
 #### Breaking
 
+- **`with db.transaction() as tx:` and `with db.savepoint() as sp:` now commit when the block ends without an
+  error**, including by `return` or `break`. They used to roll back unless you called `commit()`. The compiler
+  can't find code that relied on this: check each `with` block that doesn't always commit, and add
+  `tx.rollback()` where it should save nothing. A block that raises is still rolled back, and a commit that
+  fails when the block ends is rolled back and raises its error. Transactions used without `with` still roll
+  back when dropped.
+- In a `with` block, `tx` and `sp` are now an `OpenTransaction` or `OpenSavepoint`, a handle with the same
+  methods. Mojo now also requires a `return` after such a block in a function that returns a value, even if the
+  block always returns.
+- `DeleteBehavior`, the `delete_behavior` field, and `Transaction.finish()`/`Savepoint.finish()` are removed. Use
+  a `with` block instead of `COMMIT`, `rollback()` or `commit()` instead of `finish()`, and
+  `execute_batch("BEGIN")` instead of `IGNORE`. `COMMIT` saved partial work when a block raised and hid a commit
+  that failed.
 - `one_row` on `Connection`, `Statement`, `Transaction` and `Savepoint` now raises
   `QueryReturnedMoreThanOneRowError` (`SlightError.query(.more_than_one_row)`) when the query returns more
   than one row, like rusqlite's `query_one`, instead of returning the first. `T` must also be `Deinitable`.
@@ -53,7 +66,6 @@ Requires Mojo 1.2.0.
     `index`, `to_sql`, `sqlite`, `function_unavailable`.
   - `column(ColumnError)`: `invalid_index`, `invalid_name`, `conversion`, `sqlite`, `function_unavailable`.
   - `query(QueryError)`: `no_rows`, `more_than_one_row`, `execute_returned_results`, `changed_rows`.
-  - `transaction(TransactionError)`: `transaction_closed`, `savepoint_closed`.
   - `pragma(PragmaError)`: `invalid_keyword`, `invalid_value`.
 
   Match through the levels, e.g. `case .prepare(.sql_input(e)):`. Methods that can only fail one way
