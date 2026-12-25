@@ -1,4 +1,4 @@
-from slight.sqlite3.api import SqliteLibrary, sqlite
+from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
 from slight.sqlite3.value import ResultDestructorFn, sqlite3_value
@@ -68,7 +68,6 @@ def sqlite3_prepare_v3(
     prepFlags: c_uint,
     ppStmt: MutPointer[Optional[MutPointer[sqlite3_stmt, _]], _],
     pzTail: MutPointer[ImmPointer[c_char, _], _],
-    lib: SqliteLibrary = SqliteLibrary(),
 ) -> c_int:
     """Compile an SQL statement into a prepared statement object (Version 3).
 
@@ -89,7 +88,6 @@ def sqlite3_prepare_v3(
         prepFlags: Flags controlling statement preparation.
         ppStmt: OUT: Compiled prepared statement object.
         pzTail: OUT: Pointer to unused portion of zSql (or None).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.
@@ -97,7 +95,7 @@ def sqlite3_prepare_v3(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_prepare_v3", c_int](db, zSql, nByte, prepFlags, ppStmt, pzTail)
     else:
-        return lib.get()._sqlite3_prepare_v3(db, zSql, nByte, prepFlags, ppStmt, pzTail)
+        return sqlite()._sqlite3_prepare_v3(db, zSql, nByte, prepFlags, ppStmt, pzTail)
 
 
 def sqlite3_sql(pStmt: ImmPointer[sqlite3_stmt, _]) -> Optional[ImmExternalPointer[c_char]]:
@@ -208,7 +206,6 @@ def sqlite3_bind_blob64(
     value: ImmPointer[NoneType, _],
     n: UInt64,
     destructor_callback: ResultDestructorFn,
-    lib: SqliteLibrary = SqliteLibrary(),
 ) -> c_int:
     """Binding Values To Prepared Statements - BLOB (64-bit).
 
@@ -223,7 +220,6 @@ def sqlite3_bind_blob64(
         value: Pointer to BLOB data.
         n: Size of BLOB in bytes (64-bit).
         destructor_callback: Function to call when SQLite is done with the BLOB.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.
@@ -231,12 +227,10 @@ def sqlite3_bind_blob64(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_bind_blob64", c_int](pStmt, idx, value, n, destructor_callback)
     else:
-        return lib.get()._sqlite3_bind_blob64(pStmt, idx, value, n, destructor_callback)
+        return sqlite()._sqlite3_bind_blob64(pStmt, idx, value, n, destructor_callback)
 
 
-def sqlite3_bind_double(
-    pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: Float64, lib: SqliteLibrary = SqliteLibrary()
-) -> c_int:
+def sqlite3_bind_double(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: Float64) -> c_int:
     """Binding Values To Prepared Statements - REAL.
 
     This routine binds a floating point value to a parameter in a prepared statement.
@@ -246,7 +240,6 @@ def sqlite3_bind_double(
         pStmt: Prepared statement.
         idx: Index of the parameter (1-based).
         value: The floating point value to bind.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.
@@ -254,12 +247,10 @@ def sqlite3_bind_double(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_bind_double", c_int](pStmt, idx, value)
     else:
-        return lib.get()._sqlite3_bind_double(pStmt, idx, value)
+        return sqlite()._sqlite3_bind_double(pStmt, idx, value)
 
 
-def sqlite3_bind_int64(
-    pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: Int64, lib: SqliteLibrary = SqliteLibrary()
-) -> c_int:
+def sqlite3_bind_int64(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, value: Int64) -> c_int:
     """Binding Values To Prepared Statements - INTEGER (64-bit).
 
     This routine binds a 64-bit signed integer value to a parameter in a
@@ -269,7 +260,6 @@ def sqlite3_bind_int64(
         pStmt: Prepared statement.
         idx: Index of the parameter (1-based).
         value: The 64-bit integer value to bind.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.
@@ -277,10 +267,10 @@ def sqlite3_bind_int64(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_bind_int64", c_int](pStmt, idx, value)
     else:
-        return lib.get()._sqlite3_bind_int64(pStmt, idx, value)
+        return sqlite()._sqlite3_bind_int64(pStmt, idx, value)
 
 
-def sqlite3_bind_null(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_bind_null(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int) -> c_int:
     """Binding Values To Prepared Statements - NULL.
 
     This routine binds a NULL value to a parameter in a prepared statement.
@@ -289,7 +279,6 @@ def sqlite3_bind_null(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, lib: Sqlit
     Args:
         pStmt: Prepared statement.
         idx: Index of the parameter (1-based).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.
@@ -297,7 +286,7 @@ def sqlite3_bind_null(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, lib: Sqlit
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_bind_null", c_int](pStmt, idx)
     else:
-        return lib.get()._sqlite3_bind_null(pStmt, idx)
+        return sqlite()._sqlite3_bind_null(pStmt, idx)
 
 
 def sqlite3_bind_text64(
@@ -307,7 +296,6 @@ def sqlite3_bind_text64(
     n: UInt64,
     encoding: c_uchar,
     destructor_callback: ResultDestructorFn,
-    lib: SqliteLibrary = SqliteLibrary(),
 ) -> c_int:
     """Binding Values To Prepared Statements - TEXT (64-bit).
 
@@ -324,7 +312,6 @@ def sqlite3_bind_text64(
         n: Length of text in bytes (64-bit).
         encoding: Text encoding (SQLITE_UTF8 or SQLITE_UTF16).
         destructor_callback: Function to call when SQLite is done with the text.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.
@@ -332,7 +319,7 @@ def sqlite3_bind_text64(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_bind_text64", c_int](pStmt, idx, value, n, destructor_callback, encoding)
     else:
-        return lib.get()._sqlite3_bind_text64(pStmt, idx, value, n, destructor_callback, encoding)
+        return sqlite()._sqlite3_bind_text64(pStmt, idx, value, n, destructor_callback, encoding)
 
 
 def sqlite3_bind_pointer(
@@ -405,7 +392,7 @@ def sqlite3_bind_zeroblob(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int, n: c_i
         return sqlite()._sqlite3_bind_zeroblob(pStmt, idx, n)
 
 
-def sqlite3_bind_parameter_count(pStmt: ImmPointer[sqlite3_stmt, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_bind_parameter_count(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
     """Return the number of parameters in a prepared statement.
 
     This function returns the number of SQL parameters in the prepared
@@ -414,7 +401,6 @@ def sqlite3_bind_parameter_count(pStmt: ImmPointer[sqlite3_stmt, _], lib: Sqlite
 
     Args:
         pStmt: Pointer to the prepared statement.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         The number of SQL parameters in the prepared statement.
@@ -422,7 +408,7 @@ def sqlite3_bind_parameter_count(pStmt: ImmPointer[sqlite3_stmt, _], lib: Sqlite
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_bind_parameter_count", c_int](pStmt)
     else:
-        return lib.get()._sqlite3_bind_parameter_count(pStmt)
+        return sqlite()._sqlite3_bind_parameter_count(pStmt)
 
 
 def sqlite3_bind_parameter_name(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int) -> Optional[ImmExternalPointer[c_char]]:
@@ -447,9 +433,7 @@ def sqlite3_bind_parameter_name(pStmt: MutPointer[sqlite3_stmt, _], idx: c_int) 
         return sqlite()._sqlite3_bind_parameter_name(pStmt, idx)
 
 
-def sqlite3_bind_parameter_index(
-    pStmt: ImmPointer[sqlite3_stmt, _], zName: ImmPointer[c_char, _], lib: SqliteLibrary = SqliteLibrary()
-) -> c_int:
+def sqlite3_bind_parameter_index(pStmt: ImmPointer[sqlite3_stmt, _], zName: ImmPointer[c_char, _]) -> c_int:
     """Index Of A Parameter With A Given Name.
 
     This routine returns the index of an SQL parameter given its name.
@@ -459,7 +443,6 @@ def sqlite3_bind_parameter_index(
     Args:
         pStmt: Pointer to the prepared statement.
         zName: Name of the parameter to find.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Index of the parameter (1-based), or 0 if not found.
@@ -467,10 +450,10 @@ def sqlite3_bind_parameter_index(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_bind_parameter_index", c_int](pStmt, zName)
     else:
-        return lib.get()._sqlite3_bind_parameter_index(pStmt, zName)
+        return sqlite()._sqlite3_bind_parameter_index(pStmt, zName)
 
 
-def sqlite3_clear_bindings(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_clear_bindings(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
     """Reset All Bindings On A Prepared Statement.
 
     Contrary to the intuition of many, sqlite3_reset() does not reset
@@ -479,7 +462,6 @@ def sqlite3_clear_bindings(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrar
 
     Args:
         pStmt: Prepared statement.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.
@@ -487,10 +469,10 @@ def sqlite3_clear_bindings(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrar
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_clear_bindings", c_int](pStmt)
     else:
-        return lib.get()._sqlite3_clear_bindings(pStmt)
+        return sqlite()._sqlite3_clear_bindings(pStmt)
 
 
-def sqlite3_column_count(pStmt: ImmPointer[sqlite3_stmt, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_column_count(pStmt: ImmPointer[sqlite3_stmt, _]) -> c_int:
     """Return the number of columns in a result set.
 
     This function returns the number of columns in the result set returned
@@ -499,7 +481,6 @@ def sqlite3_column_count(pStmt: ImmPointer[sqlite3_stmt, _], lib: SqliteLibrary 
 
     Args:
         pStmt: Pointer to the prepared statement.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         The number of columns in the result set.
@@ -507,12 +488,10 @@ def sqlite3_column_count(pStmt: ImmPointer[sqlite3_stmt, _], lib: SqliteLibrary 
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_count", c_int](pStmt)
     else:
-        return lib.get()._sqlite3_column_count(pStmt)
+        return sqlite()._sqlite3_column_count(pStmt)
 
 
-def sqlite3_column_name(
-    pStmt: ImmPointer[sqlite3_stmt, _], N: c_int, lib: SqliteLibrary = SqliteLibrary()
-) -> Optional[ImmExternalPointer[c_char]]:
+def sqlite3_column_name(pStmt: ImmPointer[sqlite3_stmt, _], N: c_int) -> Optional[ImmExternalPointer[c_char]]:
     """Column Names In A Result Set.
 
     This routine returns the name assigned to a particular column in the
@@ -523,7 +502,6 @@ def sqlite3_column_name(
     Args:
         pStmt: Pointer to the prepared statement.
         N: Index of the column (0-based).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Pointer to the column name.
@@ -531,7 +509,7 @@ def sqlite3_column_name(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_name", Optional[ImmExternalPointer[c_char]]](pStmt, N)
     else:
-        return lib.get()._sqlite3_column_name(pStmt, N)
+        return sqlite()._sqlite3_column_name(pStmt, N)
 
 
 def sqlite3_column_database_name(
@@ -654,7 +632,7 @@ def sqlite3_column_decltype(
         return func(pStmt, idx)
 
 
-def sqlite3_step(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_step(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
     """Execute a prepared statement.
 
     This function is used to evaluate a prepared statement that has been
@@ -667,7 +645,6 @@ def sqlite3_step(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = Sqlite
 
     Args:
         pStmt: Pointer to the prepared statement to execute.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_ROW if a row is ready, SQLITE_DONE if execution is complete,
@@ -676,12 +653,10 @@ def sqlite3_step(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = Sqlite
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_step", c_int](pStmt)
     else:
-        return lib.get()._sqlite3_step(pStmt)
+        return sqlite()._sqlite3_step(pStmt)
 
 
-def sqlite3_column_blob(
-    pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: SqliteLibrary = SqliteLibrary()
-) -> Optional[ImmExternalPointer[NoneType]]:
+def sqlite3_column_blob(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Optional[ImmExternalPointer[NoneType]]:
     """Result Values From A Query - BLOB.
 
     These routines return information about a single column of the current
@@ -691,7 +666,6 @@ def sqlite3_column_blob(
     Args:
         pStmt: Prepared statement being evaluated.
         iCol: Index of the column (leftmost column is 0).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Pointer to the BLOB data, or None if the column is NULL.
@@ -699,12 +673,10 @@ def sqlite3_column_blob(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_blob", Optional[ImmExternalPointer[NoneType]]](pStmt, iCol)
     else:
-        return lib.get()._sqlite3_column_blob(pStmt, iCol)
+        return sqlite()._sqlite3_column_blob(pStmt, iCol)
 
 
-def sqlite3_column_double(
-    pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: SqliteLibrary = SqliteLibrary()
-) -> Float64:
+def sqlite3_column_double(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Float64:
     """Result Values From A Query - REAL.
 
     This routine returns the value of the specified column as a floating
@@ -714,7 +686,6 @@ def sqlite3_column_double(
     Args:
         pStmt: Prepared statement being evaluated.
         iCol: Index of the column (leftmost column is 0).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         The column value as a double precision floating point number.
@@ -722,12 +693,10 @@ def sqlite3_column_double(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_double", Float64](pStmt, iCol)
     else:
-        return lib.get()._sqlite3_column_double(pStmt, iCol)
+        return sqlite()._sqlite3_column_double(pStmt, iCol)
 
 
-def sqlite3_column_int64(
-    pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: SqliteLibrary = SqliteLibrary()
-) -> Int64:
+def sqlite3_column_int64(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Int64:
     """Result Values From A Query - INTEGER (64-bit).
 
     This routine returns the value of the specified column as a 64-bit
@@ -737,7 +706,6 @@ def sqlite3_column_int64(
     Args:
         pStmt: Prepared statement being evaluated.
         iCol: Index of the column (leftmost column is 0).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         The column value as a 64-bit signed integer.
@@ -745,12 +713,10 @@ def sqlite3_column_int64(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_int64", Int64](pStmt, iCol)
     else:
-        return lib.get()._sqlite3_column_int64(pStmt, iCol)
+        return sqlite()._sqlite3_column_int64(pStmt, iCol)
 
 
-def sqlite3_column_text(
-    pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: SqliteLibrary = SqliteLibrary()
-) -> Optional[ImmExternalPointer[c_uchar]]:
+def sqlite3_column_text(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> Optional[ImmExternalPointer[c_uchar]]:
     """Retrieve column data as UTF-8 text.
 
     This function returns the value of the specified column as a UTF-8
@@ -760,7 +726,6 @@ def sqlite3_column_text(
     Args:
         pStmt: Pointer to the prepared statement.
         iCol: Index of the column (0-based).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Pointer to the UTF-8 encoded text value of the column.
@@ -768,7 +733,7 @@ def sqlite3_column_text(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_text", Optional[ImmExternalPointer[c_uchar]]](pStmt, iCol)
     else:
-        return lib.get()._sqlite3_column_text(pStmt, iCol)
+        return sqlite()._sqlite3_column_text(pStmt, iCol)
 
 
 def sqlite3_column_value(
@@ -794,9 +759,7 @@ def sqlite3_column_value(
         return sqlite()._sqlite3_column_value(pStmt, iCol)
 
 
-def sqlite3_column_bytes(
-    pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: SqliteLibrary = SqliteLibrary()
-) -> c_int:
+def sqlite3_column_bytes(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> c_int:
     """Size Of A BLOB Or TEXT Result In Bytes.
 
     This routine returns the number of bytes in a BLOB or TEXT result.
@@ -807,7 +770,6 @@ def sqlite3_column_bytes(
     Args:
         pStmt: Prepared statement being evaluated.
         iCol: Index of the column (leftmost column is 0).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Number of bytes in the BLOB or TEXT value or 0 if the column is NULL.
@@ -815,10 +777,10 @@ def sqlite3_column_bytes(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_bytes", c_int](pStmt, iCol)
     else:
-        return lib.get()._sqlite3_column_bytes(pStmt, iCol)
+        return sqlite()._sqlite3_column_bytes(pStmt, iCol)
 
 
-def sqlite3_column_type(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_column_type(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int) -> c_int:
     """Datatype Code For The Initial Data Type Of A Result Column.
 
     This routine returns one of SQLITE_INTEGER, SQLITE_FLOAT, SQLITE_TEXT,
@@ -829,7 +791,6 @@ def sqlite3_column_type(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: Sq
     Args:
         pStmt: Prepared statement being evaluated.
         iCol: Index of the column (leftmost column is 0).
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Datatype code (SQLITE_INTEGER, SQLITE_FLOAT, SQLITE_TEXT, SQLITE_BLOB, or SQLITE_NULL).
@@ -837,10 +798,10 @@ def sqlite3_column_type(pStmt: ImmPointer[sqlite3_stmt, _], iCol: c_int, lib: Sq
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_column_type", c_int](pStmt, iCol)
     else:
-        return lib.get()._sqlite3_column_type(pStmt, iCol)
+        return sqlite()._sqlite3_column_type(pStmt, iCol)
 
 
-def sqlite3_finalize(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_finalize(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
     """Finalize a prepared statement.
 
     This function is used to delete a prepared statement. If the most recent
@@ -850,7 +811,6 @@ def sqlite3_finalize(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = Sq
 
     Args:
         pStmt: Pointer to the prepared statement to finalize.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code if the statement failed.
@@ -858,10 +818,10 @@ def sqlite3_finalize(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = Sq
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_finalize", c_int](pStmt)
     else:
-        return lib.get()._sqlite3_finalize(pStmt)
+        return sqlite()._sqlite3_finalize(pStmt)
 
 
-def sqlite3_reset(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
+def sqlite3_reset(pStmt: MutPointer[sqlite3_stmt, _]) -> c_int:
     """Reset a prepared statement.
 
     This function resets a prepared statement back to its initial state,
@@ -871,7 +831,6 @@ def sqlite3_reset(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = Sqlit
 
     Args:
         pStmt: Pointer to the prepared statement to reset.
-        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         SQLITE_OK on success, or an error code if an error occurred during
@@ -880,7 +839,7 @@ def sqlite3_reset(pStmt: MutPointer[sqlite3_stmt, _], lib: SqliteLibrary = Sqlit
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_reset", c_int](pStmt)
     else:
-        return lib.get()._sqlite3_reset(pStmt)
+        return sqlite()._sqlite3_reset(pStmt)
 
 
 def sqlite3_expired(pStmt: Optional[MutPointer[sqlite3_stmt, _]]) raises FunctionUnavailableError -> c_int:

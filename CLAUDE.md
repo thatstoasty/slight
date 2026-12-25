@@ -44,7 +44,7 @@ CI: `.github/workflows/test.yml` runs `cabi_check`, `tests`, `test_readme_exampl
 ```
 slight/sqlite3/types.mojo    FFI typedefs (Imm/MutExternalPointer, _NULL_PTR), SQLITE_LINK_STATIC, FunctionUnavailableError, variadic + _c_fn_ptr helpers
 slight/sqlite3/handle.mojo   `sqlite3_handle`: dlopens libsqlite3 and caches every function pointer (dynamic mode only)
-slight/sqlite3/api.mojo      `sqlite()`: lazily-initialized process-global `sqlite3_handle`; `SqliteLibrary`: a saved pointer to it for hot paths
+slight/sqlite3/api.mojo      `sqlite()`: lazily-initialized process-global `sqlite3_handle`
 slight/sqlite3/<area>.mojo   one free function per C API, plus that area's opaque types and constants
                              (db, statement, context, value, session, vtab, hooks, ...); the only code that calls C
         ↓
@@ -92,8 +92,6 @@ Every C call lives in a free function in `slight/sqlite3/*.mojo`, and each one b
 - **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run test_static` (`scripts/test_static.sh`), which builds each test; `scripts/download_sqlite_amalgamation.py` (`pixi run download_sqlite <version>`) fetches the amalgamation and `scripts/build_static_sqlite.py` (`pixi run build_static`) builds the archive; its compile options default to conda-forge's and are changed with `-D`/`-U`/`--no-defaults`. Both skip work whose output already exists (`build_static --force` rebuilds).
 
 When adding a C API wrapper, add both branches: the `sqlite3_handle` field + `_resolve`/`_try_resolve` for dynamic, and the `external_call` for static.
-
-`sqlite()` is a global table lookup costing about 8ns, more than many of the C calls. Wrappers called per row, per column, per parameter or per SQL function call therefore take a trailing `lib: SqliteLibrary = SqliteLibrary()` and use `lib.get()` instead of `sqlite()`. `RawStatement`, `InnerConnection` and `Context` call `SqliteLibrary.load()` once and pass it as `lib=self._lib`. The default is empty and falls back to `sqlite()`, so other callers can leave it out.
 
 `external_call` declares one C prototype per symbol, so every static call to a symbol must pass the same argument types. Passing a callback (a thin `abi("C")` function) in one call and `_NULL_PTR` in another fails with "existing function with conflicting signature"; wrap the callback in `_c_fn_ptr(...)` (`types.mojo`) so both are `Optional[MutExternalPointer[NoneType]]`.
 

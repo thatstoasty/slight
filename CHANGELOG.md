@@ -13,9 +13,6 @@ Requires Mojo 1.2.0.
 
 ### Changed
 
-- Statements, connections and SQL function contexts look the loaded library up once instead of on every C
-  call, which roughly halves the time to scan rows when SQLite's mutexes are off (`OpenFlag.NO_MUTEX`) and
-  cuts it by about a third otherwise. Statically linked builds never had this cost.
 - Preparing SQL that fails at a known position (e.g. a syntax error or unknown column) now raises
   `PrepareError.sql_input(SQLInputError)` with the offset, instead of a plain SQLite error.
   `SQLInputError.error` is now the `SqliteError` and `offset` an `Int`. `execute_batch` still
