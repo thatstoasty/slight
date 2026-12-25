@@ -21,7 +21,18 @@ preview = ["pixi-build"]
 tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_tests && ./build/run_tests"
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
 examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension"] }
-examples_top_level = "sh -c 'find examples -maxdepth 1 -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
+# Runs every example even if one fails, then exits 1 and names the ones that did.
+examples_top_level = """sh -c '
+failed=""
+for f in examples/*.mojo; do
+  echo "== $f"
+  mojo -D ASSERT=all -I . "$f" || failed="$failed $f"
+done
+if [ -n "$failed" ]; then
+  echo "Failed examples:$failed" >&2
+  exit 1
+fi
+'"""
 
 # The subfolders are their own pixi projects that read files next to main.mojo, so run them from there.
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
