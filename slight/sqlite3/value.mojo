@@ -1,4 +1,4 @@
-from slight.sqlite3.api import sqlite
+from slight.sqlite3.api import SqliteLibrary, sqlite
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
 from std.ffi import c_char, c_int, c_uchar, c_uint, external_call
 
@@ -77,7 +77,9 @@ the near future and that SQLite should make its own private copy of
 the content before returning."""
 
 
-def sqlite3_value_blob(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExternalPointer[NoneType]]:
+def sqlite3_value_blob(
+    value: MutPointer[sqlite3_value, _], lib: SqliteLibrary = SqliteLibrary()
+) -> Optional[ImmExternalPointer[NoneType]]:
     """Obtaining SQL Values - BLOB.
 
     This routine extracts a BLOB value from an sqlite3_value object.
@@ -87,6 +89,7 @@ def sqlite3_value_blob(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExter
 
     Args:
         value: Pointer to the sqlite3_value object.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Pointer to the BLOB data or None if the value is not a BLOB or an OOM error occurred.
@@ -94,16 +97,17 @@ def sqlite3_value_blob(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExter
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_value_blob", Optional[ImmExternalPointer[NoneType]]](value)
     else:
-        return sqlite()._sqlite3_value_blob(value)
+        return lib.get()._sqlite3_value_blob(value)
 
 
-def sqlite3_value_double(value: MutPointer[sqlite3_value, _]) -> Float64:
+def sqlite3_value_double(value: MutPointer[sqlite3_value, _], lib: SqliteLibrary = SqliteLibrary()) -> Float64:
     """Obtaining SQL Values - REAL.
 
     This routine extracts a floating point value from an sqlite3_value object.
 
     Args:
         value: Pointer to the sqlite3_value object.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         The value as a double precision floating point number.
@@ -111,16 +115,17 @@ def sqlite3_value_double(value: MutPointer[sqlite3_value, _]) -> Float64:
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_value_double", Float64](value)
     else:
-        return sqlite()._sqlite3_value_double(value)
+        return lib.get()._sqlite3_value_double(value)
 
 
-def sqlite3_value_int64(value: MutPointer[sqlite3_value, _]) -> Int64:
+def sqlite3_value_int64(value: MutPointer[sqlite3_value, _], lib: SqliteLibrary = SqliteLibrary()) -> Int64:
     """Obtaining SQL Values - INTEGER (64-bit).
 
     This routine extracts a 64-bit signed integer value from an sqlite3_value object.
 
     Args:
         value: Pointer to the sqlite3_value object.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         The value as a 64-bit signed integer.
@@ -128,7 +133,7 @@ def sqlite3_value_int64(value: MutPointer[sqlite3_value, _]) -> Int64:
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_value_int64", Int64](value)
     else:
-        return sqlite()._sqlite3_value_int64(value)
+        return lib.get()._sqlite3_value_int64(value)
 
 
 def sqlite3_value_pointer(
@@ -160,13 +165,16 @@ def sqlite3_value_pointer(
         return func(value, typeStr.unsafe_origin_cast[ImmUntrackedOrigin]())
 
 
-def sqlite3_value_text(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExternalPointer[c_uchar]]:
+def sqlite3_value_text(
+    value: MutPointer[sqlite3_value, _], lib: SqliteLibrary = SqliteLibrary()
+) -> Optional[ImmExternalPointer[c_uchar]]:
     """Obtaining SQL Values - TEXT.
 
     This routine extracts a UTF-8 text value from an sqlite3_value object.
 
     Args:
         value: Pointer to the sqlite3_value object.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Pointer to the UTF-8 encoded text or None if the value is not text or an OOM error occurred.
@@ -174,16 +182,17 @@ def sqlite3_value_text(value: MutPointer[sqlite3_value, _]) -> Optional[ImmExter
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_value_text", Optional[ImmExternalPointer[c_uchar]]](value)
     else:
-        return sqlite()._sqlite3_value_text(value)
+        return lib.get()._sqlite3_value_text(value)
 
 
-def sqlite3_value_bytes(value: MutPointer[sqlite3_value, _]) -> c_int:
+def sqlite3_value_bytes(value: MutPointer[sqlite3_value, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
     """Size Of A BLOB Or TEXT Value In Bytes.
 
     This routine returns the number of bytes in a BLOB or TEXT value.
 
     Args:
         value: Pointer to the sqlite3_value object.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Number of bytes in the value.
@@ -191,10 +200,10 @@ def sqlite3_value_bytes(value: MutPointer[sqlite3_value, _]) -> c_int:
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_value_bytes", c_int](value)
     else:
-        return sqlite()._sqlite3_value_bytes(value)
+        return lib.get()._sqlite3_value_bytes(value)
 
 
-def sqlite3_value_type(value: MutPointer[sqlite3_value, _]) -> c_int:
+def sqlite3_value_type(value: MutPointer[sqlite3_value, _], lib: SqliteLibrary = SqliteLibrary()) -> c_int:
     """Datatype Code For An sqlite3_value.
 
     This routine returns one of SQLITE_INTEGER, SQLITE_FLOAT, SQLITE_TEXT,
@@ -202,6 +211,7 @@ def sqlite3_value_type(value: MutPointer[sqlite3_value, _]) -> c_int:
 
     Args:
         value: Pointer to the sqlite3_value object.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Datatype code.
@@ -209,7 +219,7 @@ def sqlite3_value_type(value: MutPointer[sqlite3_value, _]) -> c_int:
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_value_type", c_int](value)
     else:
-        return sqlite()._sqlite3_value_type(value)
+        return lib.get()._sqlite3_value_type(value)
 
 
 def sqlite3_value_nochange(value: MutPointer[sqlite3_value, _]) raises FunctionUnavailableError -> c_int:

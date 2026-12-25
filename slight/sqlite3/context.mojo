@@ -1,4 +1,4 @@
-from slight.sqlite3.api import sqlite
+from slight.sqlite3.api import SqliteLibrary, sqlite
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
 from slight.sqlite3.value import ResultDestructorFn, sqlite3_value
@@ -45,7 +45,9 @@ def sqlite3_aggregate_count(ctx: MutPointer[sqlite3_context, _]) raises Function
 
 
 def sqlite3_aggregate_context(
-    ctx: MutPointer[sqlite3_context, _], nBytes: c_int
+    ctx: MutPointer[sqlite3_context, _],
+    nBytes: c_int,
+    lib: SqliteLibrary = SqliteLibrary(),
 ) -> Optional[MutExternalPointer[NoneType]]:
     """Aggregate Function Context.
 
@@ -61,6 +63,7 @@ def sqlite3_aggregate_context(
     Args:
         ctx: SQL function context pointer.
         nBytes: Number of bytes of memory to allocate on first call.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Pointer to aggregate context memory, or None if allocation fails.
@@ -68,10 +71,12 @@ def sqlite3_aggregate_context(
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_aggregate_context", Optional[MutExternalPointer[NoneType]]](ctx, nBytes)
     else:
-        return sqlite()._sqlite3_aggregate_context(ctx, nBytes)
+        return lib.get()._sqlite3_aggregate_context(ctx, nBytes)
 
 
-def sqlite3_user_data(ctx: ImmPointer[sqlite3_context, _]) -> Optional[MutExternalPointer[NoneType]]:
+def sqlite3_user_data(
+    ctx: ImmPointer[sqlite3_context, _], lib: SqliteLibrary = SqliteLibrary()
+) -> Optional[MutExternalPointer[NoneType]]:
     """User Data For Functions.
 
     This routine returns a copy of the pointer that was the pUserData parameter
@@ -84,6 +89,7 @@ def sqlite3_user_data(ctx: ImmPointer[sqlite3_context, _]) -> Optional[MutExtern
 
     Args:
         ctx: SQL function context pointer.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         User data pointer that was passed during function creation, or None if no user data was set.
@@ -91,7 +97,7 @@ def sqlite3_user_data(ctx: ImmPointer[sqlite3_context, _]) -> Optional[MutExtern
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_user_data", Optional[MutExternalPointer[NoneType]]](ctx)
     else:
-        return sqlite()._sqlite3_user_data(ctx)
+        return lib.get()._sqlite3_user_data(ctx)
 
 
 def sqlite3_context_db_handle(ctx: MutPointer[sqlite3_context, _]) -> Optional[MutExternalPointer[sqlite3_connection]]:
@@ -170,6 +176,7 @@ def sqlite3_result_blob64(
     value: ImmPointer[NoneType, _],
     n: UInt64,
     destructor_callback: ResultDestructorFn,
+    lib: SqliteLibrary = SqliteLibrary(),
 ):
     """Setting The Result Of An SQL Function - BLOB (64-bit).
 
@@ -183,14 +190,15 @@ def sqlite3_result_blob64(
         value: Pointer to BLOB data.
         n: Size of BLOB in bytes (64-bit).
         destructor_callback: Function to call when SQLite is done with the BLOB.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
     """
     comptime if SQLITE_LINK_STATIC:
         external_call["sqlite3_result_blob64", NoneType](ctx, value, n, destructor_callback)
     else:
-        sqlite()._sqlite3_result_blob64(ctx, value, n, destructor_callback)
+        lib.get()._sqlite3_result_blob64(ctx, value, n, destructor_callback)
 
 
-def sqlite3_result_double(ctx: MutPointer[sqlite3_context, _], value: Float64):
+def sqlite3_result_double(ctx: MutPointer[sqlite3_context, _], value: Float64, lib: SqliteLibrary = SqliteLibrary()):
     """Setting The Result Of An SQL Function - REAL.
 
     This routine sets the result of an application-defined SQL function to
@@ -199,14 +207,17 @@ def sqlite3_result_double(ctx: MutPointer[sqlite3_context, _], value: Float64):
     Args:
         ctx: SQL function context pointer.
         value: The floating point value to return.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
     """
     comptime if SQLITE_LINK_STATIC:
         external_call["sqlite3_result_double", NoneType](ctx, value)
     else:
-        sqlite()._sqlite3_result_double(ctx, value)
+        lib.get()._sqlite3_result_double(ctx, value)
 
 
-def sqlite3_result_error(ctx: MutPointer[sqlite3_context, _], msg: ImmPointer[c_char, _], n: c_int):
+def sqlite3_result_error(
+    ctx: MutPointer[sqlite3_context, _], msg: ImmPointer[c_char, _], n: c_int, lib: SqliteLibrary = SqliteLibrary()
+):
     """Setting The Result Of An SQL Function - Error.
 
     This routine causes the SQL function to terminate with an error. The
@@ -218,11 +229,12 @@ def sqlite3_result_error(ctx: MutPointer[sqlite3_context, _], msg: ImmPointer[c_
         ctx: SQL function context pointer.
         msg: Error message text (UTF-8).
         n: Length of error message in bytes, or -1 for None-terminated.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
     """
     comptime if SQLITE_LINK_STATIC:
         external_call["sqlite3_result_error", NoneType](ctx, msg, n)
     else:
-        sqlite()._sqlite3_result_error(ctx, msg, n)
+        lib.get()._sqlite3_result_error(ctx, msg, n)
 
 
 def sqlite3_result_error_toobig(ctx: MutPointer[sqlite3_context, _]):
@@ -272,7 +284,7 @@ def sqlite3_result_error_code(ctx: MutPointer[sqlite3_context, _], code: c_int):
         sqlite()._sqlite3_result_error_code(ctx, code)
 
 
-def sqlite3_result_int64(ctx: MutPointer[sqlite3_context, _], value: Int64):
+def sqlite3_result_int64(ctx: MutPointer[sqlite3_context, _], value: Int64, lib: SqliteLibrary = SqliteLibrary()):
     """Setting The Result Of An SQL Function - INTEGER (64-bit).
 
     This routine sets the result of an application-defined SQL function to
@@ -281,14 +293,15 @@ def sqlite3_result_int64(ctx: MutPointer[sqlite3_context, _], value: Int64):
     Args:
         ctx: SQL function context pointer.
         value: The 64-bit integer value to return.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
     """
     comptime if SQLITE_LINK_STATIC:
         external_call["sqlite3_result_int64", NoneType](ctx, value)
     else:
-        sqlite()._sqlite3_result_int64(ctx, value)
+        lib.get()._sqlite3_result_int64(ctx, value)
 
 
-def sqlite3_result_null(ctx: MutPointer[sqlite3_context, _]):
+def sqlite3_result_null(ctx: MutPointer[sqlite3_context, _], lib: SqliteLibrary = SqliteLibrary()):
     """Setting The Result Of An SQL Function - NULL.
 
     This routine sets the result of an application-defined SQL function to
@@ -296,11 +309,12 @@ def sqlite3_result_null(ctx: MutPointer[sqlite3_context, _]):
 
     Args:
         ctx: SQL function context pointer.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
     """
     comptime if SQLITE_LINK_STATIC:
         external_call["sqlite3_result_null", NoneType](ctx)
     else:
-        sqlite()._sqlite3_result_null(ctx)
+        lib.get()._sqlite3_result_null(ctx)
 
 
 def sqlite3_result_text64(
@@ -309,6 +323,7 @@ def sqlite3_result_text64(
     n: UInt64,
     encoding: c_uchar,
     destructor_callback: ResultDestructorFn,
+    lib: SqliteLibrary = SqliteLibrary(),
 ):
     """Setting The Result Of An SQL Function - TEXT (64-bit).
 
@@ -327,14 +342,17 @@ def sqlite3_result_text64(
         n: Length of text in bytes (64-bit).
         encoding: Text encoding (SQLITE_UTF8 or SQLITE_UTF16).
         destructor_callback: Function to call when SQLite is done with the text.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
     """
     comptime if SQLITE_LINK_STATIC:
         external_call["sqlite3_result_text64", NoneType](ctx, value, n, destructor_callback, encoding)
     else:
-        sqlite()._sqlite3_result_text64(ctx, value, n, destructor_callback, encoding)
+        lib.get()._sqlite3_result_text64(ctx, value, n, destructor_callback, encoding)
 
 
-def sqlite3_result_value(ctx: MutPointer[sqlite3_context, _], value: MutPointer[sqlite3_value, _]):
+def sqlite3_result_value(
+    ctx: MutPointer[sqlite3_context, _], value: MutPointer[sqlite3_value, _], lib: SqliteLibrary = SqliteLibrary()
+):
     """Setting The Result Of An SQL Function - Value Copy.
 
     This routine sets the result of an application-defined SQL function to
@@ -345,11 +363,12 @@ def sqlite3_result_value(ctx: MutPointer[sqlite3_context, _], value: MutPointer[
     Args:
         ctx: SQL function context pointer.
         value: Value object to copy as the result.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
     """
     comptime if SQLITE_LINK_STATIC:
         external_call["sqlite3_result_value", NoneType](ctx, value)
     else:
-        sqlite()._sqlite3_result_value(ctx, value)
+        lib.get()._sqlite3_result_value(ctx, value)
 
 
 def sqlite3_result_pointer(

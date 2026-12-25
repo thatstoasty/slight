@@ -1,4 +1,4 @@
-from slight.sqlite3.api import sqlite
+from slight.sqlite3.api import SqliteLibrary, sqlite
 from slight.sqlite3.statement import sqlite3_stmt
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
 from slight.sqlite3.value import ResultDestructorFn
@@ -64,7 +64,7 @@ def sqlite3_close(connection: MutPointer[sqlite3_connection, _]) -> c_int:
         return sqlite()._sqlite3_close(connection)
 
 
-def sqlite3_last_insert_rowid(db: ImmPointer[sqlite3_connection, _]) -> Int64:
+def sqlite3_last_insert_rowid(db: ImmPointer[sqlite3_connection, _], lib: SqliteLibrary = SqliteLibrary()) -> Int64:
     """Last Insert Rowid.
 
     Each entry in most SQLite tables has a unique 64-bit signed integer key
@@ -74,6 +74,7 @@ def sqlite3_last_insert_rowid(db: ImmPointer[sqlite3_connection, _]) -> Int64:
 
     Args:
         db: Database connection handle.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         The rowid of the most recent INSERT, or 0 if no INSERTs have been performed.
@@ -81,7 +82,7 @@ def sqlite3_last_insert_rowid(db: ImmPointer[sqlite3_connection, _]) -> Int64:
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_last_insert_rowid", Int64](db)
     else:
-        return sqlite()._sqlite3_last_insert_rowid(db)
+        return lib.get()._sqlite3_last_insert_rowid(db)
 
 
 def sqlite3_changes(db: MutPointer[sqlite3_connection, _]) -> c_int:
@@ -103,7 +104,7 @@ def sqlite3_changes(db: MutPointer[sqlite3_connection, _]) -> c_int:
         return sqlite()._sqlite3_changes(db)
 
 
-def sqlite3_changes64(db: ImmPointer[sqlite3_connection, _]) -> Int64:
+def sqlite3_changes64(db: ImmPointer[sqlite3_connection, _], lib: SqliteLibrary = SqliteLibrary()) -> Int64:
     """Count The Number of Rows Modified (64-bit).
 
     This function works the same as sqlite3_changes() except that it
@@ -118,6 +119,7 @@ def sqlite3_changes64(db: ImmPointer[sqlite3_connection, _]) -> Int64:
 
     Args:
         db: Database connection handle.
+        lib: The loaded library, if the caller has it, to skip the global lookup.
 
     Returns:
         Number of rows changed by the most recent INSERT, UPDATE, or DELETE
@@ -126,7 +128,7 @@ def sqlite3_changes64(db: ImmPointer[sqlite3_connection, _]) -> Int64:
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_changes64", Int64](db)
     else:
-        return sqlite()._sqlite3_changes64(db)
+        return lib.get()._sqlite3_changes64(db)
 
 
 def sqlite3_total_changes(db: MutPointer[sqlite3_connection, _]) -> c_int:

@@ -2,6 +2,7 @@
 from slight.enums import DataType, StatementIsExplain, TextEncoding
 from slight.error import SqliteError, decode_error
 from slight.result import SqliteResult
+from slight.sqlite3.api import SqliteLibrary
 from slight.sqlite3.result import sqlite3_errcode
 from slight.sqlite3.statement import (
     sqlite3_bind_blob64,
@@ -52,6 +53,8 @@ struct RawStatement(
 
     var stmt: MutExternalPointer[sqlite3_stmt]
     """A pointer to the `sqlite3_stmt` that represents this statement."""
+    var _lib: SqliteLibrary
+    """The loaded library, kept so that stepping and reading columns skip the global lookup."""
     var generation: UInt64
     """Counts every `step()` and `reset()`.
 
@@ -66,6 +69,7 @@ struct RawStatement(
             stmt: The prepared statement to take ownership of.
         """
         self.stmt = stmt
+        self._lib = SqliteLibrary.load()
         self.generation = 0
 
     def unsafe_ptr[
@@ -95,7 +99,7 @@ struct RawStatement(
         Returns:
             The value of the specified column as a 64-bit integer.
         """
-        return sqlite3_column_int64(self.unsafe_ptr(), c_int(idx))
+        return sqlite3_column_int64(self.unsafe_ptr(), c_int(idx), lib=self._lib)
 
     def column_double(self, idx: UInt) -> Float64:
         """Returns the value of the specified column as a double-precision float.
@@ -106,7 +110,7 @@ struct RawStatement(
         Returns:
             The value of the specified column as a Float64.
         """
-        return sqlite3_column_double(self.unsafe_ptr(), c_int(idx))
+        return sqlite3_column_double(self.unsafe_ptr(), c_int(idx), lib=self._lib)
 
     def _column_data_error(self, idx: UInt) -> SqliteError:
         """Returns the error for a column whose text or blob data SQLite did not return.
@@ -156,11 +160,11 @@ struct RawStatement(
             SqliteError: `SQLITE_MISMATCH` if the column is NULL, or the connection's error
                 (normally `SQLITE_NOMEM`) if SQLite could not produce the text.
         """
-        guard case .some(text) = sqlite3_column_text(self.unsafe_ptr(), c_int(idx)) else:
+        guard case .some(text) = sqlite3_column_text(self.unsafe_ptr(), c_int(idx), lib=self._lib) else:
             raise self._column_data_error(idx)
 
         # Size by `sqlite3_column_bytes` (called after `sqlite3_column_text`), not `strlen`, so NUL bytes are kept.
-        var n = sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx))
+        var n = sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx), lib=self._lib)
         return StringSpan(
             unsafe_from_utf8=Span(
                 unsafe_ptr=text.unsafe_bitcast[Byte]().unsafe_origin_cast[origin_of(self)](), length=Int(max(n, 0))
@@ -185,17 +189,17 @@ struct RawStatement(
                 (normally `SQLITE_NOMEM`) if SQLite could not produce the bytes, or
                 `SQLITE_INTERNAL` if SQLite reports a negative length.
         """
-        guard case .some(ptr) = sqlite3_column_blob(self.unsafe_ptr(), c_int(idx)) else:
+        guard case .some(ptr) = sqlite3_column_blob(self.unsafe_ptr(), c_int(idx), lib=self._lib) else:
             # SQLite returns a NULL pointer for any zero-length value (an empty BLOB, or empty
             # TEXT read as bytes). Otherwise the column is NULL or SQLite ran out of memory.
             if (
                 DataType(self.column_type(idx)) != DataType.null
-                and sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx)) == 0
+                and sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx), lib=self._lib) == 0
             ):
                 return Span[Byte, origin_of(self)]()
             raise self._column_data_error(idx)
 
-        var length = sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx))
+        var length = sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx), lib=self._lib)
         if length < 0:
             raise SqliteError(SqliteResult.INTERNAL, String(t"column {idx} has a negative length: {length}"))
 
@@ -212,7 +216,7 @@ struct RawStatement(
         Returns:
             The SQLite data type constant for the column.
         """
-        return sqlite3_column_type(self.unsafe_ptr(), c_int(idx))
+        return sqlite3_column_type(self.unsafe_ptr(), c_int(idx), lib=self._lib)
 
     def column_count(self) -> Int32:
         """Returns the number of columns in the result set.
@@ -220,7 +224,7 @@ struct RawStatement(
         Returns:
             The number of columns returned by the prepared statement.
         """
-        return sqlite3_column_count(self.unsafe_ptr())
+        return sqlite3_column_count(self.unsafe_ptr(), lib=self._lib)
 
     def bind_parameter_index(self, mut name: String) -> Optional[UInt]:
         """Returns the index of the parameter with the given name.
@@ -231,7 +235,7 @@ struct RawStatement(
         Returns:
             The 1-based index of the parameter, or 0 if not found.
         """
-        var result = sqlite3_bind_parameter_index(self.unsafe_ptr(), name.as_c_string_span().ptr())
+        var result = sqlite3_bind_parameter_index(self.unsafe_ptr(), name.as_c_string_span().ptr(), lib=self._lib)
         if result == 0:
             return None
 
@@ -243,7 +247,7 @@ struct RawStatement(
         Returns:
             The number of SQL parameters (?, ?NNN, :VVV, @VVV, $VVV) in the statement.
         """
-        return sqlite3_bind_parameter_count(self.unsafe_ptr())
+        return sqlite3_bind_parameter_count(self.unsafe_ptr(), lib=self._lib)
 
     def bind_null(mut self, index: UInt) -> SqliteResult:
         """Binds a NULL value to the specified parameter.
@@ -254,7 +258,7 @@ struct RawStatement(
         Returns:
             The SQLite result code from binding the NULL value.
         """
-        return sqlite3_bind_null(self.unsafe_ptr(), Int32(index))
+        return sqlite3_bind_null(self.unsafe_ptr(), Int32(index), lib=self._lib)
 
     def bind_int64(mut self, index: UInt, value: Int64) -> SqliteResult:
         """Binds a 64-bit integer value to the specified parameter.
@@ -266,7 +270,7 @@ struct RawStatement(
         Returns:
             The SQLite result code from binding the integer value.
         """
-        return sqlite3_bind_int64(self.unsafe_ptr(), Int32(index), value)
+        return sqlite3_bind_int64(self.unsafe_ptr(), Int32(index), value, lib=self._lib)
 
     def bind_double(mut self, index: UInt, value: Float64) -> SqliteResult:
         """Binds a double-precision float value to the specified parameter.
@@ -278,7 +282,7 @@ struct RawStatement(
         Returns:
             The SQLite result code from binding the float value.
         """
-        return sqlite3_bind_double(self.unsafe_ptr(), Int32(index), value)
+        return sqlite3_bind_double(self.unsafe_ptr(), Int32(index), value, lib=self._lib)
 
     def bind_text[
         origin: ImmOrigin, //
@@ -309,6 +313,7 @@ struct RawStatement(
             UInt64(len(value.as_bytes())),
             TextEncoding.utf8.code(),
             destructor_callback,
+            lib=self._lib,
         )
 
     def bind_blob(
@@ -330,6 +335,7 @@ struct RawStatement(
             value.unsafe_ptr().unsafe_bitcast[NoneType](),
             UInt64(len(value)),
             destructor_callback,
+            lib=self._lib,
         )
 
     def bind_pointer(
@@ -390,7 +396,7 @@ struct RawStatement(
         Returns:
             The SQLite result code from finalizing the statement.
         """
-        return sqlite3_finalize(self.unsafe_ptr())
+        return sqlite3_finalize(self.unsafe_ptr(), lib=self._lib)
 
     def step(mut self) -> SqliteResult:
         """Executes the prepared statement and advances to the next result row.
@@ -400,7 +406,7 @@ struct RawStatement(
             or another SQLite result code.
         """
         self.generation += 1
-        return sqlite3_step(self.unsafe_ptr())
+        return sqlite3_step(self.unsafe_ptr(), lib=self._lib)
 
     def reset(mut self) -> SqliteResult:
         """Resets the prepared statement back to its initial state.
@@ -412,7 +418,7 @@ struct RawStatement(
             The SQLite result code.
         """
         self.generation += 1
-        return sqlite3_reset(self.unsafe_ptr())
+        return sqlite3_reset(self.unsafe_ptr(), lib=self._lib)
 
     def clear_bindings(mut self) -> SqliteResult:
         """Clears all bound parameter values from the prepared statement.
@@ -422,7 +428,7 @@ struct RawStatement(
         Returns:
             The SQLite result code.
         """
-        return sqlite3_clear_bindings(self.unsafe_ptr())
+        return sqlite3_clear_bindings(self.unsafe_ptr(), lib=self._lib)
 
     def parameter_name(mut self, index: UInt) -> Optional[CStringSpan[ImmUntrackedOrigin]]:
         """Returns the name of a parameter, including its prefix (e.g. `:id`).
@@ -494,7 +500,7 @@ struct RawStatement(
             return None
 
         # Null ptr indicates an OOM, which we treat as None here.
-        return sqlite3_column_name(self.unsafe_ptr(), i).map(_c_char_ptr_to_string_span)
+        return sqlite3_column_name(self.unsafe_ptr(), i, lib=self._lib).map(_c_char_ptr_to_string_span)
 
     def is_explain(self) raises FunctionUnavailableError -> StatementIsExplain:
         """Returns whether the prepared statement is an EXPLAIN statement.

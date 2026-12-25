@@ -45,6 +45,7 @@ from slight.progress import ProgressHandlerFn, _progress_handler_callback
 from slight.result import SqliteResult
 from slight.serialize import DeserializationFlag, SerializationFlag
 from slight.session import _apply_conflict_trampoline_ptr, _apply_filter_trampoline_ptr
+from slight.sqlite3.api import SqliteLibrary
 from slight.sqlite3.authorizer import sqlite3_remove_authorizer, sqlite3_set_authorizer
 from slight.sqlite3.backup import (
     sqlite3_backup,
@@ -182,6 +183,8 @@ struct InnerConnection(
     SQLite only borrows the module pointers passed to `sqlite3_create_module_v2`,
     so the allocations are owned here and freed only after SQLite confirms that
     the connection has closed successfully."""
+    var _lib: SqliteLibrary
+    """The loaded library, kept so that frequent calls skip the global lookup."""
 
     def __init__(out self, var path: String, flags: OpenFlag, var vfs: Optional[String] = None) raises:
         """Open a SQLite3 database connection with default flags.
@@ -220,6 +223,7 @@ struct InnerConnection(
             raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
         self.db = db
         self.modules = []
+        self._lib = SqliteLibrary.load()
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -308,7 +312,7 @@ struct InnerConnection(
         Returns:
             The number of rows changed.
         """
-        return sqlite3_changes64(self.unsafe_ptr())
+        return sqlite3_changes64(self.unsafe_ptr(), lib=self._lib)
 
     def total_changes(self) -> Int64:
         """Returns the total number of changes made to the database.
@@ -324,7 +328,7 @@ struct InnerConnection(
         Returns:
             The row ID of the last inserted row.
         """
-        return sqlite3_last_insert_rowid(self.unsafe_ptr())
+        return sqlite3_last_insert_rowid(self.unsafe_ptr(), lib=self._lib)
 
     def prepare(
         mut self, mut sql: String, flags: PrepFlag = PrepFlag.NONE
@@ -348,7 +352,13 @@ struct InnerConnection(
         try:
             self.raise_if_error(
                 sqlite3_prepare_v3(
-                    self.unsafe_ptr(), str, Int32(sql.byte_length()), flags.value, Pointer(to=stmt), c_tail
+                    self.unsafe_ptr(),
+                    str,
+                    Int32(sql.byte_length()),
+                    flags.value,
+                    Pointer(to=stmt),
+                    c_tail,
+                    lib=self._lib,
                 ),
             )
         except e:

@@ -4,6 +4,7 @@ Used for scalar/aggregate function arguments and other places that read a
 SQLite-owned value without copying it.
 """
 from slight.enums import DataType
+from slight.sqlite3.api import SqliteLibrary
 from slight.sqlite3.types import MutExternalPointer
 from slight.sqlite3.value import (
     sqlite3_value,
@@ -36,7 +37,7 @@ union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
     case blob(Span[Byte, Self.stmt])
     """A SQL BLOB value, borrowing memory owned by the statement."""
 
-    def __init__(out self, value: MutExternalPointer[sqlite3_value]):
+    def __init__(out self, value: MutExternalPointer[sqlite3_value], *, lib: SqliteLibrary = SqliteLibrary()):
         """Reads a `ValueRef` from a raw `sqlite3_value` pointer.
 
         This reads the type and value from the raw `sqlite3_value` pointer.
@@ -44,24 +45,25 @@ union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
 
         Args:
             value: A pointer to the sqlite3_value representing the SQL value.
+            lib: The loaded library, if the caller has it, to skip the global lookup.
         """
-        match DataType(sqlite3_value_type(value)):
+        match DataType(sqlite3_value_type(value, lib=lib)):
             case .null:
                 self = Self.null()
             case .integer:
-                self = Self.integer(sqlite3_value_int64(value))
+                self = Self.integer(sqlite3_value_int64(value, lib=lib))
             case .float:
-                self = Self.real(sqlite3_value_double(value))
+                self = Self.real(sqlite3_value_double(value, lib=lib))
             case .text:
-                guard case .some(ptr) = sqlite3_value_text(value) else:
+                guard case .some(ptr) = sqlite3_value_text(value, lib=lib) else:
                     self = Self.null()
                     return
-                var n = sqlite3_value_bytes(value)
+                var n = sqlite3_value_bytes(value, lib=lib)
                 self = ValueRef[ImmUntrackedOrigin].text(_sized_text(ptr, n)).unsafe_origin_cast[Self.stmt]()
             case .blob:
-                guard case .some(ptr) = sqlite3_value_blob(value) else:
+                guard case .some(ptr) = sqlite3_value_blob(value, lib=lib) else:
                     # SQLite returns a NULL pointer for a zero-length BLOB too; only the type tells them apart.
-                    match DataType(sqlite3_value_type(value)):
+                    match DataType(sqlite3_value_type(value, lib=lib)):
                         case DataType.blob:
                             self = (
                                 ValueRef[ImmUntrackedOrigin]
@@ -73,7 +75,7 @@ union ValueRef[stmt: ImmOrigin](ImplicitlyCopyable, Writable):
                             self = Self.null()
                             return
 
-                var bytes = Span(unsafe_ptr=ptr.unsafe_bitcast[Byte](), length=Int(sqlite3_value_bytes(value)))
+                var bytes = Span(unsafe_ptr=ptr.unsafe_bitcast[Byte](), length=Int(sqlite3_value_bytes(value, lib=lib)))
                 self = ValueRef[ImmUntrackedOrigin].blob(bytes).unsafe_origin_cast[Self.stmt]()
 
     def unsafe_origin_cast[target: ImmOrigin](self) -> ValueRef[target]:
