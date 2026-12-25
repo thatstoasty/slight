@@ -74,7 +74,7 @@ There's two ways to build `slight` from source: directly from the Git repository
 Run the following commands in your terminal:
 
 ```bash
-pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.5.2" && pixi install
+pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.5.3" && pixi install
 ```
 
 #### Building from source: Local
