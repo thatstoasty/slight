@@ -261,13 +261,9 @@ from slight.connection import Connection
 from slight.row import Row
 
 @fieldwise_init
-struct User(Defaultable, Writable):
+struct User(Writable):
     var id: Int
     var name: String
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -306,7 +302,7 @@ def main() raises:
         print("No user with that id")
 ```
 
-Note: Types that don't conform to `Defaultable` are allowed for reflection based serialization, but all of the fields must be trivially deinitable. Practically speaking, any structs that are holding a pointer to data cannot be used. In the above example, the `User` struct has a String field which is not trivially deinitable which means we need to make it conform to `Defaultable`.
+Note: `query[T]()` fills the struct's fields in declaration order from the row's columns, so the query must return exactly one column per field. Every field must implement `FromSQL`, and the struct doesn't need a default constructor.
 
 ### Cursors (experimental)
 
