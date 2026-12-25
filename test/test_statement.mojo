@@ -7,6 +7,8 @@ from slight.sqlite3.db import sqlite3_next_stmt
 from slight.sqlite3.statement import sqlite3_stmt
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
 from slight.trace import StatementStatus
+from slight.types.from_sql import FromSQL, FromSQLError
+from slight.types.value_ref import ValueRef
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 
@@ -103,15 +105,10 @@ def test_query_map_named() raises:
 
 
 @fieldwise_init
-struct TestStruct(Writable, Defaultable):
+struct TestStruct(Writable):
     var id: Int
     var name: String
     var flag: Int
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
-        self.flag = 0
 
 
 def test_query_as_type_named() raises:
@@ -681,6 +678,60 @@ def test_typed_rows_collect_raises_conversion_error() raises:
     var stmt = db.prepare("SELECT 1 UNION ALL SELECT 'text'")
     with assert_raises(contains="FromSQLError.invalid_type"):
         _ = stmt.query[T=_IntRow]().collect()
+
+
+struct _Tracked(FromSQL):
+    """Counts live instances in the `Int` whose address is the column's value."""
+
+    var live: Pointer[Int, MutUntrackedOrigin]
+
+    def __init__(out self, value: ValueRef) raises FromSQLError:
+        self.live = Pointer[Int, MutUntrackedOrigin](unsafe_from_address=Int(value))
+        self.live[] += 1
+
+    def __deinit__(deinit self):
+        self.live[] -= 1
+
+
+struct _TrackedRow(Movable):
+    var a: _Tracked
+    var name: String
+    var b: _Tracked
+    var n: Int
+    var c: _Tracked
+
+
+def test_typed_rows_destroy_fields_once() raises:
+    var live = List[Int](length=1, fill=0)
+    var address = Int(live.unsafe_ptr())
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT ?1, 'a name too long to be stored inline', ?1, 1, ?1 UNION ALL SELECT ?1, 'b', ?1, 2, ?1")
+    var rows = stmt.query[T=_TrackedRow]([address]).collect()
+    assert_equal(len(rows), 2)
+    assert_equal(rows[0].name, "a name too long to be stored inline")
+    assert_equal(rows[1].n, 2)
+    assert_equal(live[0], 6)
+    _ = rows^
+    assert_equal(live[0], 0)
+
+
+def test_typed_rows_failed_column_destroys_only_earlier_fields() raises:
+    var live = List[Int](length=1, fill=0)
+    var address = Int(live.unsafe_ptr())
+    var db = Connection.open_in_memory()
+    # Fails on the first, a middle and the last column. Destroying a field that was never written
+    # would crash or make the count negative; skipping one that was would leave it positive.
+    for sql in [
+        "SELECT 'bad', 'a name too long to be stored inline', ?1, 1, ?1",
+        "SELECT ?1, 'a name too long to be stored inline', ?1, 'bad', ?1",
+        "SELECT ?1, 'a name too long to be stored inline', ?1, 1, 'bad'",
+    ]:
+        var stmt = db.prepare(sql)
+        with assert_raises(contains="FromSQLError.invalid_type"):
+            _ = stmt.query[T=_TrackedRow]([address]).collect()
+        assert_equal(live[0], 0)
+    # Reading through `live` here keeps the counter allocated until every row is gone.
+    assert_equal(len(live), 1)
 
 
 def test_statement_reusable_after_early_exit() raises:

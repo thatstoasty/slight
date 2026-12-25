@@ -8,7 +8,6 @@ from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.result import sqlite3_errcode, sqlite3_errmsg, sqlite3_errstr, sqlite3_extended_errcode
 from slight.sqlite3.types import FunctionUnavailableError
 from slight.statement import InvalidColumnIndexError, InvalidColumnNameError
-from slight.transaction import SavepointClosedUnexpectedlyError, TransactionClosedUnexpectedlyError
 from slight.types.from_sql import FromSQLError
 from slight.types.to_sql import ToSQLError
 from slight.util import _c_char_ptr_to_string_span
@@ -482,34 +481,6 @@ union QueryError(Copyable, Writable):
         self = Self.changed_rows(error^)
 
 
-union TransactionError(Copyable, Writable):
-    """A transaction or savepoint was dropped without being committed or rolled back."""
-
-    case transaction_closed(TransactionClosedUnexpectedlyError)
-    """A `Transaction` with the `PANIC` drop behavior was finished without being committed or rolled back."""
-
-    case savepoint_closed(SavepointClosedUnexpectedlyError)
-    """A `Savepoint` with the `PANIC` drop behavior was finished without being committed or rolled back."""
-
-    @implicit
-    def __init__(out self, var error: TransactionClosedUnexpectedlyError):
-        """Wraps a `TransactionClosedUnexpectedlyError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        self = Self.transaction_closed(error^)
-
-    @implicit
-    def __init__(out self, var error: SavepointClosedUnexpectedlyError):
-        """Wraps a `SavepointClosedUnexpectedlyError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        self = Self.savepoint_closed(error^)
-
-
 union PragmaError(Copyable, Writable):
     """A pragma name or value is not valid."""
 
@@ -613,9 +584,6 @@ union SlightError(Copyable, Writable):
     case transform(RowTransformError)
     """A row transform function or callback raised."""
 
-    case transaction(TransactionError)
-    """A transaction or savepoint was dropped without being committed or rolled back."""
-
     case pragma(PragmaError)
     """A pragma name or value is not valid."""
 
@@ -691,15 +659,6 @@ union SlightError(Copyable, Writable):
             error: The error to wrap.
         """
         self = Self.transform(error^)
-
-    @implicit
-    def __init__(out self, var error: TransactionError):
-        """Wraps a `TransactionError`.
-
-        Args:
-            error: The error to wrap.
-        """
-        self = Self.transaction(error^)
 
     @implicit
     def __init__(out self, var error: PragmaError):
@@ -844,24 +803,6 @@ union SlightError(Copyable, Writable):
             error: The error to wrap.
         """
         self = Self.query(QueryError(error^))
-
-    @implicit
-    def __init__(out self, var error: TransactionClosedUnexpectedlyError):
-        """Wraps a `TransactionClosedUnexpectedlyError` in its `TransactionError` group.
-
-        Args:
-            error: The error to wrap.
-        """
-        self = Self.transaction(TransactionError(error^))
-
-    @implicit
-    def __init__(out self, var error: SavepointClosedUnexpectedlyError):
-        """Wraps a `SavepointClosedUnexpectedlyError` in its `TransactionError` group.
-
-        Args:
-            error: The error to wrap.
-        """
-        self = Self.transaction(TransactionError(error^))
 
     @implicit
     def __init__(out self, var error: InvalidPragmaKeywordError):

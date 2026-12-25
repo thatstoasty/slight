@@ -74,7 +74,7 @@ There's two ways to build `slight` from source: directly from the Git repository
 Run the following commands in your terminal:
 
 ```bash
-pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.5.2" && pixi install
+pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.6.0" && pixi install
 ```
 
 #### Building from source: Local
@@ -261,13 +261,9 @@ from slight.connection import Connection
 from slight.row import Row
 
 @fieldwise_init
-struct User(Defaultable, Writable):
+struct User(Writable):
     var id: Int
     var name: String
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -306,7 +302,7 @@ def main() raises:
         print("No user with that id")
 ```
 
-Note: Types that don't conform to `Defaultable` are allowed for reflection based serialization, but all of the fields must be trivially deinitable. Practically speaking, any structs that are holding a pointer to data cannot be used. In the above example, the `User` struct has a String field which is not trivially deinitable which means we need to make it conform to `Defaultable`.
+Note: `query[T]()` fills the struct's fields in declaration order from the row's columns, so the query must return exactly one column per field. Every field must implement `FromSQL`, and the struct doesn't need a default constructor.
 
 ### Cursors (experimental)
 
@@ -375,17 +371,28 @@ def main() raises:
     # `Transaction`/`Savepoint` forward common Connection methods
     # (execute, execute_batch, one_row, maybe_one_row, one_column,
     # last_insert_row_id, changes) directly, so `tx` is optional here.
+    # The block commits when it ends, and rolls back if it raises.
     with db.transaction() as tx:
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Alice", 1000.0))
         _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Bob", 500.0))
-        tx.commit()  # Explicitly commit; otherwise rolls back on scope exit
 
     # Transaction with specific behavior
     with db.transaction(TransactionBehavior.immediate) as tx:
         _ = tx.execute("UPDATE accounts SET balance = balance - 100 WHERE name = 'Alice'")
         _ = tx.execute("UPDATE accounts SET balance = balance + 100 WHERE name = 'Bob'")
-        tx.commit()
+
+    # Call `tx.rollback()` to end a transaction without saving anything
+    with db.transaction() as tx:
+        _ = tx.execute("DELETE FROM accounts")
+        tx.rollback()
 ```
+
+A `with` block also commits when it ends by `return` or `break`. If it raises, the transaction is rolled
+back and the error carries on. If the commit itself fails, the transaction is rolled back and the commit's
+error is raised. Without `with`, a transaction is rolled back when dropped unless you call `commit()`.
+
+In a function that returns a value, Mojo requires a `return` after the `with` block even if the block always
+returns, because it assumes a `with` block can swallow errors. This one never does.
 
 ### Savepoints
 
@@ -406,10 +413,10 @@ def main() raises:
             sp.rollback()
             # Try again
             _ = sp.execute("INSERT INTO log VALUES (?1)", ["Safe step"])
-            sp.commit()
-
-        tx.commit()
 ```
+
+Savepoints follow the same rules, but `sp.rollback()` leaves the savepoint open: changes made after it are
+kept when the block ends.
 
 ### Handling Errors
 
@@ -424,7 +431,6 @@ union you can match on by itself:
 | `column` | `ColumnError` | `invalid_index`, `invalid_name`, `conversion`, `sqlite`, `function_unavailable` |
 | `query` | `QueryError` | `no_rows`, `more_than_one_row`, `execute_returned_results`, `changed_rows` |
 | `transform` | `RowTransformError` | A row transform or pragma callback raised |
-| `transaction` | `TransactionError` | `transaction_closed`, `savepoint_closed` |
 | `pragma` | `PragmaError` | `invalid_keyword`, `invalid_value` |
 | `from_sql` | `FromSQLError` | A value couldn't be converted to the requested type |
 | `function_unavailable` | `FunctionUnavailableError` | The loaded libsqlite3 lacks an optional function |
@@ -633,7 +639,7 @@ def main() raises:
     db.clear_busy_handler()
 ```
 
-> **Note:** There can only be one busy handler per connection. Setting a new handler or calling `busy_timeout()` clears the previous one. New connections default to a 5000ms busy timeout.
+> **Note:** There can only be one busy handler per connection. Setting a new handler or calling `busy_timeout()` clears the previous one. New connections have neither, so a locked table fails immediately with `SQLITE_BUSY`.
 
 ### Runtime Limits
 
@@ -1076,7 +1082,7 @@ def main() raises:
     elif rc == SqliteResult.LOCKED:
         print("Deadlock detected, should roll back")
 
-    tx^.finish()
+    tx.rollback()
 ```
 
 > **Note:** `wait_for_unlock_notify` uses a `SpinWaiter` internally to block until the callback fires. If `sqlite3_unlock_notify` detects that blocking would cause a deadlock, it returns `SQLITE_LOCKED` immediately — in that case, the caller should roll back the current transaction.
@@ -1687,5 +1693,6 @@ And took notes from:
 - The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.
-- `Transaction.prepare`/`Savepoint.prepare` are intentionally not forwarded to the underlying `Connection.prepare` (unlike `execute`, `execute_batch`, `one_row`, `maybe_one_row`, `one_column`, `last_insert_row_id`, `changes`, which are). `Connection.prepare`'s return type is `Statement[origin_of(self)]`, and when called through `self.conn[]` inside a thin wrapper, the compiler treats the resulting origin as a distinct derived origin (`origin_of(conn_origin)`) rather than `Self.conn_origin` itself, so no return-type annotation I tried satisfied the borrow checker. Use `tx.prepare(...)` / `sp.prepare(...)` directly for now.
+- Avoid looking up the loaded library on every C call. With dynamic loading, `sqlite()` finds the process-global function table each time, which costs about 8ns per call: roughly a third of the time to scan a row, or half with `OpenFlag.NO_MUTEX`. Keeping a pointer to the table in each statement and connection and passing it to every `sqlite3_*` wrapper removes that cost, but it was too clunky. Revisit if Mojo gains cheap global variables, or another way to make `sqlite()` itself fast. Static linking doesn't have this cost.
+- `Transaction.prepare`/`Savepoint.prepare` are intentionally not forwarded to the underlying `Connection.prepare` (unlike `execute`, `execute_batch`, `one_row`, `maybe_one_row`, `one_column`, `last_insert_row_id`, `changes`, which are). `Connection.prepare`'s return type is `Statement[origin_of(self)]`, and when called through `self.conn[]` inside a thin wrapper, the compiler treats the resulting origin as a distinct derived origin (`origin_of(conn_origin)`) rather than `Self.conn_origin` itself, so no return-type annotation I tried satisfied the borrow checker. Use `tx.conn[].prepare(...)` / `sp.conn[].prepare(...)` for now.
 - `Connection` and `Statement` now take `mut self` for anything that mutates the underlying handle (preparing, binding, stepping, registering callbacks) and plain `self` for read-only queries. This is why `prepare`, `execute`, and `query` need a `var db`/`var stmt` binding rather than a temporary.

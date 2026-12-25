@@ -1,6 +1,6 @@
 [workspace]
 name = "slight"
-version = "0.5.2"
+version = "0.6.0"
 description = "Mojo SQLite3 Bindings."
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
 channels = [
@@ -21,7 +21,18 @@ preview = ["pixi-build"]
 tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_tests && ./build/run_tests"
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
 examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension"] }
-examples_top_level = "sh -c 'find examples -maxdepth 1 -name \"*.mojo\" -exec mojo -D ASSERT=all -I . {} \\;'"
+# Runs every example even if one fails, then exits 1 and names the ones that did.
+examples_top_level = """sh -c '
+failed=""
+for f in examples/*.mojo; do
+  echo "== $f"
+  mojo -D ASSERT=all -I . "$f" || failed="$failed $f"
+done
+if [ -n "$failed" ]; then
+  echo "Failed examples:$failed" >&2
+  exit 1
+fi
+'"""
 
 # The subfolders are their own pixi projects that read files next to main.mojo, so run them from there.
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
@@ -30,6 +41,8 @@ examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd =
 # Built rather than `mojo run`, which makes each `mojo build` it starts several times slower.
 test_readme_examples = "sh -c 'mkdir -p build && mojo build scripts/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
 cabi_check = "python3 scripts/cabi_check.py"
+# Fails if compiling the package gives any warning.
+precompile_check = "mkdir -p build && mojo precompile -Werror slight -o build/slight.mojoc"
 all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
 
 # Static linking needs `mojo build` and an archive: set SQLITE_STATIC_LIB (see scripts/build_static_sqlite.py).
@@ -46,6 +59,11 @@ check_imports = "python3 scripts/check_unused_imports.py"
 mojo_format = "mojo format slight --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"
 format = [{ task = "mojo_format" }, { task = "sort_imports" }]
+
+# Property-based tests. They need mozz, so they have their own environment: it is not a dependency of
+# slight, and `pixi run tests` doesn't need it.
+[feature.property-tests.tasks]
+property_tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_property_tests && ./build/run_property_tests test/property_round_trip.mojo"
 
 [package]
 name = { workspace = true }
@@ -86,6 +104,10 @@ sqlite = ">=3.50.4,<4"
 [feature.lint.dependencies]
 isort = ">=8.0.1,<9"
 
+[feature.property-tests.dependencies]
+mozz = ">=0.3.0,<0.4"
+
 [environments]
 default = { solve-group = "default" }
 lint = { features = ["lint"], solve-group = "default" }
+property-tests = { features = ["property-tests"], solve-group = "default" }

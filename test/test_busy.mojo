@@ -4,7 +4,7 @@ from harness import run_suite
 from slight.connection import Connection
 from std import tempfile
 from std.pathlib import Path
-from std.testing import TestSuite, assert_raises
+from std.testing import TestSuite, assert_equal, assert_raises
 
 
 # ===----------------------------------------------------------------------=== #
@@ -12,15 +12,13 @@ from std.testing import TestSuite, assert_raises
 #
 # Opens a file-backed database with two connections. The first takes an
 # EXCLUSIVE transaction, then the second attempts a query and gets
-# SQLITE_BUSY because the default busy_timeout eventually expires.
+# SQLITE_BUSY immediately, because new connections have no busy timeout.
 # ===----------------------------------------------------------------------=== #
 def test_default_busy() raises:
     with tempfile.TemporaryDirectory() as tmp:
         var path = Path(tmp) / "test.db3"
 
         var db1 = Connection.open(path)
-        # Set a very short (or zero) timeout so we don't block for 5s
-        db1.busy_timeout(0)
         db1.execute_batch("CREATE TABLE IF NOT EXISTS t(a)")
 
         # Begin exclusive transaction on db1
@@ -28,7 +26,7 @@ def test_default_busy() raises:
 
         # The second connection should get SQLITE_BUSY immediately
         var db2 = Connection.open(path)
-        db2.busy_timeout(0)
+        assert_equal(db2.one_column[Int]("PRAGMA busy_timeout"), 0)
 
         with assert_raises():
             _ = db2.prepare("SELECT * FROM t")

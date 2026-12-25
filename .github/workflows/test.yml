@@ -6,6 +6,7 @@ on:
     paths:
       - slight/**
       - test/**
+      - examples/**
       - pixi.lock
       - pixi.toml
       - scripts/cabi_check.py
@@ -43,9 +44,26 @@ jobs:
         with:
           pixi-version: v0.77.1
           cache: true
+          # `mozz` is only in the property-tests environment.
+          environments: default property-tests
 
       - name: Check C ABI against sqlite3.h
         run: pixi run cabi_check
 
+      - name: Check that slight compiles without warnings
+        run: pixi run precompile_check
+
       - name: Run tests
         run: pixi run tests
+
+      - name: Run property tests
+        run: pixi run property_tests
+
+      # The load_extension example skips itself, and still succeeds, if its extension isn't built.
+      - name: Build the example extension
+        run: |
+          mkdir -p examples/load_extension/build
+          cc -shared -fPIC -Wall -I.pixi/envs/default/include examples/load_extension/greet.c -o examples/load_extension/build/greet.so
+
+      - name: Run examples
+        run: pixi run examples

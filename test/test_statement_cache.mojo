@@ -28,6 +28,23 @@ def test_cache_reuses_statement() raises:
     assert_equal(db.prepared_statement_cache_len(), 2)
 
 
+def test_cache_key_survives_repeated_hits() raises:
+    var db = Connection.open_in_memory()
+    # Hits hand the stored key back and forth, so alternate two statements to check that the keys stay paired.
+    var a = Int(db.prepare_cached("SELECT 'first statement, too long to store inline'").stmt.stmt)
+    var b = Int(db.prepare_cached("SELECT 'second statement, too long to store inline'").stmt.stmt)
+    for _ in range(3):
+        var first = db.prepare_cached("\tSELECT 'first statement, too long to store inline' ")
+        assert_equal(Int(first.stmt.stmt), a)
+        assert_equal(first.one_column[String](), "first statement, too long to store inline")
+        _ = first^
+        var second = db.prepare_cached("SELECT 'second statement, too long to store inline'\n")
+        assert_equal(Int(second.stmt.stmt), b)
+        assert_equal(second.one_column[String](), "second statement, too long to store inline")
+        _ = second^
+    assert_equal(db.prepared_statement_cache_len(), 2)
+
+
 def test_cached_statement_is_reset_and_cleared() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo(x INTEGER); INSERT INTO foo VALUES (1), (2), (3);")

@@ -17,7 +17,7 @@ from slight.row import Int, MappedRows, Row, RowIndex, Rows, String, StringSpan,
 from slight.sqlite3.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
 from slight.statement import Statement
 from slight.trace import LogFn, StatementStatus, TraceEvent, TraceEventCodes, TraceFn, clear_config_log, config_log, log
-from slight.transaction import DeleteBehavior, Savepoint, Transaction, TransactionBehavior, TransactionState
+from slight.transaction import Savepoint, Transaction, TransactionBehavior, TransactionState
 from slight.types.from_sql import SIMD, Bool, FromSQL, Int, List, NoneType, Optional, String
 from slight.types.to_sql import SIMD, Bool, Int, List, NoneType, Optional, Span, String, ToSQL
 from slight.types.value import Value
