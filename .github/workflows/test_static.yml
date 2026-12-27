@@ -6,6 +6,7 @@ on:
     paths:
       - slight/**
       - test/**
+      - pytest.ini
       - pixi.lock
       - pixi.toml
       - scripts/build_static_sqlite.py

@@ -6,6 +6,7 @@ on:
     paths:
       - slight/**
       - README.md
+      - pytest.ini
       - pixi.lock
       - pixi.toml
 
