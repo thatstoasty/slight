@@ -53,8 +53,13 @@ jobs:
       - name: Check that slight compiles without warnings
         run: pixi run precompile_check
 
-      - name: Run tests
-        run: pixi run tests
+      - name: Run unit tests
+        run: pixi run unit_tests
+
+      # Runs even if the unit tests fail, so that one run shows every failure.
+      - name: Run integration tests
+        if: ${{ !cancelled() }}
+        run: pixi run integration_tests
 
       # The load_extension example skips itself, and still succeeds, if its extension isn't built.
       - name: Build the example extension

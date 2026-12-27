@@ -46,7 +46,7 @@ mojo-pytest builds each test file with `mojo build` and runs each test in its ow
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run `format`, `lint_docs` and `check_imports`; CI does not auto-fix formatting.
 
-CI: `.github/workflows/test.yml` runs `cabi_tests`, `precompile_check`, `tests`, `examples`, `readme_example_tests`, and `static_tests` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
+CI: `.github/workflows/test.yml` runs `cabi_tests`, `precompile_check`, `unit_tests`, `integration_tests`, `examples`, `readme_example_tests`, and `static_tests` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
 
 ## Architecture
 
