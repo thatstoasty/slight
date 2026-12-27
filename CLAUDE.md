@@ -12,14 +12,14 @@ This project uses `pixi` for all tasks, defined in [pixi.toml](pixi.toml).
 
 ```bash
 pixi run tests                  # builds scripts/run_tests.mojo, runs every test/test_*.mojo in parallel
-pixi run all_tests              # tests + test_readme_examples + cabi_check
+pixi run all_tests              # tests + test_readme_examples
 pixi run download_sqlite 3.55.0  # downloads the SQLite amalgamation to build/sqlite-amalgamation-3550000/
 pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
 pixi run tests_static           # runs every test with sqlite linked statically, from that archive or `pixi run tests_static path/to/lib.a`
 pixi run test_readme_examples   # builds and runs the Mojo code blocks in README.md with mojo-pytest (```mojo no_run: build only; ```mojo snippet: skipped)
 pixi run property_tests         # property-based round-trip tests; runs in its own environment, the only one with mozz
 pixi run precompile_check       # precompiles slight with -Werror
-pixi run cabi_check             # checks constants and struct layouts against the installed sqlite3.h
+pixi run cabi_check             # test/test_cabi.py only: constants and struct layouts against the installed sqlite3.h (part of `tests`)
 pixi run examples               # runs examples/*.mojo plus the examples/csvtab and examples/load_extension projects
 pixi run benchmarks             # runs benchmarks/run.mojo
 pixi run format                 # mojo format slight + isort (lint env)
@@ -39,7 +39,7 @@ The runner starts each file as its own `mojo` process (`posix_spawnp`), passing 
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run `format`, `lint_docs` and `check_imports`; CI does not auto-fix formatting.
 
-CI: `.github/workflows/test.yml` runs `cabi_check`, `precompile_check`, `tests`, `property_tests`, `examples`, `test_readme_examples`, and `tests_static` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
+CI: `.github/workflows/test.yml` runs `precompile_check`, `tests` (which include the C ABI checks in `test/test_cabi.py`), `property_tests`, `examples`, `test_readme_examples`, and `tests_static` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
 
 ## Architecture
 

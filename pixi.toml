@@ -67,10 +67,9 @@ fi
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
 
-cabi_check = "python3 scripts/cabi_check.py"
 # Fails if compiling the package gives any warning.
 precompile_check = "mkdir -p build && mojo precompile -Werror slight -o build/slight.mojoc"
-all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
+all_tests = [{ task = "tests" }, { task = "test_readme_examples" }]
 
 # `tests_static` needs an archive of SQLite, which these two tasks make.
 # Downloads the SQLite amalgamation into build/, e.g. `pixi run download_sqlite 3.55.0`.
@@ -95,7 +94,7 @@ sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 -
 format = [{ task = "mojo_format" }, { task = "sort_imports" }]
 
 [feature.tests.dependencies]
-mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.3.0", extras = ["xdist"] }
+mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.4.0", extras = ["xdist"] }
 mozz = ">=0.3.0,<0.4"
 pytest-html = ">=4.2.0,<5"
 
@@ -103,6 +102,8 @@ pytest-html = ">=4.2.0,<5"
 # slight, and `pixi run tests` doesn't need it.
 [feature.tests.tasks]
 tests = "pytest -m mojo -n 4 test"
+# Only checks constants and struct layouts against the installed sqlite3.h. `tests` includes it.
+cabi_check = "pytest -m mojo test/test_cabi.py"
 # Builds and runs the ```mojo blocks in README.md: `no_run` ones are only built, `snippet` ones are skipped.
 test_readme_examples = "pytest -m mojo -n 4 README.md"
 # Runs the tests with SQLite linked statically, from build_static's archive or the one given: `pixi run tests_static lib.a`.
@@ -113,7 +114,7 @@ report = "pytest -m mojo -n 4 test --html=report.html --self-contained-html"
 
 # The coverage extra brings in clang and the LLVM tools. They are large, so they have their own environment.
 [feature.coverage.dependencies]
-mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.3.0", extras = ["coverage", "xdist"] }
+mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.4.0", extras = ["coverage", "xdist"] }
 
 [feature.coverage.tasks]
 # The report needs the plugin that .coveragerc names. Prints a summary and writes htmlcov/index.html.
