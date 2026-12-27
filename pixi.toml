@@ -16,9 +16,38 @@ homepage = "https://github.com/thatstoasty/slight"
 repository = "https://github.com/thatstoasty/slight"
 preview = ["pixi-build"]
 
+[package]
+name = { workspace = true }
+version = { workspace = true }
+description = { workspace = true }
+authors = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+license-file = { workspace = true }
+readme = { workspace = true }
+repository = { workspace = true }
+publish = true
+
+[package.build]
+backend = { name = "pixi-build-mojo", version = ">=0.2.10.20261221", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }
+
+[dependencies]
+mojo = ">=1.3.0,<1.4.0"
+sqlite = ">=3.50.4,<4"
+
+[package.build-dependencies]
+mojo-compiler = ">=1.3.0,<1.4.0"
+sqlite = ">=3.50.4,<4"
+
+[package.host-dependencies]
+mojo-compiler = ">=1.3.0,<1.4.0"
+sqlite = ">=3.50.4,<4"
+
+[package.run-dependencies]
+mojo-compiler = ">=1.3.0,<1.4.0"
+sqlite = ">=3.50.4,<4"
+
 [tasks]
-# Builds scripts/run_tests.mojo and runs every test/test_*.mojo in parallel; extra arguments go to the runner (`pixi run tests -h`).
-tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_tests && ./build/run_tests"
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
 examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension"] }
 # Runs every example even if one fails, then exits 1 and names the ones that did.
@@ -52,7 +81,15 @@ download_sqlite = { cmd = "python3 scripts/download_sqlite_amalgamation.py {{ ve
 build_static = "python3 scripts/build_static_sqlite.py"
 tests_static = "sh scripts/test_static.sh"
 
-# Linting and Formatting
+[environments]
+default = { solve-group = "default" }
+lint = { features = ["lint"], solve-group = "default" }
+tests = { features = ["tests"], solve-group = "default" }
+coverage = { features = ["coverage"], solve-group = "default" }
+
+[feature.lint.dependencies]
+isort = ">=8.0.1,<9"
+
 [feature.lint.tasks]
 lint_docs = "python3 scripts/lint_docs.py"
 check_imports = "python3 scripts/check_unused_imports.py"
@@ -60,54 +97,22 @@ mojo_format = "mojo format slight --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"
 format = [{ task = "mojo_format" }, { task = "sort_imports" }]
 
+[feature.tests.dependencies]
+mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.2.0", extras = ["xdist"] }
+mozz = ">=0.3.0,<0.4"
+pytest-html = ">=4.2.0,<5"
+
 # Property-based tests. They need mozz, so they have their own environment: it is not a dependency of
 # slight, and `pixi run tests` doesn't need it.
-[feature.property-tests.tasks]
+[feature.tests.tasks]
+tests = "pytest -m mojo -n 4 test"
+report = "pytest -m mojo -n 4 test --html=report.html --self-contained-html"
 property_tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_property_tests && ./build/run_property_tests test/property_round_trip.mojo"
 
-[package]
-name = { workspace = true }
-version = { workspace = true }
-description = { workspace = true }
-authors = { workspace = true }
-homepage = { workspace = true }
-license = { workspace = true }
-license-file = { workspace = true }
-readme = { workspace = true }
-repository = { workspace = true }
-publish = true
+# The coverage extra brings in clang and the LLVM tools. They are large, so they have their own environment.
+[feature.coverage.dependencies]
+mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.2.0", extras = ["coverage", "xdist"] }
 
-[package.build]
-backend = { name = "pixi-build-mojo", version = ">=0.2.10.20261221", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }
-
-[dependencies]
-mojo = ">=1.3.0,<1.4.0"
-sqlite = ">=3.50.4,<4"
-
-# TODO: json feature should be optional when Mojo supports conditional dependencies.
-# emberjson = { git = "https://github.com/bgreni/EmberJson", tag = "0.3.2" }
-
-[package.build-dependencies]
-mojo-compiler = ">=1.3.0,<1.4.0"
-sqlite = ">=3.50.4,<4"
-
-[package.host-dependencies]
-mojo-compiler = ">=1.3.0,<1.4.0"
-sqlite = ">=3.50.4,<4"
-# emberjson = { git = "https://github.com/bgreni/EmberJson", tag = "0.3.2" }
-
-[package.run-dependencies]
-mojo-compiler = ">=1.3.0,<1.4.0"
-sqlite = ">=3.50.4,<4"
-# emberjson = { git = "https://github.com/bgreni/EmberJson", tag = "0.3.2" }
-
-[feature.lint.dependencies]
-isort = ">=8.0.1,<9"
-
-[feature.property-tests.dependencies]
-mozz = ">=0.3.0,<0.4"
-
-[environments]
-default = { solve-group = "default" }
-lint = { features = ["lint"], solve-group = "default" }
-property-tests = { features = ["property-tests"], solve-group = "default" }
+[feature.coverage.tasks]
+# The report needs the plugin that .coveragerc names. Prints a summary and writes htmlcov/index.html.
+coverage = "pytest -m mojo -n 4 test -o mojo_coverage=true --cov=slight --cov-report=term --cov-report=html"

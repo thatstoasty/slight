@@ -1,6 +1,6 @@
 """Property-based tests: any value written to SQLite is read back unchanged.
 
-These need `mozz`, which only the `property-tests` environment has, so the file name doesn't start with
+These need `mozz`, which only the `tests` environment has, so the file name doesn't start with
 `test_` and `pixi run tests` skips it. Run them with `pixi run property_tests`.
 
 The seed is fixed so that a run is repeatable. To look for new failures, pass another seed, or 0 for a random
