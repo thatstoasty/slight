@@ -1,0 +1,3 @@
+[run]
+# Lets coverage.py report on Mojo files; see `pixi run coverage`.
+plugins = mojo_pytest.coverage
