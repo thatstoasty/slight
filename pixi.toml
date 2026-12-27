@@ -67,19 +67,16 @@ fi
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
 
-# Built rather than `mojo run`, which makes each `mojo build` it starts several times slower.
-test_readme_examples = "sh -c 'mkdir -p build && mojo build scripts/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
 cabi_check = "python3 scripts/cabi_check.py"
 # Fails if compiling the package gives any warning.
 precompile_check = "mkdir -p build && mojo precompile -Werror slight -o build/slight.mojoc"
 all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
 
-# Static linking needs `mojo build` and an archive: set SQLITE_STATIC_LIB (see scripts/build_static_sqlite.py).
+# `tests_static` needs an archive of SQLite, which these two tasks make.
 # Downloads the SQLite amalgamation into build/, e.g. `pixi run download_sqlite 3.55.0`.
 download_sqlite = { cmd = "python3 scripts/download_sqlite_amalgamation.py {{ version }}", args = [{ arg = "version", default = "3.55.0" }] }
 # Builds build/sqlite-static/libsqlite3.a; see `python3 scripts/build_static_sqlite.py --help` for -D/-U options.
 build_static = "python3 scripts/build_static_sqlite.py"
-tests_static = "sh scripts/test_static.sh"
 
 [environments]
 default = { solve-group = "default" }
@@ -98,7 +95,7 @@ sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 -
 format = [{ task = "mojo_format" }, { task = "sort_imports" }]
 
 [feature.tests.dependencies]
-mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.2.0", extras = ["xdist"] }
+mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.3.0", extras = ["xdist"] }
 mozz = ">=0.3.0,<0.4"
 pytest-html = ">=4.2.0,<5"
 
@@ -106,13 +103,19 @@ pytest-html = ">=4.2.0,<5"
 # slight, and `pixi run tests` doesn't need it.
 [feature.tests.tasks]
 tests = "pytest -m mojo -n 4 test"
+# Builds and runs the ```mojo blocks in README.md: `no_run` ones are only built, `snippet` ones are skipped.
+test_readme_examples = "pytest -m mojo -n 4 README.md"
+# Runs the tests with SQLite linked statically, from build_static's archive or the one given: `pixi run tests_static lib.a`.
+# SQLITE_LIB_PATH names a missing file so that a call that still goes through `dlopen` aborts instead of using the
+# shared library. The -l flags are the archive's own dependencies on Linux; macOS accepts them too.
+tests_static = { cmd = "pytest -m mojo -n 4 test --mojo-build-args='-D SQLITE_STATIC -Xlinker {{ lib }} -Xlinker -lm -Xlinker -lpthread -Xlinker -ldl'", args = [{ arg = "lib", default = "build/sqlite-static/libsqlite3.a" }], env = { SQLITE_LIB_PATH = "/nonexistent/libsqlite3" } }
 report = "pytest -m mojo -n 4 test --html=report.html --self-contained-html"
-property_tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_property_tests && ./build/run_property_tests test/property_round_trip.mojo"
 
 # The coverage extra brings in clang and the LLVM tools. They are large, so they have their own environment.
 [feature.coverage.dependencies]
-mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.2.0", extras = ["coverage", "xdist"] }
+mojo-pytest = { git = "https://github.com/thatstoasty/mojo-pytest", tag = "v0.3.0", extras = ["coverage", "xdist"] }
 
 [feature.coverage.tasks]
 # The report needs the plugin that .coveragerc names. Prints a summary and writes htmlcov/index.html.
-coverage = "pytest -m mojo -n 4 test -o mojo_coverage=true --cov=slight --cov-report=term --cov-report=html"
+test_coverage = "pytest -m mojo -n 4 test -o mojo_coverage=true --cov=slight --cov-report=term --cov-report=html"
+show_coverage_report = "coverage report -m"

@@ -15,8 +15,8 @@ pixi run tests                  # builds scripts/run_tests.mojo, runs every test
 pixi run all_tests              # tests + test_readme_examples + cabi_check
 pixi run download_sqlite 3.55.0  # downloads the SQLite amalgamation to build/sqlite-amalgamation-3550000/
 pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
-SQLITE_STATIC_LIB=build/sqlite-static/libsqlite3.a pixi run test_static  # builds + runs every test with sqlite linked statically
-pixi run test_readme_examples   # compiles and runs the Mojo code blocks in README.md
+pixi run tests_static           # runs every test with sqlite linked statically, from that archive or `pixi run tests_static path/to/lib.a`
+pixi run test_readme_examples   # builds and runs the Mojo code blocks in README.md with mojo-pytest (```mojo no_run: build only; ```mojo snippet: skipped)
 pixi run property_tests         # property-based round-trip tests; runs in its own environment, the only one with mozz
 pixi run precompile_check       # precompiles slight with -Werror
 pixi run cabi_check             # checks constants and struct layouts against the installed sqlite3.h
@@ -33,13 +33,13 @@ Arguments after `pixi run tests` go to the runner (`-h` lists them): files, dire
 mojo -D ASSERT=all -I . test/test_connection.mojo
 ```
 
-The runner starts each file as its own `mojo` process (`posix_spawnp`), passing `--report <path>`. A test file's `main` calls `run_suite(TestSuite.discover_tests[__functions_in_module()]())` from `test/harness.mojo`, which with `--report` writes each test's result to that path from `TestSuite.generate_report` instead of printing, and without it just calls `.run()`. A file that exits without a report (compile error, crash, timeout) is an error with its output shown; one whose `main` doesn't call `run_suite` (the plain-script vtab tests) passes by exiting 0. The runner exits non-zero on any failure or error. `mojo run` can also hide bugs that `mojo build` exposes (for example a value destroyed before a raw pointer derived from it is used), and `test_static` builds every test, so it catches those.
+The runner starts each file as its own `mojo` process (`posix_spawnp`), passing `--report <path>`. A test file's `main` calls `run_suite(TestSuite.discover_tests[__functions_in_module()]())` from `test/harness.mojo`, which with `--report` writes each test's result to that path from `TestSuite.generate_report` instead of printing, and without it just calls `.run()`. A file that exits without a report (compile error, crash, timeout) is an error with its output shown; one whose `main` doesn't call `run_suite` (the plain-script vtab tests) passes by exiting 0. The runner exits non-zero on any failure or error. `mojo run` can also hide bugs that `mojo build` exposes (for example a value destroyed before a raw pointer derived from it is used), and `tests_static` builds every test, so it catches those.
 
-`test/property_round_trip.mojo` uses `mozz`, which must stay out of slight's own dependencies and the default environment. It isn't named `test_*.mojo`, so `pixi run tests` and `test_static` skip it.
+`test/property_round_trip.mojo` uses `mozz`, which must stay out of slight's own dependencies and the default environment. It isn't named `test_*.mojo`, so `pixi run tests` and `tests_static` skip it.
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run `format`, `lint_docs` and `check_imports`; CI does not auto-fix formatting.
 
-CI: `.github/workflows/test.yml` runs `cabi_check`, `precompile_check`, `tests`, `property_tests`, `examples`, `test_readme_examples`, and `test_static` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
+CI: `.github/workflows/test.yml` runs `cabi_check`, `precompile_check`, `tests`, `property_tests`, `examples`, `test_readme_examples`, and `tests_static` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
 
 ## Architecture
 
@@ -93,7 +93,7 @@ A type that holds a raw C pointer obtained from another Mojo value must carry th
 Every C call lives in a free function in `slight/sqlite3/*.mojo`, and each one branches on `comptime if SQLITE_LINK_STATIC` (`slight/sqlite3/types.mojo`, set by `-D SQLITE_STATIC`):
 
 - **Dynamic (default):** `sqlite()` (`slight/sqlite3/api.mojo`) lazily builds the process-global `sqlite3_handle` (`slight/sqlite3/handle.mojo`), which `dlopen`s `libsqlite3.{dylib,so}` once and caches every function pointer. The path resolves in this order: `-D SQLITE_LIB_PATH=...` → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Core functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are `Optional` fields and their wrappers raise `FunctionUnavailableError` when missing.
-- **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run test_static` (`scripts/test_static.sh`), which builds each test; `scripts/download_sqlite_amalgamation.py` (`pixi run download_sqlite <version>`) fetches the amalgamation and `scripts/build_static_sqlite.py` (`pixi run build_static`) builds the archive; its compile options default to conda-forge's and are changed with `-D`/`-U`/`--no-defaults`. Both skip work whose output already exists (`build_static --force` rebuilds).
+- **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run tests_static`, which passes the static flags to mojo-pytest with `--mojo-build-args` and sets `SQLITE_LIB_PATH` to a missing file so a stray `dlopen` aborts; `scripts/download_sqlite_amalgamation.py` (`pixi run download_sqlite <version>`) fetches the amalgamation and `scripts/build_static_sqlite.py` (`pixi run build_static`) builds the archive; its compile options default to conda-forge's and are changed with `-D`/`-U`/`--no-defaults`. Both skip work whose output already exists (`build_static --force` rebuilds).
 
 When adding a C API wrapper, add both branches: the `sqlite3_handle` field + `_resolve`/`_try_resolve` for dynamic, and the `external_call` for static.
 

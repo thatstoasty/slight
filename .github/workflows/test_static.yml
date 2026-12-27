@@ -9,7 +9,6 @@ on:
       - pixi.lock
       - pixi.toml
       - scripts/build_static_sqlite.py
-      - scripts/test_static.sh
       - scripts/download_sqlite_amalgamation.py
 
 permissions:
@@ -45,6 +44,8 @@ jobs:
         with:
           pixi-version: v0.87.0
           cache: true
+          # mojo-pytest is only in the tests environment.
+          environments: default tests
 
       # conda-forge ships only the shared library, so build an archive from the amalgamation.
       # Keep the version in step with the `sqlite` pin in pixi.lock.
@@ -54,4 +55,4 @@ jobs:
           pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c
 
       - name: Run tests with sqlite linked statically
-        run: SQLITE_STATIC_LIB=build/sqlite-static/libsqlite3.a pixi run tests_static
+        run: pixi run tests_static

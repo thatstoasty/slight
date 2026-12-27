@@ -8,7 +8,6 @@ on:
       - README.md
       - pixi.lock
       - pixi.toml
-      - scripts/test_readme_examples.mojo
 
 permissions:
   contents: read
@@ -43,6 +42,8 @@ jobs:
         with:
           pixi-version: v0.87.0
           cache: true
+          # mojo-pytest is only in the tests environment.
+          environments: tests
 
-      - name: Compile README examples
+      - name: Run README examples
         run: pixi run test_readme_examples

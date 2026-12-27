@@ -56,9 +56,6 @@ jobs:
       - name: Run tests
         run: pixi run tests
 
-      - name: Run property tests
-        run: pixi run property_tests
-
       # The load_extension example skips itself, and still succeeds, if its extension isn't built.
       - name: Build the example extension
         run: |

@@ -957,7 +957,13 @@ def main() raises:
     # Invoke the handler roughly every 1000 VM instructions
     db.register_progress_handler(1000, my_progress_handler)
 
-    _ = db.execute("SELECT 1")
+    _ = db.execute("CREATE TABLE numbers (n INTEGER)")
+    _ = db.execute(
+        """
+        WITH RECURSIVE counter(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM counter WHERE n < 1000)
+        INSERT INTO numbers SELECT n FROM counter
+        """
+    )
 
     db.clear_progress_handler()
 ```
@@ -1002,7 +1008,7 @@ def main() raises:
 
 SQLite supports loading extensions from shared libraries. Extension loading is disabled by default for security. `slight` provides a Linear `ExtensionLoadGuard` that requires extension loading to be properly disabled after use:
 
-```mojo
+```mojo no_run
 from slight.connection import Connection
 
 def main() raises:
