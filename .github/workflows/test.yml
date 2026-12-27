@@ -6,10 +6,10 @@ on:
     paths:
       - slight/**
       - test/**
+      - pytest.ini
       - examples/**
       - pixi.lock
       - pixi.toml
-      - scripts/cabi_check.py
 
 permissions:
   contents: read
@@ -48,16 +48,18 @@ jobs:
           environments: default tests
 
       - name: Check C ABI against sqlite3.h
-        run: pixi run cabi_check
+        run: pixi run cabi_tests
 
       - name: Check that slight compiles without warnings
         run: pixi run precompile_check
 
-      - name: Run tests
-        run: pixi run tests
+      - name: Run unit tests
+        run: pixi run unit_tests
 
-      - name: Run property tests
-        run: pixi run property_tests
+      # Runs even if the unit tests fail, so that one run shows every failure.
+      - name: Run integration tests
+        if: ${{ !cancelled() }}
+        run: pixi run integration_tests
 
       # The load_extension example skips itself, and still succeeds, if its extension isn't built.
       - name: Build the example extension

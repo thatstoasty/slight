@@ -1,10 +1,9 @@
 """Property-based tests: any value written to SQLite is read back unchanged.
 
-These need `mozz`, which only the `tests` environment has, so the file name doesn't start with
-`test_` and `pixi run tests` skips it. Run them with `pixi run property_tests`.
+These need `mozz`, which the `tests` environment has and the default one doesn't.
 
 The seed is fixed so that a run is repeatable. To look for new failures, pass another seed, or 0 for a random
-one: `pixi run property_tests -D ASSERT=all -D PROPERTY_SEED=0`. A failure prints the simplest failing value and a `replay`
+one: `pixi run unit_tests -k round_trip --mojo-build-args='-D PROPERTY_SEED=0'`. A failure prints the simplest failing value and a `replay`
 string that repeats it.
 """
 

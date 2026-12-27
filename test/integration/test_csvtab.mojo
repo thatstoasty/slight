@@ -17,7 +17,7 @@ from std.testing import TestSuite, assert_equal, assert_true
 
 
 # Path to the test CSV (relative to workspace root; tests run from project root).
-comptime TEST_CSV = "test/data/test.csv"
+comptime TEST_CSV = "test/integration/data/test.csv"
 
 # Expected data from rusqlite/test.csv (excluding the header row).
 # Row format: (colA, colB, colC)

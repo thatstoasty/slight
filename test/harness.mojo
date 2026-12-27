@@ -9,7 +9,7 @@ def main() raises:
     run_suite(TestSuite.discover_tests[__functions_in_module()]())
 ```
 
-Run directly (`mojo -I . test/test_x.mojo`), the suite runs as it always has. When the runner starts
+Run directly (`mojo -I . -I test test/unit/test_x.mojo`), the suite runs as it always has. When the runner starts
 the file, it passes `--report <path>` as the first arguments; `run_suite` then runs the tests with
 `TestSuite.generate_report`, writes one record per test to that path, and prints nothing. Any
 `--only`/`--skip` arguments after it go to the suite as usual.
