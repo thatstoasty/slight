@@ -6,6 +6,7 @@ on:
     paths:
       - slight/**
       - test/**
+      - cabi/**
       - examples/**
       - pixi.lock
       - pixi.toml
@@ -45,6 +46,9 @@ jobs:
           cache: true
           # `mozz` is only in the tests environment.
           environments: default tests
+
+      - name: Check C ABI against sqlite3.h
+        run: pixi run cabi_check
 
       - name: Check that slight compiles without warnings
         run: pixi run precompile_check
