@@ -14,13 +14,13 @@ This project uses `pixi` for all tasks, defined in [pixi.toml](pixi.toml).
 pixi run tests                  # test/unit and test/integration, with mojo-pytest
 pixi run unit_tests             # test/unit only
 pixi run integration_tests      # test/integration only
-pixi run all_tests              # tests + test_readme_examples + cabi_check
+pixi run all_tests              # tests + readme_example_tests + cabi_tests
 pixi run download_sqlite 3.55.0  # downloads the SQLite amalgamation to build/sqlite-amalgamation-3550000/
 pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
-pixi run tests_static           # runs every test with sqlite linked statically, from that archive or `pixi run tests_static path/to/lib.a`
-pixi run test_readme_examples   # builds and runs the Mojo code blocks in README.md with mojo-pytest (```mojo no_run: build only; ```mojo snippet: skipped)
+pixi run static_tests           # runs every test with sqlite linked statically, from that archive or `pixi run static_tests path/to/lib.a`
+pixi run readme_example_tests   # builds and runs the Mojo code blocks in README.md with mojo-pytest (```mojo no_run: build only; ```mojo snippet: skipped)
 pixi run precompile_check       # precompiles slight with -Werror
-pixi run cabi_check             # test/cabi: checks constants and struct layouts against the installed sqlite3.h (not part of `tests`)
+pixi run cabi_tests             # test/cabi: checks constants and struct layouts against the installed sqlite3.h (not part of `tests`)
 pixi run examples               # runs examples/*.mojo plus the examples/csvtab and examples/load_extension projects
 pixi run benchmarks             # runs benchmarks/run.mojo
 pixi run format                 # mojo format slight + isort (lint env)
@@ -32,7 +32,7 @@ Tests are in three directories:
 
 - `test/unit`: tests that only need an in-memory database. A file whose tests mostly do stays here even if one of them writes a temporary file.
 - `test/integration`: tests that need more: files on disk (`data/` has the CSV fixture), connections that lock each other out, or another libsqlite3.
-- `test/cabi`: `test_cabi.py`, which compares slight's C declarations with `sqlite3.h`. Only `pixi run cabi_check` runs it.
+- `test/cabi`: `test_cabi.py`, which compares slight's C declarations with `sqlite3.h`. Only `pixi run cabi_tests` runs it.
 
 `pytest.ini` makes the first two the default and adds `test` to the import path for `test/harness.mojo`. Arguments after `pixi run tests` go to pytest: a file, a directory or `file::test_name` to run only that, `-k TEXT`, `-x`, `-v`. To run a single test file without pytest:
 
@@ -46,7 +46,7 @@ mojo-pytest builds each test file with `mojo build` and runs each test in its ow
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run `format`, `lint_docs` and `check_imports`; CI does not auto-fix formatting.
 
-CI: `.github/workflows/test.yml` runs `cabi_check`, `precompile_check`, `tests`, `examples`, `test_readme_examples`, and `tests_static` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
+CI: `.github/workflows/test.yml` runs `cabi_tests`, `precompile_check`, `tests`, `examples`, `readme_example_tests`, and `static_tests` (against an archive built from the SQLite amalgamation) on linux-64, osx-arm64 and linux-aarch64. `.github/workflows/lint.yml` fails if `pixi run format` changes `slight/`, and runs `lint_docs`.
 
 ## Architecture
 
@@ -100,7 +100,7 @@ A type that holds a raw C pointer obtained from another Mojo value must carry th
 Every C call lives in a free function in `slight/sqlite3/*.mojo`, and each one branches on `comptime if SQLITE_LINK_STATIC` (`slight/sqlite3/types.mojo`, set by `-D SQLITE_STATIC`):
 
 - **Dynamic (default):** `sqlite()` (`slight/sqlite3/api.mojo`) lazily builds the process-global `sqlite3_handle` (`slight/sqlite3/handle.mojo`), which `dlopen`s `libsqlite3.{dylib,so}` once and caches every function pointer. The path resolves in this order: `-D SQLITE_LIB_PATH=...` → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Core functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are `Optional` fields and their wrappers raise `FunctionUnavailableError` when missing.
-- **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run tests_static`, which passes the static flags to mojo-pytest with `--mojo-build-args` and sets `SQLITE_LIB_PATH` to a missing file so a stray `dlopen` aborts; `scripts/download_sqlite_amalgamation.py` (`pixi run download_sqlite <version>`) fetches the amalgamation and `scripts/build_static_sqlite.py` (`pixi run build_static`) builds the archive; its compile options default to conda-forge's and are changed with `-D`/`-U`/`--no-defaults`. Both skip work whose output already exists (`build_static --force` rebuilds).
+- **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run static_tests`, which passes the static flags to mojo-pytest with `--mojo-build-args` and sets `SQLITE_LIB_PATH` to a missing file so a stray `dlopen` aborts; `scripts/download_sqlite_amalgamation.py` (`pixi run download_sqlite <version>`) fetches the amalgamation and `scripts/build_static_sqlite.py` (`pixi run build_static`) builds the archive; its compile options default to conda-forge's and are changed with `-D`/`-U`/`--no-defaults`. Both skip work whose output already exists (`build_static --force` rebuilds).
 
 When adding a C API wrapper, add both branches: the `sqlite3_handle` field + `_resolve`/`_try_resolve` for dynamic, and the `external_call` for static.
 

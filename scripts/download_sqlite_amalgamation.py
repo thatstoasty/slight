@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download and unpack the SQLite amalgamation (sqlite3.c + sqlite3.h) for a given version.
 
-Feed the result to scripts/build_static_sqlite.py to get a libsqlite3.a for `pixi run tests_static`.
+Feed the result to scripts/build_static_sqlite.py to get a libsqlite3.a for `pixi run static_tests`.
 
     scripts/download_sqlite_amalgamation.py 3.55.0
     scripts/download_sqlite_amalgamation.py 3.50.4 --year 2025 --output-dir build

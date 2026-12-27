@@ -69,9 +69,9 @@ examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd =
 
 # Fails if compiling the package gives any warning.
 precompile_check = "mkdir -p build && mojo precompile -Werror slight -o build/slight.mojoc"
-all_tests = [{ task = "tests" }, { task = "test_readme_examples" }, { task = "cabi_check" }]
+all_tests = [{ task = "tests" }, { task = "readme_example_tests" }, { task = "cabi_tests" }]
 
-# `tests_static` needs an archive of SQLite, which these two tasks make.
+# `static_tests` needs an archive of SQLite, which these two tasks make.
 # Downloads the SQLite amalgamation into build/, e.g. `pixi run download_sqlite 3.55.0`.
 download_sqlite = { cmd = "python3 scripts/download_sqlite_amalgamation.py {{ version }}", args = [{ arg = "version", default = "3.55.0" }] }
 # Builds build/sqlite-static/libsqlite3.a; see `python3 scripts/build_static_sqlite.py --help` for -D/-U options.
@@ -106,13 +106,13 @@ unit_tests = "pytest -m mojo -n 4 test/unit"
 # Tests that need more than an in-memory database: files, connections that lock each other out, or another libsqlite3.
 integration_tests = "pytest -m mojo -n 4 test/integration"
 # Checks constants and struct layouts against the installed sqlite3.h. `tests` leaves it out.
-cabi_check = "pytest -m mojo test/cabi"
+cabi_tests = "pytest -m mojo test/cabi"
 # Builds and runs the ```mojo blocks in README.md: `no_run` ones are only built, `snippet` ones are skipped.
-test_readme_examples = "pytest -m mojo -n 4 README.md"
-# Runs the tests with SQLite linked statically, from build_static's archive or the one given: `pixi run tests_static lib.a`.
+readme_example_tests = "pytest -m mojo -n 4 README.md"
+# Runs the tests with SQLite linked statically, from build_static's archive or the one given: `pixi run static_tests lib.a`.
 # SQLITE_LIB_PATH names a missing file so that a call that still goes through `dlopen` aborts instead of using the
 # shared library. The -l flags are the archive's own dependencies on Linux; macOS accepts them too.
-tests_static = { cmd = "pytest -m mojo -n 4 --mojo-build-args='-D SQLITE_STATIC -Xlinker {{ lib }} -Xlinker -lm -Xlinker -lpthread -Xlinker -ldl'", args = [{ arg = "lib", default = "build/sqlite-static/libsqlite3.a" }], env = { SQLITE_LIB_PATH = "/nonexistent/libsqlite3" } }
+static_tests = { cmd = "pytest -m mojo -n 4 --mojo-build-args='-D SQLITE_STATIC -Xlinker {{ lib }} -Xlinker -lm -Xlinker -lpthread -Xlinker -ldl'", args = [{ arg = "lib", default = "build/sqlite-static/libsqlite3.a" }], env = { SQLITE_LIB_PATH = "/nonexistent/libsqlite3" } }
 report = "pytest -m mojo -n 4 --html=report.html --self-contained-html"
 
 # The coverage extra brings in clang and the LLVM tools. They are large, so they have their own environment.

@@ -48,7 +48,7 @@ jobs:
           environments: default tests
 
       - name: Check C ABI against sqlite3.h
-        run: pixi run cabi_check
+        run: pixi run cabi_tests
 
       - name: Check that slight compiles without warnings
         run: pixi run precompile_check

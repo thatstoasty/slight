@@ -47,4 +47,4 @@ jobs:
           environments: tests
 
       - name: Run README examples
-        run: pixi run test_readme_examples
+        run: pixi run readme_example_tests
