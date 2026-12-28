@@ -3,12 +3,15 @@
 This module provides the ToSQL trait which allows converting Mojo types
 into SQLite-compatible values for binding to prepared statements.
 """
-from slight.types.array import ARRAY_POINTER_TYPE, ValueArray
+import emberjson
 from slight.types.int128 import INT128_SIGN_BIT, to_be_bytes
 from slight.types.pointer import PointerRef
 from slight.types.value import Value
 from slight.types.value_ref import ValueRef
+from std.collections import Counter, Deque, LinkedList, Set
+from std.memory import ArcPointer, OwnedPointer
 from std.sys import size_of
+from std.utils import Variant
 
 from slight.types import value
 
@@ -121,30 +124,19 @@ __extension Optional(ToSQL):
             reflect[Self.T].name(),
             " does not implement `ToSQL`.",
         )
-        if not self:
+        guard case .some(inner) = self else:
             return ValueRef[ref_origin].null()
 
         # Delegate to the wrapped value. A borrowed result is re-origined onto
         # `self` (the payload lives inside it), while an owned inner value
         # passes straight through instead of being dropped.
-        var inner = self.value().to_sql()
-        match inner:
+        match inner.to_sql():
             case .owned(value):
                 return value.copy()
             case .borrowed(value_ref):
                 return value_ref.unsafe_origin_cast[ref_origin]()
             case .pointer(pointer_ref):
                 return pointer_ref.unsafe_origin_cast[ref_origin]()
-
-
-__extension ValueArray(ToSQL):
-    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
-        """Bind the array as a pointer for `rarray(?)`. The values are shared, not copied.
-
-        Returns:
-            A pointer output tagged `rarray`.
-        """
-        return PointerRef[ref_origin].to(self, ARRAY_POINTER_TYPE)
 
 
 __extension Bool(ToSQL):
@@ -214,6 +206,26 @@ __extension SIMD(ToSQL):
                 comptime assert False, String("Unsupported SIMD dtype for ToSQL: ", Self.dtype)
 
 
+__extension IntLiteral(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
+        """Convert a IntLiteral to a SQL parameter.
+
+        Returns:
+            A ValueRef containing the SQLite-compatible value.
+        """
+        return Value.integer(Int64(self))
+
+
+__extension FloatLiteral(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
+        """Convert a IntLiteral to a SQL parameter.
+
+        Returns:
+            A ValueRef containing the SQLite-compatible value.
+        """
+        return Value.real(Float64(self))
+
+
 __extension String(ToSQL):
     def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
         """Convert a String to a SQL parameter.
@@ -226,6 +238,17 @@ __extension String(ToSQL):
         return ValueRef[ref_origin].text(rebind[StringSpan[ref_origin]](s))
 
 
+__extension StringSpan(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
+        """Convert a String to a SQL parameter.
+
+        Returns:
+            A ValueRef containing the SQLite-compatible value.
+        """
+        # TODO: Rebinding origin is probably unsafe here.
+        return ValueRef[ref_origin].text(rebind[StringSpan[ref_origin]](self))
+
+
 __extension NoneType(ToSQL):
     def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
         """Convert None to a SQL NULL parameter.
@@ -236,31 +259,319 @@ __extension NoneType(ToSQL):
         return ValueRef[ref_origin].null()
 
 
+#######################
+##### Collections #####
+#######################
 __extension List(ToSQL):
-    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
         """Convert Bytes to a SQL Blob parameter.
 
         Returns:
             A ValueRef containing the SQLite-compatible value.
+
+        Raises:
+            ToSQLError: If conversion to list of sqlite3 values failed.
         """
-        comptime assert Self.T == Byte, String(
-            t"List can only be used with Byte type for `ToSQL`. {reflect[Self.T].name()} is not Byte."
-        )
-        var bytes = Span(rebind[List[Byte]](self))
-        # TODO: Rebinding origin is probably unsafe here.
-        return ValueRef[ref_origin].blob(rebind[Span[Byte, ref_origin]](bytes))
+        comptime if Self.T == Byte:
+            # TODO: Rebinding origin is probably unsafe here.
+            var bytes = rebind[Span[Byte, ref_origin]](Span(self))
+            return ValueRef.blob(bytes)
+        elif conforms_to(Self.T, ToSQL):
+            ...
+        else:
+            var vals: String
+            try:
+                vals = emberjson.to_json(self)
+            except e:
+                raise ToSQLError.error(Error(e))
+
+            match vals.to_sql():
+                case .owned(value):
+                    return value.copy()
+                case .borrowed(value_ref):
+                    return value_ref.unsafe_origin_cast[ref_origin]()
+                case .pointer(pointer_ref):
+                    return pointer_ref.unsafe_origin_cast[ref_origin]()
 
 
 __extension Span(ToSQL):
-    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
         """Convert Bytes to a SQL Blob parameter.
 
         Returns:
             A ValueRef containing the SQLite-compatible value.
+
+        Raises:
+            ToSQLError: If conversion to list of sqlite3 values failed.
         """
-        comptime assert Self.T == Byte, String(
-            t"Span can only be used with Byte type for `ToSQL`. {reflect[Self.T].name()} is not Byte."
+        comptime if Self.T == Byte:
+            # TODO: Rebinding origin is probably unsafe here.
+            var bytes = rebind[Span[Byte, ref_origin]](self)
+            return ValueRef.blob(bytes)
+        elif conforms_to(Self.T, ToSQL):
+            ...
+        else:
+            var vals: String
+            try:
+                vals = emberjson.to_json(self)
+            except e:
+                raise ToSQLError.error(Error(e))
+
+            match vals.to_sql():
+                case .owned(value):
+                    return value.copy()
+                case .borrowed(value_ref):
+                    return value_ref.unsafe_origin_cast[ref_origin]()
+                case .pointer(pointer_ref):
+                    return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension Array(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime if Self.T == Byte:
+            # TODO: Rebinding origin is probably unsafe here.
+            var bytes = Span(rebind[Array[Byte, Self.length]](self))
+            return ValueRef.blob(bytes)
+        elif conforms_to(Self.T, ToSQL):
+            ...
+        else:
+            comptime assert conforms_to(Self.T, ToSQL), String(
+                t"The collection type of `List` must conform to `ToSQL`. {reflect[Self.T].name()} does not."
+            )
+
+            var vals: String
+            try:
+                vals = emberjson.to_json(self)
+            except e:
+                raise ToSQLError.error(Error(e))
+
+            match vals.to_sql():
+                case .owned(value):
+                    return value.copy()
+                case .borrowed(value_ref):
+                    return value_ref.unsafe_origin_cast[ref_origin]()
+                case .pointer(pointer_ref):
+                    return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension Deque(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime if conforms_to(Self.ElementType, ToSQL):
+            ...
+        else:
+            var vals: String
+            try:
+                vals = emberjson.to_json(self)
+            except e:
+                raise ToSQLError.error(Error(e))
+
+            match vals.to_sql():
+                case .owned(value):
+                    return value.copy()
+                case .borrowed(value_ref):
+                    return value_ref.unsafe_origin_cast[ref_origin]()
+                case .pointer(pointer_ref):
+                    return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension LinkedList(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime if conforms_to(Self.ElementType, ToSQL):
+            ...
+        else:
+            var vals: String
+            try:
+                vals = emberjson.to_json(self)
+            except e:
+                raise ToSQLError.error(Error(e))
+
+            match vals.to_sql():
+                case .owned(value):
+                    return value.copy()
+                case .borrowed(value_ref):
+                    return value_ref.unsafe_origin_cast[ref_origin]()
+                case .pointer(pointer_ref):
+                    return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension Set(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime if conforms_to(Self.T, ToSQL):
+            ...
+        else:
+            var vals: String
+            try:
+                vals = emberjson.to_json(self)
+            except e:
+                raise ToSQLError.error(Error(e))
+
+            match vals.to_sql():
+                case .owned(value):
+                    return value.copy()
+                case .borrowed(value_ref):
+                    return value_ref.unsafe_origin_cast[ref_origin]()
+                case .pointer(pointer_ref):
+                    return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension Tuple(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime for i in range(Self.Ts.length):
+            comptime AT = Self.Ts[i]
+            comptime assert conforms_to(AT, ToSQL), String(
+                t"The collection types of `Tuple` must conform to `ToSQL`. {reflect[AT].name()} does not."
+            )
+
+        var vals: String
+        try:
+            vals = emberjson.to_json(self)
+        except e:
+            raise ToSQLError.error(Error(e))
+
+        match vals.to_sql():
+            case .owned(value):
+                return value.copy()
+            case .borrowed(value_ref):
+                return value_ref.unsafe_origin_cast[ref_origin]()
+            case .pointer(pointer_ref):
+                return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension Variant(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime for i in range(Self.Ts.length):
+            comptime AT = Self.Ts[i]
+            if self.isa[AT]():
+                comptime assert conforms_to(AT, ToSQL), String(
+                    "Variant can only be used with types that implement `ToSQL`. ",
+                    reflect[AT].name(),
+                    " does not implement `ToSQL`.",
+                )
+                match self[AT].to_sql():
+                    case .owned(value):
+                        return value.copy()
+                    case .borrowed(value_ref):
+                        return value_ref.unsafe_origin_cast[ref_origin]()
+                    case .pointer(pointer_ref):
+                        return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+        comptime assert False, t"Variant, {reflect[Self].name()}, somehow had no types."
+
+
+__extension Codepoint(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        return Value.integer(Int64(self.to_u32()))
+
+
+####################
+##### Mappings #####
+####################
+__extension Dict(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime assert conforms_to(Self.K, ToSQL), String(
+            t"The key type of `Dict` must conform to `ToSQL`. {reflect[Self.K].name()} does not."
         )
-        # TODO: Rebinding origin is probably unsafe here.
-        var bytes = rebind[Span[Byte, ref_origin]](self)
-        return ValueRef[ref_origin].blob(Span(unsafe_ptr=bytes.unsafe_ptr(), length=len(bytes)))
+        comptime assert conforms_to(Self.V, ToSQL), String(
+            t"The value type of `Dict` must conform to `ToSQL`. {reflect[Self.V].name()} does not."
+        )
+
+        var vals: String
+        try:
+            vals = emberjson.to_json(self)
+        except e:
+            raise ToSQLError.error(Error(e))
+
+        match vals.to_sql():
+            case .owned(value):
+                return value.copy()
+            case .borrowed(value_ref):
+                return value_ref.unsafe_origin_cast[ref_origin]()
+            case .pointer(pointer_ref):
+                return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension Counter(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime assert conforms_to(Self.V, ToSQL), String(
+            t"The value type of `Counter` must conform to `ToSQL`. {reflect[Self.V].name()} does not."
+        )
+
+        var vals: String
+        try:
+            vals = emberjson.to_json(self)
+        except e:
+            raise ToSQLError.error(Error(e))
+
+        match vals.to_sql():
+            case .owned(value):
+                return value.copy()
+            case .borrowed(value_ref):
+                return value_ref.unsafe_origin_cast[ref_origin]()
+            case .pointer(pointer_ref):
+                return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+####################
+##### Pointers #####
+####################
+__extension Pointer(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime assert conforms_to(Self.T, ToSQL), String(
+            t"The internal type of `Pointer` must conform to `ToSQL`. {reflect[Self.T].name()} does not."
+        )
+
+        var vals: String
+        try:
+            vals = emberjson.to_json(self)
+        except e:
+            raise ToSQLError.error(Error(e))
+
+        match vals.to_sql():
+            case .owned(value):
+                return value.copy()
+            case .borrowed(value_ref):
+                return value_ref.unsafe_origin_cast[ref_origin]()
+            case .pointer(pointer_ref):
+                return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension OwnedPointer(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime assert conforms_to(Self.T, ToSQL), String(
+            t"The internal type of `OwnedPointer` must conform to `ToSQL`. {reflect[Self.T].name()} does not."
+        )
+
+        var vals: String
+        try:
+            vals = emberjson.to_json(self)
+        except e:
+            raise ToSQLError.error(Error(e))
+
+        match vals.to_sql():
+            case .owned(value):
+                return value.copy()
+            case .borrowed(value_ref):
+                return value_ref.unsafe_origin_cast[ref_origin]()
+            case .pointer(pointer_ref):
+                return pointer_ref.unsafe_origin_cast[ref_origin]()
+
+
+__extension ArcPointer(ToSQL):
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        comptime assert conforms_to(Self.T, ToSQL), String(
+            t"The internal type of `ArcPointer` must conform to `ToSQL`. {reflect[Self.T].name()} does not."
+        )
+
+        var vals: String
+        try:
+            vals = emberjson.to_json(self)
+        except e:
+            raise ToSQLError.error(Error(e))
+
+        match vals.to_sql():
+            case .owned(value):
+                return value.copy()
+            case .borrowed(value_ref):
+                return value_ref.unsafe_origin_cast[ref_origin]()
+            case .pointer(pointer_ref):
+                return pointer_ref.unsafe_origin_cast[ref_origin]()
