@@ -1739,6 +1739,26 @@ For parameter binding, **only Tuples support heterogeneous types**. Lists and Di
 | `List` | Positional parameters (`?1`, `?2`, etc.) | No |
 | `Array` | Positional parameters (`?1`, `?2`, etc.) | No |
 | `Dict` | Named parameters (`:name`, `@name`, `$name` ) | No |
+| `Optional` | One positional parameter, NULL if empty | No |
+| Any other iterable of `ToSQL` values | Positional parameters (`?1`, `?2`, etc.) | No |
+
+A type that doesn't implement `Params` can still be passed if it conforms to `Iterable`, or to both `IterableOwned` and `Copyable`, and its elements conform to `ToSQL`. That covers `Set`, `Deque`, `LinkedList`, `Span`, `range`, `Dict.values()`, `map` and your own iterables:
+
+```mojo
+from slight import Connection
+
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    var scores: Dict[String, Int] = {"a": 1, "b": 2}
+    print(db.one_column[Int]("SELECT ?1 + ?2", scores.values()))  # 3
+    print(db.one_column[Int]("SELECT ?1 + ?2 + ?3", range(3)))  # 3
+```
+
+- Elements are bound in iteration order. Yielding too many or too few raises `InvalidParameterCountError`.
+- If the type also implements `Params`, that is used instead.
+- An `IterableOwned` that isn't `Iterable` is copied, because iterating over it consumes it.
+- An `Optional` is always one parameter, even though it is iterable: an empty one binds NULL. A bare `None` doesn't compile; use `(None,)`.
 
 ## More Examples
 
@@ -1771,7 +1791,7 @@ And took notes from:
 - Support features for different compilation options.
 - Add subtype support for UDF results.
 - Made `Row.get` more flexible and ergonomic by allowing users to specify the column using any type that implements a `RowIndex` trait, which would include both `UInt/Int` for positional access and `String` for named access. But instead of checking for types that implement `RowIndex` and `FromSQL` at compilation time, I want to enforce these constraints via the type checker by using trait parameters. This would make the API safer and more user-friendly, as users would get immediate feedback if they try to use unsupported types for column access or retrieval. However, extensions are not fully baked yet and exposing them to users is a worse developer experience than just doing runtime checks and leaving the `get` function signature a bit more vague. I have left this as a TODO for now. Once the extension system is more ergonomic and less buggy, I can re-enable this feature and provide a much better API for column access in `Row.get`.
-- Same goes for parameter binding. Any type that implements a `Params` trait can be used as parameters for queries, but currently this is not enforced by the type checker. For now, functions accept `AnyType` for parameters and we perform a comptime assert to check if the provided type conforms to the `Params` trait, which is a bit clunky. Ideally, we would want to enforce this constraint directly in the function signature, but due to limitations in the current trait system and extension system, this is not possible without causing issues for users who just want to use simple tuples or lists for parameters. Once the trait and extension systems are more robust, I can re-enable this feature and provide a much cleaner API for parameter binding.
+- Same goes for parameter binding. Any type that implements a `Params` trait can be used as parameters for queries, but currently this is not enforced by the type checker. For now, functions accept `AnyType` for parameters and we perform a comptime assert to check if the provided type conforms to the `Params` trait or is an iterable of `ToSQL` values, which is a bit clunky. Ideally, we would want to enforce this constraint directly in the function signature, but due to limitations in the current trait system and extension system, this is not possible without causing issues for users who just want to use simple tuples or lists for parameters. Once the trait and extension systems are more robust, I can re-enable this feature and provide a much cleaner API for parameter binding.
 - The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.

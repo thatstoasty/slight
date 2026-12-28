@@ -77,7 +77,7 @@ To add a SQLite C API: write the wrapper in the matching `slight/sqlite3/<area>.
 - `slight/types/to_sql.mojo` — `ToSQL` trait, Mojo → SQLite type mapping for binding parameters.
 - `slight/types/from_sql.mojo` — `FromSQL` trait, SQLite → Mojo type mapping for reading columns.
 - `slight/types/value_ref.mojo` — borrowed reference to a SQLite value (used in scalar/aggregate function args).
-- `slight/params.mojo` — `Params` trait; `Tuple` supports heterogeneous positional params, `List`/`Dict` require homogeneous types (no trait objects yet — see README TODO section for the long-term plan here).
+- `slight/params.mojo` — `Params` trait; `Tuple` supports heterogeneous positional params, `List`/`Dict` require homogeneous types (no trait objects yet — see README TODO section for the long-term plan here). Methods that take `params` check them with `_assert_params` and bind them with `_bind_params`, which falls back to iterating over an `Iterable`/`IterableOwned` of `ToSQL` elements when the type isn't `Params`.
 
 Both `ToSQL`/`FromSQL` and `Params`/`RowIndex` conformance are currently checked with comptime asserts inside functions that accept `AnyType`, rather than enforced in the signature itself — a known limitation tracked in the README TODO list, not a bug to "fix" casually.
 

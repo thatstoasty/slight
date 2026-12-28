@@ -1,6 +1,6 @@
 """An experimental query API that lets the compiler catch rows used after the statement moves on."""
 from slight.error import QueryReturnedNoRowsError, SlightError
-from slight.params import Params
+from slight.params import _bind_params
 from slight.row import Row
 from slight.statement import InvalidColumnIndexError, Statement
 
@@ -55,7 +55,7 @@ struct Cursor[conn: MutOrigin](Movable):
         """Binds `params` to `stmt` and steps to the first row.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait.
+            P: The type of the parameters to bind. Must conform to the `Params` trait or be an iterable of `ToSQL` values.
 
         Args:
             stmt: The statement to run. It is finalized if binding or the first step fails.
@@ -65,12 +65,9 @@ struct Cursor[conn: MutOrigin](Movable):
             SqliteError: If stepping the statement fails.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         # Reset in case the statement was stepped by hand. The result repeats the previous step's error, if any.
         _ = stmt.stmt.reset()
-        params.bind(stmt)
+        _bind_params(params, stmt)
         var has_row = stmt.step()
         if not has_row:
             # Release the statement's read lock now rather than when the cursor is dropped.

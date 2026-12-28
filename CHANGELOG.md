@@ -181,6 +181,10 @@ Requires Mojo 1.3.0.
 
 ### Added
 
+- `params` can be any `Iterable`, or `Copyable` `IterableOwned`, whose elements conform to `ToSQL`, e.g. a `Set`, a
+  `Span`, `range(3)` or `dict.values()`. Elements are bound by position, and yielding too many or too few raises
+  `InvalidParameterCountError`. A type that implements `Params` is still bound with that.
+- An `Optional` can be passed as `params`. It is always one parameter, and an empty one binds NULL.
 - Writing SQLite extensions in Mojo: build a shared library with `-D SQLITE_EXTENSION=<name>` and call
   `slight.extension.init_extension` from its entry point. slight then calls SQLite through the function
   table SQLite passes to the extension, so it works in any program that can load extensions.

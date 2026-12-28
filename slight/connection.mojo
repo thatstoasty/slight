@@ -33,7 +33,7 @@ from slight.hooks import CommitHookFn, PreupdateHookFn, RollbackHookFn, UpdateHo
 from slight.inner_connection import InnerConnection
 from slight.limits import Limit
 from slight.load_extension import ExtensionLoadGuard
-from slight.params import Params
+from slight.params import _assert_params
 from slight.pragma import Sql
 from slight.progress import ProgressHandlerFn
 from slight.raw_statement import RawStatement
@@ -532,7 +532,7 @@ struct Connection(Movable):
         See `Cursor` for how it differs from `Statement.query()`.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait.
+            P: The type of the parameters to bind. Must conform to the `Params` trait or be an iterable of `ToSQL` values.
 
         Args:
             sql: A single SQL statement.
@@ -551,11 +551,11 @@ struct Connection(Movable):
         """Executes a SQL statement with the given parameters.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL statement to execute.
-            params: The parameters to bind to the SQL statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The number of rows affected by the statement.
@@ -565,10 +565,7 @@ struct Connection(Movable):
             NoStatementError: If multiple statements are found in the SQL string.
             MultipleStatementError: If multiple statements are found in the SQL string.
         """
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
         var stmt = self.prepare(sql)
         try:
             return stmt.execute(params)
@@ -726,11 +723,11 @@ struct Connection(Movable):
 
         Parameters:
             T: The type to retrieve the value as. Must conform to `FromSQL`.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The value of the first column in the first row of the result set.
@@ -742,10 +739,7 @@ struct Connection(Movable):
         comptime assert conforms_to(
             T, FromSQL
         ), t"`T` must conform to the `FromSQL` trait. {reflect[T].name()} does not implement `FromSQL`."
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
 
         var stmt = self.prepare(sql, PrepFlag.NONE)
         var rows = stmt.query(params)
@@ -764,12 +758,12 @@ struct Connection(Movable):
         Parameters:
             T: The type to transform the row into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
             transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query.
@@ -783,10 +777,7 @@ struct Connection(Movable):
                 * QueryReturnedNoRowsError: If the query returned no rows.
                 * QueryReturnedMoreThanOneRowError: If the query returned more than one row.
         """
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
         var stmt = self.prepare(sql)
         return stmt.one_row(transform^, params)
 
@@ -829,12 +820,12 @@ struct Connection(Movable):
         Parameters:
             T: The type to transform the row into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
             transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query, or None if the query returned no rows.
@@ -844,10 +835,7 @@ struct Connection(Movable):
             NoStatementError: If multiple statements are found in the SQL string.
             MultipleStatementError: If multiple statements are found in the SQL string.
         """
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
         var stmt = self.prepare(sql)
         var rows = stmt.query(transform^, params)
         return rows.next()
