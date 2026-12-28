@@ -13,6 +13,11 @@ Requires Mojo 1.2.0.
 
 ### Changed
 
+- `make_read_only_module` and `make_update_module` return a pointer to a constant `sqlite3_module` instead of
+  allocating one. Every connection shares it, so a connection no longer keeps modules to free when it closes.
+- Writing to a read-only virtual table now fails when the statement is prepared, with SQLite's generic
+  `SQLITE_ERROR` ("table ... may not be modified"), instead of when it runs, with `SQLITE_READONLY`. Read-only
+  modules leave `xUpdate` NULL, and `sqlite3_module.xUpdate` is now a nullable pointer.
 - `query[T]()` and `as_type[T]()` accept structs that don't conform to `Defaultable`, whatever their fields.
   Before, such a struct failed to compile if a field needed destroying, e.g. a `String`. A `Defaultable`
   struct's default constructor is no longer called.
@@ -164,6 +169,10 @@ Requires Mojo 1.2.0.
 
 ### Added
 
+- Writing SQLite extensions in Mojo: build a shared library with `-D SQLITE_EXTENSION=<name>` and call
+  `slight.extension.init_extension` from its entry point. slight then calls SQLite through the function
+  table SQLite passes to the extension, so it works in any program that can load extensions.
+- `Connection.unsafe_borrow(db)` wraps a `sqlite3*` that something else owns, without closing it.
 - `Int128` and `UInt128` can be read: from the 16-byte BLOB they're stored as, or from an INTEGER
   (`UInt128` rejects negative values).
 - `InvalidBlobSizeError` can now be constructed (`@fieldwise_init`), for `FromSQL` implementations.

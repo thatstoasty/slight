@@ -1,3 +1,4 @@
+"""Database connections: opening, closing and querying their state."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.statement import sqlite3_stmt
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
@@ -57,6 +58,12 @@ def sqlite3_close(connection: MutPointer[sqlite3_connection, _]) -> c_int:
     [sqlite3_open_v2()], and not previously closed.
     ^Calling `sqlite3_close()` or `sqlite3_close_v2()` with a NULL pointer
     argument is a harmless no-op.
+
+    Args:
+        connection: The connection to close.
+
+    Returns:
+        SQLITE_OK on success, or SQLITE_BUSY if a statement, BLOB handle or backup is still open.
     """
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_close", c_int](connection)

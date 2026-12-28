@@ -1,3 +1,4 @@
+"""Incremental BLOB I/O: reading and writing part of a BLOB."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError

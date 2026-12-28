@@ -1,3 +1,4 @@
+"""What an SQL function's callback uses: its result, state and auxiliary data."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer

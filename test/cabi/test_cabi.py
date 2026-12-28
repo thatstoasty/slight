@@ -11,8 +11,9 @@ sqlite3 = CAbi(
     headers=["sqlite3.h"],
     constants=r"(SQLITE|FTS5)\w*|\w+_WITHIN",
     ignore={
-        # A build setting of slight's own.
+        # Build settings of slight's own.
         "SQLITE_LINK_STATIC",
+        "SQLITE_EXTENSION_NAME",
         # "Largest value defined by this SQLite version" sentinels. They grow with each release, so comparing them
         # would only check which SQLite happens to be installed.
         "SQLITE_DBCONFIG_MAX",

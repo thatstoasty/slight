@@ -1,7 +1,7 @@
 """Opaque pointer and callback typedefs matching SQLite3's C types."""
 from std.ffi import CompilationTarget, c_char, c_int
 from std.sys import size_of
-from std.sys.defines import is_defined
+from std.sys.defines import get_defined_string, is_defined
 from std.utils import StaticTuple
 
 
@@ -15,6 +15,15 @@ time if called, rather than raising ``FunctionUnavailableError`` at runtime.
 
 ``mojo run`` cannot link an archive: under the JIT the symbols resolve against whatever
 libsqlite3 is already loaded in the process, if any. Use ``mojo build`` with this flag.
+"""
+
+
+comptime SQLITE_EXTENSION_NAME: StaticString = get_defined_string["SQLITE_EXTENSION", ""]()
+"""The name of the loadable extension being built, or `""` when not building one.
+
+Set with ``mojo build --emit shared-lib -D SQLITE_EXTENSION=<name>``. Every C call then goes through the
+function table SQLite passes to the extension's entry point, so libsqlite3 is never loaded. The name must
+differ from that of every other slight extension loaded in the same process: each keeps its table under it.
 """
 
 

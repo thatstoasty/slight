@@ -1,3 +1,4 @@
+"""Virtual tables: the module structs, and functions their callbacks use."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.context import sqlite3_context
 from slight.sqlite3.db import sqlite3_connection
@@ -264,8 +265,11 @@ struct sqlite3_module(Movable):
     """Called to retrieve a column value from the current row of the result set. It should use the sqlite3_result_*() interfaces to return the value of the specified column and return SQLITE_OK on success or an appropriate error code on failure."""
     var xRowid: VtabRowidCallbackFn
     """Called to retrieve the rowid of the current row of the result set. It should store the rowid in the provided pointer and return SQLITE_OK on success or an appropriate error code on failure."""
-    var xUpdate: VtabUpdateCallbackFn
-    """Called to update the virtual table. It should perform the specified update operation (insert, update, or delete) and return SQLITE_OK on success or an appropriate error code on failure."""
+    var xUpdate: Optional[MutExternalPointer[VtabUpdateCallbackFn]]
+    """Called to update the virtual table. It should perform the specified update operation (insert, update, or delete) and return SQLITE_OK on success or an appropriate error code on failure.
+
+    Stored as a nullable pointer, like `xCreate`: NULL makes the table read-only, so SQLite refuses to prepare a
+    statement that writes to it."""
     var xBegin: VtabBeginCallbackFn
     """Called to begin a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
     var xSync: VtabSyncCallbackFn
@@ -293,7 +297,7 @@ struct sqlite3_module(Movable):
 def sqlite3_create_module_v2(
     db: MutPointer[sqlite3_connection, _],
     zName: ImmPointer[c_char, _],
-    p: MutPointer[sqlite3_module, _],
+    p: ImmPointer[sqlite3_module, _],
     pClientData: Optional[MutPointer[NoneType, _]],
     destructor_callback: ResultDestructorFn,
 ) raises FunctionUnavailableError -> c_int:
@@ -308,7 +312,7 @@ def sqlite3_create_module_v2(
     Args:
         db: Database connection handle.
         zName: Name of the virtual table module.
-        p: Pointer to the module implementation structure.
+        p: Pointer to the module implementation structure. SQLite uses it until the module is unregistered.
         pClientData: User data pointer passed to module methods as `pAux`,
             or None for no client data.
         destructor_callback: Destructor invoked on pClientData when the

@@ -1,3 +1,4 @@
+"""The version of the SQLite library in use."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.types import SQLITE_LINK_STATIC, ImmExternalPointer
 from std.ffi import c_char, c_int, external_call

@@ -1,3 +1,4 @@
+"""The compile-time authorizer callback, and its action and result codes."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import (
@@ -118,7 +119,8 @@ def sqlite3_set_authorizer[
     statement to be silently ignored, or SQLITE_DENY to cause the entire
     SQL statement to fail with an error.
 
-    Params:
+    Parameters:
+        origin: The origin of the user data.
         auth_callback: Authorizer callback function.
 
     Args:
@@ -143,14 +145,10 @@ def sqlite3_set_authorizer[
 def sqlite3_remove_authorizer(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
     """Compile-Time Authorization Callbacks.
 
-    This routine registers an authorizer callback with a particular database
-    connection. The authorizer callback is invoked as SQL statements are being
-    compiled by `sqlite3_prepare` or its variants. At various points during
-    the compilation process, the authorizer callback is invoked to see if the
-    action being coded is allowed. The authorizer callback should return
-    SQLITE_OK to allow the action, SQLITE_IGNORE to cause the entire SQL
-    statement to be silently ignored, or SQLITE_DENY to cause the entire
-    SQL statement to fail with an error.
+    This routine removes the connection's authorizer callback, if it has one.
+
+    Args:
+        db: Database connection handle.
 
     Returns:
         SQLITE_OK on success, or an error code on failure.

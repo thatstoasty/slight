@@ -1032,7 +1032,42 @@ The `ExtensionLoadGuard` uses `@explicit_destroy` to enforce that you call `disa
 
 SQLite has no call to unload a single extension: whatever it registered stays available, and the library stays loaded, until the connection is closed. See [`examples/load_extension/`](examples/load_extension/) for a complete example with two minimal extensions, one in C and one in Mojo. It's a pixi project: from that directory, `pixi run build` builds the extensions and `pixi run run` builds them and runs the example.
 
-An extension can be written in Mojo with `slight`: export a C-ABI entry point and compile it with `mojo build --emit shared-lib`. `slight` loads `libsqlite3` itself rather than using the function table SQLite passes to the entry point, so the extension only works in a program that uses the same `libsqlite3` file, not one with its own copy of SQLite.
+### Writing Extensions
+
+An extension can be written in Mojo too. Register what it adds on the `Connection` that `init_extension` provides, and export a C entry point that calls it:
+
+```mojo snippet
+from slight import Connection, Context
+from slight.extension import ApiRoutinesPointer, ConnectionPointer, ErrorMessagePointer, init_extension
+from std.ffi import c_int
+
+def shout(ctx: Context) raises -> String:
+    return ctx.get[String](0).upper()
+
+def register(mut db: Connection) raises:
+    db.create_scalar_function[shout]("shout", n_arg=1)
+
+# SQLite derives this name from the file name: "shout.so" -> sqlite3_shout_init.
+@export
+def sqlite3_shout_init(
+    db: ConnectionPointer, pz_err_msg: ErrorMessagePointer, api: ApiRoutinesPointer
+) abi("C") -> c_int:
+    return init_extension[register](db, pz_err_msg, api)
+```
+
+```bash
+mojo build --emit shared-lib -D SQLITE_EXTENSION=shout shout.mojo -o shout.so  # shout.dylib on macOS
+```
+
+With `-D SQLITE_EXTENSION=<name>`, `slight` calls SQLite through the function table SQLite passes to the entry point instead of loading `libsqlite3`. The extension then works in any program that can load extensions, such as the `sqlite3` shell or Python, even if that program has its own copy of SQLite.
+
+- Give each extension a different name. Two with the same name in one process would share a function table.
+- The host needs SQLite 3.39 or later. With an older one, loading fails with an error.
+- The `Connection` is borrowed: it's only for use inside `register`, and doesn't close the host's connection. In a callback, `Connection.unsafe_borrow(ctx.context_db_handle().value())` wraps the connection the function was called on.
+- An error raised by `register` becomes the load error. What it registered before that stays registered.
+- SQLite doesn't give extensions the session, pre-update hook, `config_log` or `enable_extension_loading` functions. They raise an error.
+- One extension can't be used by two copies of SQLite in the same process: the second one gets an error when it loads it.
+- The library needs the Mojo runtime (`libKGENCompilerRTShared` and the libraries it uses), and finds it at the path of the environment it was built in. To use it on another machine, the runtime has to be there too.
 
 ### Unlock Notification
 
@@ -1741,5 +1776,6 @@ And took notes from:
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.
 - Avoid looking up the loaded library on every C call. With dynamic loading, `sqlite()` finds the process-global function table each time, which costs about 8ns per call: roughly a third of the time to scan a row, or half with `OpenFlag.NO_MUTEX`. Keeping a pointer to the table in each statement and connection and passing it to every `sqlite3_*` wrapper removes that cost, but it was too clunky. Revisit if Mojo gains cheap global variables, or another way to make `sqlite()` itself fast. Static linking doesn't have this cost.
+- Remove `_ModuleConstant` (`slight/vtab/vtab.mojo`), a private struct that repeats all 25 fields of `sqlite3_module` so that each virtual table module can be a compile-time constant. It exists because Mojo has no nullable function type the size of a C function pointer: `Optional` of a function type is wider, so `sqlite3_module.xCreate` and `xUpdate`, which may be NULL, are `Optional[MutExternalPointer[...]]`, and at compile time casting a function to that silently gives NULL. Until then, a change to `sqlite3_module`'s fields has to be made in both structs, in the same order. Modular is planning C FFI improvements for 2027; revisit once Mojo has a pointer-sized nullable function type, or the cast works at compile time. A nullable function type would help the module's other optional callbacks too. SQLite also accepts NULL for `xBegin`, `xFindFunction`, `xRename`, `xShadowName` and `xIntegrity`, but they are declared non-null, so modules that don't implement them get stub functions.
 - `Transaction.prepare`/`Savepoint.prepare` are intentionally not forwarded to the underlying `Connection.prepare` (unlike `execute`, `execute_batch`, `one_row`, `maybe_one_row`, `one_column`, `last_insert_row_id`, `changes`, which are). `Connection.prepare`'s return type is `Statement[origin_of(self)]`, and when called through `self.conn[]` inside a thin wrapper, the compiler treats the resulting origin as a distinct derived origin (`origin_of(conn_origin)`) rather than `Self.conn_origin` itself, so no return-type annotation I tried satisfied the borrow checker. Use `tx.conn[].prepare(...)` / `sp.conn[].prepare(...)` for now.
 - `Connection` and `Statement` now take `mut self` for anything that mutates the underlying handle (preparing, binding, stepping, registering callbacks) and plain `self` for read-only queries. This is why `prepare`, `execute`, and `query` need a `var db`/`var stmt` binding rather than a temporary.

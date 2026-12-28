@@ -1,3 +1,4 @@
+"""Flags for opening files, checking access, syncing, preparing statements and creating functions."""
 from std.ffi import c_int, c_uint
 
 

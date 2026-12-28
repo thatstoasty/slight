@@ -1,3 +1,4 @@
+"""SQLite's memory allocator, and shared-memory lock flags."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.types import SQLITE_LINK_STATIC, MutExternalPointer
 from std.ffi import c_int, external_call

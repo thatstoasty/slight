@@ -94,7 +94,10 @@ coverage = { features = ["coverage"], solve-group = "default" }
 isort = ">=8.0.1,<9"
 
 [feature.lint.tasks]
-lint_docs = "mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null slight"
+# Fails on any warning, so emberjson is precompiled first to hide its own; see precompile_check.
+lint_docs = """mkdir -p build/deps \
+&& mojo precompile --disable-warnings $CONDA_PREFIX/lib/mojo/emberjson -o build/deps/emberjson.mojoc \
+&& MODULAR_MOJO_MAX_IMPORT_PATH=build/deps,$CONDA_PREFIX/lib/mojo mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null slight"""
 check_imports = "python3 scripts/check_unused_imports.py"
 mojo_format = "mojo format slight --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"

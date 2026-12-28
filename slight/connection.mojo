@@ -167,6 +167,26 @@ struct Connection(Movable):
         """
         connection = Self(InnerConnection(":memory:", flags, vfs.copy()))
 
+    @staticmethod
+    def unsafe_borrow(db: MutExternalPointer[sqlite3_connection]) -> Self:
+        """Wrap a connection that something else opened and will close.
+
+        Destroying or closing the result leaves the connection open. What was registered through it, such as
+        functions, collations and virtual table modules, stays registered until the owner closes the connection.
+
+        `init_extension` uses this for the connection an extension is loaded into. It's also how to use the
+        connection from `Context.context_db_handle()`, or in an entry point registered with
+        `register_auto_extension`.
+
+        Args:
+            db: The connection. It must stay open for as long as the result is used, and be from the same copy of
+                SQLite that slight calls.
+
+        Returns:
+            The wrapped connection.
+        """
+        return Self(InnerConnection(unsafe_borrowed=db))
+
     def __init__(out self, var conn: InnerConnection):
         """Initialize a new connection with the given inner connection.
 
@@ -294,6 +314,8 @@ struct Connection(Movable):
 
         Cached statements are finalized first, since SQLite refuses to close a
         connection that still has unfinalized statements.
+
+        A connection from `unsafe_borrow()` isn't closed: only the wrapper is destroyed.
 
         Returns:
             SQLite's result code: `SqliteResult.OK`, or `SqliteResult.BUSY` if a statement, BLOB

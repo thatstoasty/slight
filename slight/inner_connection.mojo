@@ -125,7 +125,6 @@ from slight.util import CopyDestructible, MoveDestructible, _c_char_ptr_to_path,
 from std.atomic import Atomic
 from std.ffi import CStringSpan, c_char, c_int, c_uchar
 from std.memory import unsafe_memcpy
-from std.memory.alloc import Allocation, dealloc
 from std.pathlib import Path
 from std.utils.lock import SpinWaiter
 
@@ -150,24 +149,6 @@ from slight.vtab import (
 )
 
 
-def _free_module(var module: Allocation[sqlite3_module]):
-    """Free a `sqlite3_module` allocation owned by an `InnerConnection`.
-
-    Args:
-        module: The module allocation to free.
-    """
-    dealloc(module^)
-
-
-def _leak_module(var module: Allocation[sqlite3_module]):
-    """Intentionally retain a module allocation when SQLite refuses close.
-
-    Args:
-        module: The module allocation SQLite may still reference.
-    """
-    _ = module^.unsafe_leak()
-
-
 @fieldwise_init
 struct InnerConnection(
     not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy.", Movable
@@ -176,12 +157,17 @@ struct InnerConnection(
 
     var db: MutExternalPointer[sqlite3_connection]
     """A pointer to the underlying sqlite3 connection. This is managed by the InnerConnection and should not be accessed directly."""
-    var modules: List[Allocation[sqlite3_module]]
-    """Virtual table modules registered on this connection.
+    var _owned: Bool
+    """Whether `close()` closes the connection. False for a connection borrowed from the host application."""
 
-    SQLite only borrows the module pointers passed to `sqlite3_create_module_v2`,
-    so the allocations are owned here and freed only after SQLite confirms that
-    the connection has closed successfully."""
+    def __init__(out self, *, unsafe_borrowed: MutExternalPointer[sqlite3_connection]):
+        """Wrap a connection that something else owns. `close()` leaves it open.
+
+        Args:
+            unsafe_borrowed: The connection, which must stay open for as long as this is used.
+        """
+        self.db = unsafe_borrowed
+        self._owned = False
 
     def __init__(out self, var path: String, flags: OpenFlag, var vfs: Optional[String] = None) raises:
         """Open a SQLite3 database connection with default flags.
@@ -219,7 +205,7 @@ struct InnerConnection(
         guard case .some(db) = maybe_db else:
             raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
         self.db = db
-        self.modules = []
+        self._owned = True
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -263,25 +249,19 @@ struct InnerConnection(
     def close(deinit self) -> SqliteResult:
         """Closes the SQLite connection, consuming this wrapper.
 
-        If destruction proceeds after SQLITE_BUSY, SQLite still
-        owns a live connection; module allocations are intentionally leaked so
-        that SQLite cannot dereference freed module memory.
+        A borrowed connection stays open, and `SqliteResult.OK` is returned.
 
         Returns:
             The SqliteResult code from SQLite.
         """
+        if not self._owned:
+            return SqliteResult.OK
+
         var result = sqlite3_close(self.unsafe_ptr())
         debug_assert(
             result == SqliteResult.OK,
             t"sqlite3_close failed (likely {result}): a statement, blob, or backup outlived its connection",
         )
-
-        # If the user performed unsafe operations and left sqlite resources open, SQLite will return SQLITE_BUSY.
-        # In that case, we intentionally leak the module allocations to avoid freeing memory that SQLite may still reference.
-        if result == SqliteResult.OK:
-            self.modules^.deinit_with(_free_module)
-        else:
-            self.modules^.deinit_with(_leak_module)
         return result
 
     def interrupt(mut self):
@@ -872,11 +852,8 @@ struct InnerConnection(
     ](mut self, mut module_name: String) raises FunctionUnavailableError -> SqliteResult:
         """Register a read-only virtual table module with this connection.
 
-        Allocates a `sqlite3_module` on the heap, fills in all required and
-        stub callbacks, then calls `sqlite3_create_module_v2` to register it.
-        SQLite only borrows the module pointer, so the allocation is retained by
-        this connection and freed by `close()` after `sqlite3_close` has
-        unregistered it.
+        SQLite keeps a pointer to the module until the connection closes. That is
+        safe because the module is a constant.
 
         Parameters:
             T: The user-provided virtual table state type.
@@ -911,7 +888,7 @@ struct InnerConnection(
             rowid_fn,
             eponymous_only,
         ]()
-        return self._register_module(module_name, module^)
+        return self._register_module(module_name, module)
 
     def create_update_module[
         T: MoveDestructible,
@@ -986,12 +963,12 @@ struct InnerConnection(
             commit_fn,
             rollback_fn,
         ]()
-        return self._register_module(module_name, module^)
+        return self._register_module(module_name, module)
 
     def _register_module(
-        mut self, mut module_name: String, var module: Allocation[sqlite3_module]
+        mut self, mut module_name: String, module: ImmPointer[sqlite3_module, ImmStaticOrigin]
     ) raises FunctionUnavailableError -> SqliteResult:
-        """Registers `module` and keeps it alive until the connection closes.
+        """Registers `module`, which SQLite uses until the connection closes.
 
         Args:
             module_name: Name to register the module under.
@@ -1003,24 +980,13 @@ struct InnerConnection(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_module_v2`.
         """
-        # Register first, then take ownership. The allocation is retained even
-        # when registration fails, since SQLite is given a NULL destructor and
-        # so never frees it on the error path either.
-        var result: SqliteResult
-        try:
-            result = sqlite3_create_module_v2(
-                self.unsafe_ptr(),
-                module_name.as_c_string_span().ptr(),
-                module.unsafe_ptr(),
-                _NULL_PTR,
-                DestructorHint.static.destructor(),
-            )
-        except FunctionUnavailableError as e:
-            # `sqlite3_create_module_v2` is unavailable, so SQLite never saw the module.
-            dealloc(module^)
-            raise e^
-        self.modules.append(module^)
-        return result
+        return sqlite3_create_module_v2(
+            self.unsafe_ptr(),
+            module_name.as_c_string_span().ptr(),
+            module,
+            _NULL_PTR,
+            DestructorHint.static.destructor(),
+        )
 
     def remove_function(
         mut self,

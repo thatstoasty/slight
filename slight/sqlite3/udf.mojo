@@ -1,3 +1,4 @@
+"""Creating scalar, aggregate and window SQL functions."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.context import sqlite3_context
 from slight.sqlite3.db import sqlite3_connection

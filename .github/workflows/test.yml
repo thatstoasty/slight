@@ -66,7 +66,7 @@ jobs:
         run: |
           mkdir -p examples/load_extension/build
           cc -shared -fPIC -Wall -I.pixi/envs/default/include examples/load_extension/greet.c -o examples/load_extension/build/greet.so
-          pixi run mojo build --emit shared-lib -I . examples/load_extension/farewell.mojo -o examples/load_extension/build/farewell.so
+          pixi run mojo build --emit shared-lib -D SQLITE_EXTENSION=farewell -I . examples/load_extension/farewell.mojo -o examples/load_extension/build/farewell.so
 
       - name: Run examples
         run: pixi run examples

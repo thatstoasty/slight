@@ -1,13 +1,14 @@
 from harness import run_suite
 from slight.connection import Connection
 from slight.context import Context
+from slight.result import SqliteResult
 from slight.sqlite3.types import MutExternalPointer
 from slight.sqlite3.value import sqlite3_value, sqlite3_value_int64
-from slight.sqlite3.vtab import sqlite3_index_info
+from slight.sqlite3.vtab import sqlite3_index_info, sqlite3_module
 from std.ffi import c_int, c_uchar
-from std.testing import TestSuite, assert_equal
+from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from slight.vtab.vtab import VTabConnection, VTabConnectResult
+from slight.vtab.vtab import VTabConnection, VTabConnectResult, make_read_only_module
 
 
 # ===----------------------------------------------------------------------=== #
@@ -263,6 +264,72 @@ def test_generate_series_empty() raises:
     for _ in stmt.query():
         count += 1
     assert_equal(count, 0)
+
+
+def _module[eponymous_only: Bool]() -> ImmPointer[sqlite3_module, ImmStaticOrigin]:
+    return make_read_only_module[
+        gs_connect, gs_best_index, gs_open, gs_filter, gs_next, gs_eof, gs_column, gs_rowid, eponymous_only
+    ]()
+
+
+def _x_create_address(module: ImmPointer[sqlite3_module, _]) -> Int:
+    return Pointer(to=module[].xCreate).unsafe_bitcast[Int]()[]
+
+
+def test_module_is_shared() raises:
+    assert_true(_module[False]() == _module[False]())
+    assert_true(_module[True]() != _module[False]())
+
+
+def test_x_create_is_null_only_when_eponymous_only() raises:
+    # The modules are built at compile time, where some casts of a function silently give NULL.
+    assert_equal(_x_create_address(_module[True]()), 0)
+    assert_true(_x_create_address(_module[False]()) != 0)
+
+
+def test_read_only_module_rejects_writes_at_prepare() raises:
+    assert_equal(Pointer(to=_module[False]()[].xUpdate).unsafe_bitcast[Int]()[], 0)
+
+    var conn = Connection.open_in_memory()
+    conn.create_module[
+        GenerateSeriesVTab,
+        GenerateSeriesCursor,
+        gs_connect,
+        gs_best_index,
+        gs_open,
+        gs_filter,
+        gs_next,
+        gs_eof,
+        gs_column,
+        gs_rowid,
+    ]("generate_series")
+    conn.execute_batch("CREATE VIRTUAL TABLE s USING generate_series")
+    for sql in ["INSERT INTO s(value) VALUES (1)", "UPDATE s SET value = 1", "DELETE FROM s"]:
+        with assert_raises(contains="may not be modified"):
+            _ = conn.prepare(sql)
+
+
+def test_module_outlives_the_borrowed_connection_that_registered_it() raises:
+    var owner = Connection.open_in_memory()
+    for _ in range(3):
+        var borrowed = Connection.unsafe_borrow(owner.db.db)
+        borrowed.create_module[
+            GenerateSeriesVTab,
+            GenerateSeriesCursor,
+            gs_connect,
+            gs_best_index,
+            gs_open,
+            gs_filter,
+            gs_next,
+            gs_eof,
+            gs_column,
+            gs_rowid,
+        ]("generate_series")
+        assert_true(borrowed^.close() == SqliteResult.OK)
+
+    owner.execute_batch("CREATE VIRTUAL TABLE s USING generate_series")
+    assert_equal(owner.one_column[Int64]("SELECT sum(value) FROM generate_series(1, 10)"), 55)
+    assert_true(owner^.close() == SqliteResult.OK)
 
 
 def main() raises:

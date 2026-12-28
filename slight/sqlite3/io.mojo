@@ -1,3 +1,4 @@
+"""Device characteristics that a VFS reports for a file."""
 from std.ffi import c_int
 
 
