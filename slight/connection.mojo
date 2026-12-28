@@ -49,7 +49,14 @@ from slight.sqlite3.db import (
     sqlite3_table_column_metadata,
 )
 from slight.sqlite3.statement import sqlite3_finalize, sqlite3_stmt
-from slight.sqlite3.types import _NULL_PTR, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import (
+    _NULL_PTR,
+    CFunctionPointer,
+    FunctionUnavailableError,
+    ImmExternalPointer,
+    MutExternalPointer,
+)
+from slight.sqlite3.value import ResultDestructorFn
 from slight.sqlite_buffer import SqliteMallocBuffer
 from slight.statement import Statement
 from slight.trace import TraceEventCodes, TraceFn
@@ -1069,7 +1076,10 @@ struct Connection(Movable):
         """
         # From here SQLite owns the box: it calls the destructor even if storing fails.
         var rc: SqliteResult = sqlite3_set_clientdata(
-            self.unsafe_ptr(), name.as_c_string_span().ptr(), _box_value(value^), _free_moved_box[T]
+            self.unsafe_ptr(),
+            name.as_c_string_span().ptr(),
+            _box_value(value^),
+            CFunctionPointer[ResultDestructorFn](_free_moved_box[T]),
         )
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not store client data ", name))

@@ -1,7 +1,13 @@
 """The session extension: recording, combining and applying changesets."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import (
+    SQLITE_LINK_STATIC,
+    CFunctionPointer,
+    FunctionUnavailableError,
+    ImmExternalPointer,
+    MutExternalPointer,
+)
 from slight.sqlite3.value import sqlite3_value
 from std.ffi import c_char, c_int, c_uchar, external_call
 
@@ -310,7 +316,7 @@ def sqlite3session_diff(
 
 def sqlite3session_table_filter(
     pSession: MutPointer[sqlite3_session, _],
-    xFilter: Optional[MutExternalPointer[SessionTableFilterCallbackFn]],
+    xFilter: Optional[CFunctionPointer[SessionTableFilterCallbackFn]],
     pCtx: Optional[MutPointer[NoneType, _]],
 ) raises FunctionUnavailableError:
     """Set a table filter on a session.
@@ -788,8 +794,8 @@ def sqlite3changeset_apply_v2(
     db: MutPointer[sqlite3_connection, _],
     nChangeSet: c_int,
     pChangeSet: ImmPointer[NoneType, _],
-    xFilter: Optional[MutPointer[SessionTableFilterCallbackFn, _]],
-    xConflict: Optional[MutPointer[ChangeSetConflictCallbackFn, _]],
+    xFilter: Optional[CFunctionPointer[SessionTableFilterCallbackFn]],
+    xConflict: Optional[CFunctionPointer[ChangeSetConflictCallbackFn]],
     pCtx: Optional[MutPointer[NoneType, _]],
     ppRebase: Optional[MutPointer[NoneType, _]],
     pnRebase: Optional[MutPointer[NoneType, _]],

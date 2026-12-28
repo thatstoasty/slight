@@ -53,7 +53,7 @@ CI: `.github/workflows/test.yml` runs `cabi_tests`, `precompile_check`, `unit_te
 ### Layering
 
 ```
-slight/sqlite3/types.mojo    FFI typedefs (Imm/MutExternalPointer, _NULL_PTR), SQLITE_LINK_STATIC, FunctionUnavailableError, variadic + _c_fn_ptr helpers
+slight/sqlite3/types.mojo    FFI typedefs (Imm/MutExternalPointer, _NULL_PTR), SQLITE_LINK_STATIC, FunctionUnavailableError, CFunctionPointer, variadic helpers
 slight/sqlite3/handle.mojo   `sqlite3_handle`: dlopens libsqlite3 and caches every function pointer (dynamic mode only)
 slight/sqlite3/api.mojo      `sqlite()`: lazily-initialized process-global `sqlite3_handle`
 slight/sqlite3/<area>.mojo   one free function per C API, plus that area's opaque types and constants
@@ -106,7 +106,7 @@ Every C call lives in a free function in `slight/sqlite3/*.mojo`, and each one b
 
 When adding a C API wrapper, add both branches: the `sqlite3_handle` field + `_resolve`/`_try_resolve` for dynamic, and the `external_call` for static.
 
-`external_call` declares one C prototype per symbol, so every static call to a symbol must pass the same argument types. Passing a callback (a thin `abi("C")` function) in one call and `_NULL_PTR` in another fails with "existing function with conflicting signature"; wrap the callback in `_c_fn_ptr(...)` (`types.mojo`) so both are `Optional[MutExternalPointer[NoneType]]`.
+`external_call` declares one C prototype per symbol, so every static call to a symbol must pass the same argument types. Passing a callback (a thin `abi("C")` function) in one call and `_NULL_PTR` in another fails with "existing function with conflicting signature"; declare a callback that may be NULL as `Optional[CFunctionPointer[CallbackFn]]` (`types.mojo`) and pass `None`. Never pass or store a plain `Optional[CallbackFn]`: it is wider than a C function pointer, and `None` can reach C as garbage.
 
 Variadic C functions (`sqlite3_config`, `sqlite3_db_config`, `sqlite3_log`, `sqlite3_vtab_config`): the static branch passes `num_fixed_args=N` to `external_call` so the compiler emits a real variadic call. `_DLCallable` can only make fixed-argument calls, so the dynamic branch keeps the `_VARIADIC_ARGS_ON_STACK`/`_VARIADIC_PAD` workaround for Apple ARM64, which passes variadic arguments on the stack.
 

@@ -26,13 +26,7 @@ from slight.sqlite3.api import install_extension_api
 from slight.sqlite3.api_routines import ApiTable
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.extension import sqlite3_api_routines
-from slight.sqlite3.types import (
-    SQLITE_EXTENSION_NAME,
-    SQLITE_LINK_STATIC,
-    ImmExternalPointer,
-    MutExternalPointer,
-    _c_fn_ptr,
-)
+from slight.sqlite3.types import SQLITE_EXTENSION_NAME, SQLITE_LINK_STATIC, ImmExternalPointer, MutExternalPointer
 from std.ffi import RTLD, OwnedDLHandle, c_char, c_int, external_call
 from std.memory import unsafe_memcpy
 from std.memory.alloc import unsafe_alloc
@@ -119,7 +113,7 @@ def _keep_library_loaded():
     success, but the connection may already have functions that point into the library.
     """
     var info = _DlInfo()
-    var found = external_call["dladdr", c_int](_c_fn_ptr(_address_in_library), Pointer(to=info))
+    var found = external_call["dladdr", c_int](_address_in_library, Pointer(to=info))
     if found == 0:
         return
     guard case .some(file_name) = info.file_name else:

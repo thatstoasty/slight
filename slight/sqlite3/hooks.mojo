@@ -1,7 +1,7 @@
 """Commit, rollback, update, pre-update and WAL hooks, and WAL checkpoints."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, CFunctionPointer, FunctionUnavailableError, MutExternalPointer
 from slight.sqlite3.value import sqlite3_value
 from std.ffi import c_char, c_int, external_call
 
@@ -53,7 +53,7 @@ comptime RollbackHookCallbackFn = def(MutExternalPointer[NoneType]) abi("C") thi
 
 def sqlite3_update_hook(
     db: MutPointer[sqlite3_connection, _],
-    xCallback: Optional[MutExternalPointer[UpdateHookCallbackFn]],
+    xCallback: Optional[CFunctionPointer[UpdateHookCallbackFn]],
     pArg: Optional[MutPointer[NoneType, _]],
 ):
     """Data Change Notification Callbacks.
@@ -79,7 +79,7 @@ def sqlite3_update_hook(
 
 def sqlite3_preupdate_hook(
     db: MutPointer[sqlite3_connection, _],
-    xPreUpdate: Optional[MutExternalPointer[PreupdateHookCallbackFn]],
+    xPreUpdate: Optional[CFunctionPointer[PreupdateHookCallbackFn]],
     pArg: Optional[MutPointer[NoneType, _]],
 ) raises FunctionUnavailableError:
     """The pre-update hook.
@@ -226,7 +226,7 @@ def sqlite3_preupdate_blobwrite(db: MutPointer[sqlite3_connection, _]) raises Fu
 
 def sqlite3_commit_hook(
     db: MutPointer[sqlite3_connection, _],
-    xCallback: Optional[MutExternalPointer[CommitHookCallbackFn]],
+    xCallback: Optional[CFunctionPointer[CommitHookCallbackFn]],
     pArg: Optional[MutPointer[NoneType, _]],
 ) -> Optional[MutExternalPointer[NoneType]]:
     """Commit And Rollback Notification Callbacks.
@@ -254,7 +254,7 @@ def sqlite3_commit_hook(
 
 def sqlite3_rollback_hook(
     db: MutPointer[sqlite3_connection, _],
-    xCallback: Optional[MutExternalPointer[RollbackHookCallbackFn]],
+    xCallback: Optional[CFunctionPointer[RollbackHookCallbackFn]],
     pArg: Optional[MutPointer[NoneType, _]],
 ) -> Optional[MutExternalPointer[NoneType]]:
     """Commit And Rollback Notification Callbacks.
@@ -281,7 +281,7 @@ def sqlite3_rollback_hook(
 
 def sqlite3_wal_hook(
     db: MutPointer[sqlite3_connection, _],
-    xCallback: Optional[MutExternalPointer[WALHookCallbackFn]],
+    xCallback: Optional[CFunctionPointer[WALHookCallbackFn]],
     pArg: Optional[MutPointer[NoneType, _]],
 ) raises FunctionUnavailableError -> Optional[MutExternalPointer[NoneType]]:
     """Write-Ahead Log Commit Hook.

@@ -1,7 +1,7 @@
 """Defining collating sequences."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import SQLITE_LINK_STATIC, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, CFunctionPointer, ImmExternalPointer, MutExternalPointer
 from slight.sqlite3.value import ResultDestructorFn
 from std.ffi import c_char, c_int, external_call
 
@@ -27,8 +27,8 @@ def sqlite3_create_collation_v2(
     db: MutPointer[sqlite3_connection, _],
     zName: ImmPointer[c_char, _],
     eTextRep: c_int,
-    pArg: MutPointer[NoneType, _],
-    xCompare: CollationCompareCallbackFn,
+    pArg: Optional[MutPointer[NoneType, _]],
+    xCompare: Optional[CFunctionPointer[CollationCompareCallbackFn]],
     destructor_callback: ResultDestructorFn,
 ) -> c_int:
     """Define New Collating Sequences.
@@ -76,7 +76,7 @@ def sqlite3_create_collation_v2(
 def sqlite3_collation_needed(
     db: MutPointer[sqlite3_connection, _],
     pArg: Optional[MutPointer[NoneType, _]],
-    callback: Optional[MutExternalPointer[CollationNeededCallbackFn]],
+    callback: Optional[CFunctionPointer[CollationNeededCallbackFn]],
 ) -> c_int:
     """Collation Needed Callbacks.
 

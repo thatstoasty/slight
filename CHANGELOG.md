@@ -17,7 +17,18 @@ Requires Mojo 1.2.0.
   allocating one. Every connection shares it, so a connection no longer keeps modules to free when it closes.
 - Writing to a read-only virtual table now fails when the statement is prepared, with SQLite's generic
   `SQLITE_ERROR` ("table ... may not be modified"), instead of when it runs, with `SQLITE_READONLY`. Read-only
-  modules leave `xUpdate` NULL, and `sqlite3_module.xUpdate` is now a nullable pointer.
+  modules leave `xUpdate` NULL.
+- In `sqlite3_module`, `xCreate`, `xUpdate`, the transaction and savepoint callbacks, `xFindFunction`,
+  `xShadowName` and `xIntegrity` are `Optional[CFunctionPointer[...]]`, a new type for nullable C callbacks. The
+  ones a module doesn't implement are now NULL instead of functions that do nothing.
+- `VtabFindFunctionCallbackFn`, `VtabIntegrityCallbackFn` and `VtabRenameCallbackFn` match `sqlite3.h`. The first
+  two declared the wrong arguments, so a callback written against them would have misread what SQLite passed.
+- The low-level `sqlite3_*` functions take every callback that may be NULL as an `Optional[CFunctionPointer[...]]`:
+  the hooks, `sqlite3_collation_needed`, `sqlite3_create_collation_v2`, `sqlite3_trace_v2`,
+  `sqlite3_progress_handler`, `sqlite3_set_authorizer`, `sqlite3_set_clientdata`, `sqlite3_config_log`,
+  `sqlite3session_table_filter`, `sqlite3changeset_apply_v2` and the destructors of SQL functions.
+  `sqlite3_set_authorizer` takes the callback as an argument instead of a parameter, and `None` removes the
+  authorizer, so `sqlite3_remove_authorizer` is gone. `Connection`'s methods are unchanged.
 - `query[T]()` and `as_type[T]()` accept structs that don't conform to `Defaultable`, whatever their fields.
   Before, such a struct failed to compile if a field needed destroying, e.g. a `String`. A `Defaultable`
   struct's default constructor is no longer called.
@@ -251,6 +262,8 @@ Requires Mojo 1.2.0.
 
 ### Fixed
 
+- `sqlite3_set_clientdata` with no destructor could pass SQLite a garbage pointer instead of NULL, which it then
+  called. `Connection.remove_client_data` was not affected.
 - Savepoint names are now quoted. A name that was a keyword or contained spaces was a syntax error, and one
   containing `;` ran the rest of the name as SQL.
 - The documentation said new connections have a 5000ms busy timeout. They have none; call `busy_timeout()` to

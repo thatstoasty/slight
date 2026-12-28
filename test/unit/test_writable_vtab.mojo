@@ -339,5 +339,38 @@ def test_writable_module_is_not_eponymous() raises:
         _ = db.prepare("SELECT * FROM mem")
 
 
+def _reject_rows(tab: MutExternalPointer[Mem]) raises:
+    if len(tab[].rows) > 0:
+        raise Error("sync_fn ran")
+
+
+def test_sync_fn_runs_without_begin_fn() raises:
+    # SQLite only calls xSync for a write if xBegin is set too, so xBegin can't be left NULL.
+    var db = Connection.open_in_memory()
+    db.create_update_module[
+        _connect,
+        _best_index,
+        _open,
+        _filter,
+        _next,
+        _eof,
+        _column,
+        _rowid,
+        _delete,
+        _insert,
+        _update,
+        sync_fn=_reject_rows,
+    ]("mem")
+    db.execute_batch("CREATE VIRTUAL TABLE t USING mem")
+    with assert_raises(contains="sync_fn ran"):
+        db.execute_batch("INSERT INTO t(name, score) VALUES ('a', 1)")
+
+
+def test_table_cannot_be_renamed() raises:
+    var db = _db()
+    with assert_raises(contains="readonly"):
+        db.execute_batch("ALTER TABLE t RENAME TO t2")
+
+
 def main() raises:
     run_suite(TestSuite.discover_tests[__functions_in_module()]())

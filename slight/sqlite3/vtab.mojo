@@ -6,6 +6,7 @@ from slight.sqlite3.types import (
     _VARIADIC_ARGS_ON_STACK,
     _VARIADIC_PAD,
     SQLITE_LINK_STATIC,
+    CFunctionPointer,
     FunctionUnavailableError,
     ImmExternalPointer,
     MutExternalPointer,
@@ -155,17 +156,19 @@ comptime VtabCommitCallbackFn = def(MutExternalPointer[sqlite3_vtab]) abi("C") t
 """Called to commit a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
 comptime VtabRollbackCallbackFn = def(MutExternalPointer[sqlite3_vtab]) abi("C") thin -> c_int
 """Called to roll back a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
+comptime VtabOverloadedFunctionFn = def(
+    MutExternalPointer[sqlite3_context], c_int, MutExternalPointer[MutExternalPointer[sqlite3_value]]
+) abi("C") thin -> None
+"""The SQL function a virtual table's xFindFunction returns, called like any other scalar function."""
 comptime VtabFindFunctionCallbackFn = def(
     MutExternalPointer[sqlite3_vtab],
     c_int,
     ImmExternalPointer[c_char],
-    def(
-        MutExternalPointer[sqlite3_context], c_int, MutExternalPointer[MutExternalPointer[sqlite3_value]]
-    ) abi("C") thin -> MutExternalPointer[MutExternalPointer[NoneType]],
-    MutExternalPointer[MutExternalPointer[NoneType]],
+    MutExternalPointer[Optional[CFunctionPointer[VtabOverloadedFunctionFn]]],
+    MutExternalPointer[Optional[MutExternalPointer[NoneType]]],
 ) abi("C") thin -> c_int
-"""Called to find an application-defined SQL function. It should search for the specified function and return SQLITE_OK on success or an appropriate error code on failure."""
-comptime VtabRenameCallbackFn = def(MutExternalPointer[sqlite3_vtab], MutExternalPointer[c_char]) abi("C") thin -> c_int
+"""Called when a query uses a SQL function whose first argument is a column of the virtual table. To overload the function, it should store the replacement and its user data through the last two arguments and return 1, or `SQLITE_INDEX_CONSTRAINT_FUNCTION` or more to also offer it to xBestIndex as a constraint. Otherwise it should return 0."""
+comptime VtabRenameCallbackFn = def(MutExternalPointer[sqlite3_vtab], ImmExternalPointer[c_char]) abi("C") thin -> c_int
 """Called to rename a virtual table. It should rename the virtual table to the specified name and return SQLITE_OK on success or an appropriate error code on failure."""
 comptime VtabSavepointCallbackFn = def(MutExternalPointer[sqlite3_vtab], c_int) abi("C") thin -> c_int
 """Called to create a savepoint on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
@@ -177,8 +180,10 @@ comptime VtabShadowNameCallbackFn = def(ImmExternalPointer[c_char]) abi("C") thi
 """Called to retrieve the shadow name of a virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
 comptime VtabIntegrityCallbackFn = def(
     MutExternalPointer[sqlite3_vtab],
-    MutExternalPointer[MutExternalPointer[c_char]],
-    MutExternalPointer[MutExternalPointer[c_char]],
+    ImmExternalPointer[c_char],
+    ImmExternalPointer[c_char],
+    c_int,
+    MutExternalPointer[Optional[MutExternalPointer[c_char]]],
 ) abi("C") thin -> c_int
 """Called to check the integrity of a virtual table. It should perform the integrity check and return SQLITE_OK on success or an appropriate error code on failure."""
 
@@ -232,16 +237,15 @@ struct sqlite3_index_info(Movable):
 
 
 @fieldwise_init
-struct sqlite3_module(Movable):
+struct sqlite3_module(Copyable):
     """Virtual Table Module."""
 
     var iVersion: c_int
     """The version number of the virtual table module. This should be set to 0 for the initial version of the module. Future versions may add new methods to the module, and the version number can be used to indicate which version of the module is being used."""
-    var xCreate: Optional[MutExternalPointer[VtabCreateCallbackFn]]
+    var xCreate: Optional[CFunctionPointer[VtabCreateCallbackFn]]
     """Called to create a new virtual table. It should create a new instance of the virtual table and return SQLITE_OK on success or an appropriate error code on failure.
 
-    Stored as a nullable pointer (an `Optional` of a function type is wider than a C function pointer):
-    NULL makes the module eponymous-only, usable as a table-valued function but not with
+    None makes the module eponymous-only, usable as a table-valued function but not with
     `CREATE VIRTUAL TABLE`."""
     var xConnect: VtabConnectCallbackFn
     """Called to connect to an existing virtual table. It should initialize a new instance of the virtual table and return SQLITE_OK on success or an appropriate error code on failure."""
@@ -265,33 +269,52 @@ struct sqlite3_module(Movable):
     """Called to retrieve a column value from the current row of the result set. It should use the sqlite3_result_*() interfaces to return the value of the specified column and return SQLITE_OK on success or an appropriate error code on failure."""
     var xRowid: VtabRowidCallbackFn
     """Called to retrieve the rowid of the current row of the result set. It should store the rowid in the provided pointer and return SQLITE_OK on success or an appropriate error code on failure."""
-    var xUpdate: Optional[MutExternalPointer[VtabUpdateCallbackFn]]
+    var xUpdate: Optional[CFunctionPointer[VtabUpdateCallbackFn]]
     """Called to update the virtual table. It should perform the specified update operation (insert, update, or delete) and return SQLITE_OK on success or an appropriate error code on failure.
 
-    Stored as a nullable pointer, like `xCreate`: NULL makes the table read-only, so SQLite refuses to prepare a
-    statement that writes to it."""
-    var xBegin: VtabBeginCallbackFn
-    """Called to begin a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
-    var xSync: VtabSyncCallbackFn
-    """Called to sync the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
-    var xCommit: VtabCommitCallbackFn
-    """Called to commit a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
-    var xRollback: VtabRollbackCallbackFn
-    """Called to roll back a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
-    var xFindFunction: VtabFindFunctionCallbackFn
-    """Called to find an application-defined SQL function. It should search for the specified function and return SQLITE_OK on success or an appropriate error code on failure."""
+    None makes the table read-only, so SQLite refuses to prepare a statement that writes to it."""
+    var xBegin: Optional[CFunctionPointer[VtabBeginCallbackFn]]
+    """Called to begin a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None means SQLite doesn't track transactions on the table, so xSync, xCommit and xRollback aren't called for writes either."""
+    var xSync: Optional[CFunctionPointer[VtabSyncCallbackFn]]
+    """Called to sync the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if there is nothing to do."""
+    var xCommit: Optional[CFunctionPointer[VtabCommitCallbackFn]]
+    """Called to commit a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if there is nothing to do."""
+    var xRollback: Optional[CFunctionPointer[VtabRollbackCallbackFn]]
+    """Called to roll back a transaction on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if there is nothing to do."""
+    var xFindFunction: Optional[CFunctionPointer[VtabFindFunctionCallbackFn]]
+    """Called to find an application-defined SQL function. It should search for the specified function and return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if the table overloads no functions."""
     var xRename: VtabRenameCallbackFn
     """Called to rename a virtual table. It should rename the virtual table to the specified name and return SQLITE_OK on success or an appropriate error code on failure."""
-    var xSavepoint: VtabSavepointCallbackFn
-    """Called to create a savepoint on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
-    var xRelease: VtabReleaseCallbackFn
-    """Called to release a savepoint on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
-    var xRollbackTo: VtabRollbackToCallbackFn
-    """Called to roll back to a savepoint on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
-    var xShadowName: VtabShadowNameCallbackFn
-    """Called to determine if a shadow table name is reserved. It should return 1 if the name is reserved and 0 otherwise."""
-    var xIntegrity: VtabIntegrityCallbackFn
-    """Called to perform an integrity check on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure."""
+    var xSavepoint: Optional[CFunctionPointer[VtabSavepointCallbackFn]]
+    """Called to create a savepoint on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if the table doesn't support savepoints."""
+    var xRelease: Optional[CFunctionPointer[VtabReleaseCallbackFn]]
+    """Called to release a savepoint on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if the table doesn't support savepoints."""
+    var xRollbackTo: Optional[CFunctionPointer[VtabRollbackToCallbackFn]]
+    """Called to roll back to a savepoint on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if the table doesn't support savepoints: `ROLLBACK TO` then leaves its rows as they are."""
+    var xShadowName: Optional[CFunctionPointer[VtabShadowNameCallbackFn]]
+    """Called to determine if a shadow table name is reserved. It should return 1 if the name is reserved and 0 otherwise.
+
+    None if the table has no shadow tables."""
+    var xIntegrity: Optional[CFunctionPointer[VtabIntegrityCallbackFn]]
+    """Called to perform an integrity check on the virtual table. It should return SQLITE_OK on success or an appropriate error code on failure.
+
+    None if there is nothing to check. SQLite only calls it if `iVersion` is at least 4."""
 
 
 def sqlite3_create_module_v2(

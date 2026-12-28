@@ -1,7 +1,7 @@
 """The progress handler, called periodically during long queries."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
+from slight.sqlite3.types import SQLITE_LINK_STATIC, CFunctionPointer, FunctionUnavailableError, MutExternalPointer
 from std.ffi import c_int, external_call
 
 
@@ -12,8 +12,8 @@ comptime QueryProgressCallbackFn = def(MutExternalPointer[NoneType]) abi("C") th
 def sqlite3_progress_handler(
     db: MutPointer[sqlite3_connection, _],
     nOps: c_int,
-    xProgress: QueryProgressCallbackFn,
-    pArg: MutPointer[NoneType, _],
+    xProgress: Optional[CFunctionPointer[QueryProgressCallbackFn]],
+    pArg: Optional[MutPointer[NoneType, _]],
 ) raises FunctionUnavailableError:
     """Query Progress Callbacks.
 

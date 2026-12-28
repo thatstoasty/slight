@@ -1,7 +1,13 @@
 """Database connections: opening, closing and querying their state."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.statement import sqlite3_stmt
-from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import (
+    SQLITE_LINK_STATIC,
+    CFunctionPointer,
+    FunctionUnavailableError,
+    ImmExternalPointer,
+    MutExternalPointer,
+)
 from slight.sqlite3.value import ResultDestructorFn
 from std.ffi import c_char, c_int, external_call
 
@@ -519,7 +525,7 @@ def sqlite3_set_clientdata(
     db: MutPointer[sqlite3_connection, _],
     zName: ImmPointer[c_char, _],
     pData: Optional[MutPointer[NoneType, _]],
-    xDestructor: Optional[ResultDestructorFn],
+    xDestructor: Optional[CFunctionPointer[ResultDestructorFn]],
 ) raises FunctionUnavailableError -> c_int:
     """Attach Client Data To A Connection (SQLite 3.44+).
 
