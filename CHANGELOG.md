@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 While the version is below 1.0.0, minor releases may contain breaking changes;
 these are listed under **Breaking** in each release.
 
-## [0.4.0] - Unreleased
+## [0.7.0] - Unreleased
 
-Requires Mojo 1.2.0.
+Requires Mojo 1.3.0.
 
 ### Changed
 
@@ -55,6 +55,7 @@ Requires Mojo 1.2.0.
 
 #### Breaking
 
+- Reading a number too large for `Float16` or `Float32` raises `FromSQLError` instead of returning infinity.
 - **`with db.transaction() as tx:` and `with db.savepoint() as sp:` now commit when the block ends without an
   error**, including by `return` or `break`. They used to roll back unless you called `commit()`. The compiler
   can't find code that relied on this: check each `with` block that doesn't always commit, and add
@@ -184,6 +185,14 @@ Requires Mojo 1.2.0.
   `slight.extension.init_extension` from its entry point. slight then calls SQLite through the function
   table SQLite passes to the extension, so it works in any program that can load extensions.
 - `Connection.unsafe_borrow(db)` wraps a `sqlite3*` that something else owns, without closing it.
+- Collections can be bound and read back as JSON in a TEXT column: `List`, `Array`, `Deque`, `LinkedList`, `Set`
+  and `Tuple` as an array, `Dict` and `Counter` as an object. Each element is converted by its own `ToSQL` or
+  `FromSQL`. A `List[Byte]` is still a BLOB, and `Array[Byte, N]` is a BLOB of exactly `N` bytes.
+- `AsJSON[T]` stores a value as JSON text and reads it back, including structs that don't implement `ToSQL` or
+  `FromSQL`.
+- `Codepoint`, `OwnedPointer[T]` and `ArcPointer[T]` can be bound and read, and `Variant` can be bound.
+- `Value` can be read from a column of any type. `Int256`, `UInt256`, `bfloat16`, the 8-bit floats and
+  `Scalar[DType.bool]`, which could already be bound, can be read too.
 - `Int128` and `UInt128` can be read: from the 16-byte BLOB they're stored as, or from an INTEGER
   (`UInt128` rejects negative values).
 - `InvalidBlobSizeError` can now be constructed (`@fieldwise_init`), for `FromSQL` implementations.
@@ -310,5 +319,5 @@ Requires Mojo 1.2.0.
 - Requires Mojo `>=1.1.0,<1.2.0`, and updated for the Mojo 1.1.0 standard library
   (`CStringSpan` is now `CStringSpan`).
 
-[0.4.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD
+[0.7.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD
 [0.3.1]: https://github.com/thatstoasty/slight/compare/v0.3.0...v0.3.1
