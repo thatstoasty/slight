@@ -1030,7 +1030,9 @@ def main() raises:
 
 The `ExtensionLoadGuard` uses `@explicit_destroy` to enforce that you call `disable_extension_loading()` — the compiler will emit an error if you forget.
 
-SQLite has no call to unload a single extension: whatever it registered stays available, and the library stays loaded, until the connection is closed. See [`examples/load_extension/`](examples/load_extension/) for a complete example with a minimal C extension. It's a pixi project: from that directory, `pixi run build` builds the extension and `pixi run run` builds it and runs the example.
+SQLite has no call to unload a single extension: whatever it registered stays available, and the library stays loaded, until the connection is closed. See [`examples/load_extension/`](examples/load_extension/) for a complete example with two minimal extensions, one in C and one in Mojo. It's a pixi project: from that directory, `pixi run build` builds the extensions and `pixi run run` builds them and runs the example.
+
+An extension can be written in Mojo with `slight`: export a C-ABI entry point and compile it with `mojo build --emit shared-lib`. `slight` loads `libsqlite3` itself rather than using the function table SQLite passes to the entry point, so the extension only works in a program that uses the same `libsqlite3` file, not one with its own copy of SQLite.
 
 ### Unlock Notification
 
@@ -1717,7 +1719,7 @@ For more detailed examples, see the `examples/` directory:
 - `08_serialize.mojo` - Serializing and deserializing databases
 - `09_error_log.mojo` - Receiving and writing SQLite's error log
 - `10_cursor.mojo` - Stepping through a query with the experimental `Cursor`
-- `load_extension/` - Building, loading, using, and releasing a small C extension (a pixi project: `pixi run run` from that directory)
+- `load_extension/` - Building, loading, using, and releasing small extensions written in C and Mojo (a pixi project: `pixi run run` from that directory)
 
 ## Attributions
 

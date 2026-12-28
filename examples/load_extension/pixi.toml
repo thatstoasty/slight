@@ -1,6 +1,6 @@
 [workspace]
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
-channels = ["https://conda.modular.com/max-nightly", "conda-forge"]
+channels = ["https://conda.modular.com/max-nightly", "https://forge.mojolang.org", "conda-forge"]
 name = "load_extension"
 platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
 version = "0.1.0"
@@ -8,17 +8,22 @@ preview = ["pixi-build"]
 
 [tasks]
 run = { cmd = "mojo main.mojo", depends-on = ["build"] }
+build = { depends-on = ["build_c", "build_mojo"] }
 
-# Builds greet.c into build/ with conda-forge's C compiler and the sqlite3ext.h in this environment.
+# `build_c` builds greet.c into build/ with conda-forge's C compiler and the sqlite3ext.h in this environment.
 # `cc` resolves to the environment's compiler, which pixi puts ahead of the system one on PATH.
+# `build_mojo` builds farewell.mojo. It has no `inputs`, so it also runs again when slight has changed.
 [target.osx-arm64.tasks]
-build = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.dylib", inputs = ["greet.c"], outputs = ["build/greet.dylib"] }
+build_c = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.dylib", inputs = ["greet.c"], outputs = ["build/greet.dylib"] }
+build_mojo = "mkdir -p build && mojo build --emit shared-lib farewell.mojo -o build/farewell.dylib"
 
 [target.linux-64.tasks]
-build = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.so", inputs = ["greet.c"], outputs = ["build/greet.so"] }
+build_c = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.so", inputs = ["greet.c"], outputs = ["build/greet.so"] }
+build_mojo = "mkdir -p build && mojo build --emit shared-lib farewell.mojo -o build/farewell.so"
 
 [target.linux-aarch64.tasks]
-build = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.so", inputs = ["greet.c"], outputs = ["build/greet.so"] }
+build_c = { cmd = "mkdir -p build && cc -shared -fPIC -Wall -I$CONDA_PREFIX/include greet.c -o build/greet.so", inputs = ["greet.c"], outputs = ["build/greet.so"] }
+build_mojo = "mkdir -p build && mojo build --emit shared-lib farewell.mojo -o build/farewell.so"
 
 [dependencies]
 slight = { path = "../../" }

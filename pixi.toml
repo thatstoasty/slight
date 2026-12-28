@@ -94,7 +94,7 @@ coverage = { features = ["coverage"], solve-group = "default" }
 isort = ">=8.0.1,<9"
 
 [feature.lint.tasks]
-lint_docs = "python3 scripts/lint_docs.py"
+lint_docs = "mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null slight"
 check_imports = "python3 scripts/check_unused_imports.py"
 mojo_format = "mojo format slight --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"
