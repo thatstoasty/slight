@@ -74,7 +74,7 @@ There's two ways to build `slight` from source: directly from the Git repository
 Run the following commands in your terminal:
 
 ```bash
-pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.6.0" && pixi install
+pixi add slight --git "https://github.com/thatstoasty/slight.git" --tag "v0.7.0" && pixi install
 ```
 
 #### Building from source: Local
@@ -1030,7 +1030,44 @@ def main() raises:
 
 The `ExtensionLoadGuard` uses `@explicit_destroy` to enforce that you call `disable_extension_loading()` — the compiler will emit an error if you forget.
 
-SQLite has no call to unload a single extension: whatever it registered stays available, and the library stays loaded, until the connection is closed. See [`examples/load_extension/`](examples/load_extension/) for a complete example with a minimal C extension. It's a pixi project: from that directory, `pixi run build` builds the extension and `pixi run run` builds it and runs the example.
+SQLite has no call to unload a single extension: whatever it registered stays available, and the library stays loaded, until the connection is closed. See [`examples/load_extension/`](examples/load_extension/) for a complete example with two minimal extensions, one in C and one in Mojo. It's a pixi project: from that directory, `pixi run build` builds the extensions and `pixi run run` builds them and runs the example.
+
+### Writing Extensions
+
+An extension can be written in Mojo too. Register what it adds on the `Connection` that `init_extension` provides, and export a C entry point that calls it:
+
+```mojo snippet
+from slight import Connection, Context
+from slight.extension import ApiRoutinesPointer, ConnectionPointer, ErrorMessagePointer, init_extension
+from std.ffi import c_int
+
+def shout(ctx: Context) raises -> String:
+    return ctx.get[String](0).upper()
+
+def register(mut db: Connection) raises:
+    db.create_scalar_function[shout]("shout", n_arg=1)
+
+# SQLite derives this name from the file name: "shout.so" -> sqlite3_shout_init.
+@export
+def sqlite3_shout_init(
+    db: ConnectionPointer, pz_err_msg: ErrorMessagePointer, api: ApiRoutinesPointer
+) abi("C") -> c_int:
+    return init_extension[register](db, pz_err_msg, api)
+```
+
+```bash
+mojo build --emit shared-lib -D SQLITE_EXTENSION=shout shout.mojo -o shout.so  # shout.dylib on macOS
+```
+
+With `-D SQLITE_EXTENSION=<name>`, `slight` calls SQLite through the function table SQLite passes to the entry point instead of loading `libsqlite3`. The extension then works in any program that can load extensions, such as the `sqlite3` shell or Python, even if that program has its own copy of SQLite.
+
+- Give each extension a different name. Two with the same name in one process would share a function table.
+- The host needs SQLite 3.39 or later. With an older one, loading fails with an error.
+- The `Connection` is borrowed: it's only for use inside `register`, and doesn't close the host's connection. In a callback, `Connection.unsafe_borrow(ctx.context_db_handle().value())` wraps the connection the function was called on.
+- An error raised by `register` becomes the load error. What it registered before that stays registered.
+- SQLite doesn't give extensions the session, pre-update hook, `config_log` or `enable_extension_loading` functions. They raise an error.
+- One extension can't be used by two copies of SQLite in the same process: the second one gets an error when it loads it.
+- The library needs the Mojo runtime (`libKGENCompilerRTShared` and the libraries it uses), and finds it at the path of the environment it was built in. To use it on another machine, the runtime has to be there too.
 
 ### Unlock Notification
 
@@ -1575,12 +1612,17 @@ for what each one measures.
 
 | SQLite Type | Mojo Type |
 | ------------- | ----------- |
-| INTEGER | `Int`, `Int8`, `Int16`, `Int32`, `Int64`, `UInt`, `UInt8`, `UInt16`, `UInt32`, `UInt64` |
-| REAL | `Float16`, `Float32`, `Float64` |
+| INTEGER | `Int`, `Int8`, `Int16`, `Int32`, `Int64`, `UInt`, `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Int256`, `UInt256`, `Codepoint` |
+| REAL | `Float16`, `Float32`, `Float64`, and `Scalar` of `bfloat16` and the 8-bit float dtypes |
 | TEXT | `String` |
 | INTEGER (0/1) | `Bool` |
 | BLOB | `List[Byte]` |
+| TEXT holding a JSON array | `List[T]` and `Array[T, N]` for any other `T` in this table; `Set`, `Deque`, `LinkedList` and `Tuple` |
+| TEXT holding a JSON object | `Dict`, `Counter` |
+| BLOB of exactly `N` bytes | `Array[Byte, N]` |
 | 16-byte BLOB or INTEGER | `Int128`, `UInt128` |
+| Any | `Value`, an owned copy that keeps the column's storage class |
+| Whatever `T` reads | `OwnedPointer[T]`, `ArcPointer[T]` |
 | NULL | `None` |
 | NULLABLE COLUMN | `Optional[T]` where `T` refers to the sqlite to mojo type mappings above |
 
@@ -1653,6 +1695,40 @@ def main() raises:
     print(db.one_column[String]("SELECT occurred_on FROM events"))
 ```
 
+#### Storing a value as JSON
+
+Wrap a value in `AsJSON` to store it as JSON text, and read the column as `AsJSON[T]` to parse it
+back. It works for structs that don't implement `ToSQL` or `FromSQL`:
+
+```mojo
+from slight import AsJSON, Connection
+
+@fieldwise_init
+struct Settings(Copyable, Defaultable):
+    var theme: String
+    var font_size: Int
+
+    def __init__(out self):
+        self.theme = "light"
+        self.font_size = 12
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE users (settings TEXT)")
+    _ = db.execute("INSERT INTO users VALUES (?1)", (AsJSON(Settings("dark", 14)),))
+
+    # SQLite's JSON functions work on the column.
+    print(db.one_column[String]("SELECT settings ->> 'theme' FROM users"))
+
+    var settings = db.one_column[AsJSON[Settings]]("SELECT settings FROM users").into_inner()
+    print(settings.font_size)
+```
+
+- [emberjson](https://github.com/bgreni/EmberJson) does the conversion, so its rules apply to
+  everything inside: `AsJSON([True])` stores `[true]`, while binding the list itself stores `[1]`.
+- To be read back, a struct that has fields with destructors, such as a `String`, must be `Defaultable`.
+- For a column that can be NULL, read an `Optional[AsJSON[T]]`.
+
 ### Parameter Binding (Params)
 
 For parameter binding, **only Tuples support heterogeneous types**. Lists and Dicts require all parameters to be of the same type, because we do not have Trait objects yet. For positional parameters, I recommend using Tuple or Array over List, as their size is known at compile time. That enables loop unrolling or just compiling out branches entirely if no parameters are passed like `params=[]` or `params=()`.
@@ -1663,6 +1739,26 @@ For parameter binding, **only Tuples support heterogeneous types**. Lists and Di
 | `List` | Positional parameters (`?1`, `?2`, etc.) | No |
 | `Array` | Positional parameters (`?1`, `?2`, etc.) | No |
 | `Dict` | Named parameters (`:name`, `@name`, `$name` ) | No |
+| `Optional` | One positional parameter, NULL if empty | No |
+| Any other iterable of `ToSQL` values | Positional parameters (`?1`, `?2`, etc.) | No |
+
+A type that doesn't implement `Params` can still be passed if it conforms to `Iterable`, or to both `IterableOwned` and `Copyable`, and its elements conform to `ToSQL`. That covers `Set`, `Deque`, `LinkedList`, `Span`, `range`, `Dict.values()`, `map` and your own iterables:
+
+```mojo
+from slight import Connection
+
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    var scores: Dict[String, Int] = {"a": 1, "b": 2}
+    print(db.one_column[Int]("SELECT ?1 + ?2", scores.values()))  # 3
+    print(db.one_column[Int]("SELECT ?1 + ?2 + ?3", range(3)))  # 3
+```
+
+- Elements are bound in iteration order. Yielding too many or too few raises `InvalidParameterCountError`.
+- If the type also implements `Params`, that is used instead.
+- An `IterableOwned` that isn't `Iterable` is copied, because iterating over it consumes it.
+- An `Optional` is always one parameter, even though it is iterable: an empty one binds NULL. A bare `None` doesn't compile; use `(None,)`.
 
 ## More Examples
 
@@ -1678,7 +1774,7 @@ For more detailed examples, see the `examples/` directory:
 - `08_serialize.mojo` - Serializing and deserializing databases
 - `09_error_log.mojo` - Receiving and writing SQLite's error log
 - `10_cursor.mojo` - Stepping through a query with the experimental `Cursor`
-- `load_extension/` - Building, loading, using, and releasing a small C extension (a pixi project: `pixi run run` from that directory)
+- `load_extension/` - Building, loading, using, and releasing small extensions written in C and Mojo (a pixi project: `pixi run run` from that directory)
 
 ## Attributions
 
@@ -1695,10 +1791,11 @@ And took notes from:
 - Support features for different compilation options.
 - Add subtype support for UDF results.
 - Made `Row.get` more flexible and ergonomic by allowing users to specify the column using any type that implements a `RowIndex` trait, which would include both `UInt/Int` for positional access and `String` for named access. But instead of checking for types that implement `RowIndex` and `FromSQL` at compilation time, I want to enforce these constraints via the type checker by using trait parameters. This would make the API safer and more user-friendly, as users would get immediate feedback if they try to use unsupported types for column access or retrieval. However, extensions are not fully baked yet and exposing them to users is a worse developer experience than just doing runtime checks and leaving the `get` function signature a bit more vague. I have left this as a TODO for now. Once the extension system is more ergonomic and less buggy, I can re-enable this feature and provide a much better API for column access in `Row.get`.
-- Same goes for parameter binding. Any type that implements a `Params` trait can be used as parameters for queries, but currently this is not enforced by the type checker. For now, functions accept `AnyType` for parameters and we perform a comptime assert to check if the provided type conforms to the `Params` trait, which is a bit clunky. Ideally, we would want to enforce this constraint directly in the function signature, but due to limitations in the current trait system and extension system, this is not possible without causing issues for users who just want to use simple tuples or lists for parameters. Once the trait and extension systems are more robust, I can re-enable this feature and provide a much cleaner API for parameter binding.
+- Same goes for parameter binding. Any type that implements a `Params` trait can be used as parameters for queries, but currently this is not enforced by the type checker. For now, functions accept `AnyType` for parameters and we perform a comptime assert to check if the provided type conforms to the `Params` trait or is an iterable of `ToSQL` values, which is a bit clunky. Ideally, we would want to enforce this constraint directly in the function signature, but due to limitations in the current trait system and extension system, this is not possible without causing issues for users who just want to use simple tuples or lists for parameters. Once the trait and extension systems are more robust, I can re-enable this feature and provide a much cleaner API for parameter binding.
 - The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.
 - Avoid looking up the loaded library on every C call. With dynamic loading, `sqlite()` finds the process-global function table each time, which costs about 8ns per call: roughly a third of the time to scan a row, or half with `OpenFlag.NO_MUTEX`. Keeping a pointer to the table in each statement and connection and passing it to every `sqlite3_*` wrapper removes that cost, but it was too clunky. Revisit if Mojo gains cheap global variables, or another way to make `sqlite()` itself fast. Static linking doesn't have this cost.
+- Replace `CFunctionPointer` (`slight/sqlite3/types.mojo`) once Mojo has a nullable function type the size of a C function pointer. `Optional` of a plain function type is wider, so every callback that may be NULL is wrapped in it, both in `sqlite3_module` and as an argument to the `sqlite3_*` functions. The wrapper relies on `std.utils._nicheable`, a private module that a Mojo release could rename or change. Modular is planning C FFI improvements for 2027; revisit then.
 - `Transaction.prepare`/`Savepoint.prepare` are intentionally not forwarded to the underlying `Connection.prepare` (unlike `execute`, `execute_batch`, `one_row`, `maybe_one_row`, `one_column`, `last_insert_row_id`, `changes`, which are). `Connection.prepare`'s return type is `Statement[origin_of(self)]`, and when called through `self.conn[]` inside a thin wrapper, the compiler treats the resulting origin as a distinct derived origin (`origin_of(conn_origin)`) rather than `Self.conn_origin` itself, so no return-type annotation I tried satisfied the borrow checker. Use `tx.conn[].prepare(...)` / `sp.conn[].prepare(...)` for now.
 - `Connection` and `Statement` now take `mut self` for anything that mutates the underlying handle (preparing, binding, stepping, registering callbacks) and plain `self` for read-only queries. This is why `prepare`, `execute`, and `query` need a `var db`/`var stmt` binding rather than a temporary.

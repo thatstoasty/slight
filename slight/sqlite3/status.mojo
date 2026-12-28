@@ -1,3 +1,4 @@
+"""Status counters for the process, a connection or a statement."""
 from std.ffi import c_int
 
 

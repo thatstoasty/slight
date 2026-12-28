@@ -160,7 +160,12 @@ def mojo_files(paths: list[str]) -> list[Path]:
         path = Path(p)
         if not path.is_absolute():
             path = ROOT / path
-        files.extend(sorted(path.rglob("*.mojo")) if path.is_dir() else [path])
+        if path.is_dir():
+            # The examples are pixi projects: skip the packages installed in their hidden `.pixi` directories.
+            found = sorted(path.rglob("*.mojo"))
+            files.extend(f for f in found if not any(part.startswith(".") for part in f.relative_to(path).parts))
+        else:
+            files.append(path)
     return [f for f in files if f.name != "__init__.mojo"]
 
 

@@ -1,4 +1,5 @@
 """Raw `extern "C"` FFI declarations matching `sqlite3.h`, loaded via `DLHandle`."""
+from slight.sqlite3.api_routines import ApiTable
 from slight.sqlite3.backup import sqlite3_backup
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.statement import sqlite3_stmt
@@ -47,12 +48,39 @@ def _find_sqlite3_library() raises -> String:
         )
 
 
+struct _FunctionSource(Movable):
+    """Where the C functions come from: a loaded library, or the table SQLite gave an extension."""
+
+    var lib: Optional[OwnedDLHandle]
+    """The library, unless the functions come from `table`."""
+    var table: Optional[ApiTable]
+    """The extension function table, unless the functions come from `lib`."""
+
+    def __init__(out self, var lib: OwnedDLHandle):
+        """Takes the functions from a loaded library.
+
+        Args:
+            lib: The library.
+        """
+        self.lib = lib^
+        self.table = None
+
+    def __init__(out self, table: ApiTable):
+        """Takes the functions from an extension function table.
+
+        Args:
+            table: The table.
+        """
+        self.lib = None
+        self.table = table
+
+
 def _resolve[
     T: RegisterPassable
-](ref lib: OwnedDLHandle, name: StaticString) raises -> _DLCallable[T, ImmUntrackedOrigin]:
-    """Looks up a C function in the SQLite library.
+](ref source: _FunctionSource, name: StaticString) raises -> _DLCallable[T, ImmUntrackedOrigin]:
+    """Looks up a C function in the SQLite library, or in the extension function table.
 
-    The returned callable is tied to `lib` by origin. `_sqlite3` stores both the
+    The returned callable is tied to the library by origin. `_sqlite3` stores both the
     handle and every callable in the process-global binding, which is only freed
     at exit, so the callables can never outlive the handle; the origin is
     widened to untracked so they can be stored as fields.
@@ -61,22 +89,30 @@ def _resolve[
         T: The function's C return type.
 
     Args:
-        lib: The loaded SQLite library.
+        source: Where to look.
         name: The C symbol name.
 
     Returns:
         A callable for the function.
 
     Raises:
-        Error: If the symbol is not exported by the library.
+        Error: If the library or table does not have the function.
     """
-    return rebind[_DLCallable[T, ImmUntrackedOrigin]](lib.get_function[T](String(name)))
+    if case .some(table) = source.table:
+        guard case .some(address) = table.find(name) else:
+            raise Error(t"SQLite {table.version} does not provide {name} to extensions")
+        # The library pointer only ties the callable to an origin; calling it never reads through the pointer.
+        return _DLCallable[T, ImmUntrackedOrigin](
+            address.unsafe_mut_cast[True]().unsafe_origin_cast[MutUntrackedOrigin](),
+            table.ptr.unsafe_bitcast[OwnedDLHandle](),
+        )
+    return rebind[_DLCallable[T, ImmUntrackedOrigin]](source.lib.value().get_function[T](String(name)))
 
 
 def _try_resolve[
     T: RegisterPassable
-](ref lib: OwnedDLHandle, name: StaticString) -> Optional[_DLCallable[T, ImmUntrackedOrigin]]:
-    """Looks up an optional C function in the SQLite library.
+](ref source: _FunctionSource, name: StaticString) -> Optional[_DLCallable[T, ImmUntrackedOrigin]]:
+    """Looks up an optional C function in the SQLite library, or in the extension function table.
 
     Like `_resolve`, but returns `None` instead of raising when the library does not
     export the symbol. The lookup is a single `dlsym` call.
@@ -85,14 +121,14 @@ def _try_resolve[
         T: The function's C return type.
 
     Args:
-        lib: The loaded SQLite library.
+        source: Where to look.
         name: The C symbol name.
 
     Returns:
         A callable for the function, or `None` if the library does not export it.
     """
     try:
-        return _resolve[T](lib, name)
+        return _resolve[T](source, name)
     except:
         return None
 
@@ -106,8 +142,8 @@ struct sqlite3_handle(Movable):
     to the underlying SQLite3 C implementation.
     """
 
-    var lib: OwnedDLHandle
-    """Handle to the dynamically loaded SQLite3 library."""
+    var source: _FunctionSource
+    """The dynamically loaded SQLite3 library, or the extension function table."""
 
     # Function pointers, resolved once in `__init__`. Looking a symbol up with `dlsym` costs about
     # 200ns, far more than most of the calls themselves, so it must not happen per call.
@@ -122,7 +158,7 @@ struct sqlite3_handle(Movable):
     """Cached `sqlite3_threadsafe`."""
     var _sqlite3_close: _DLCallable[c_int, ImmUntrackedOrigin]
     """Cached `sqlite3_close`."""
-    var _sqlite3_config: _DLCallable[c_int, ImmUntrackedOrigin]
+    var _sqlite3_config: Optional[_DLCallable[c_int, ImmUntrackedOrigin]]
     """Cached `sqlite3_config`."""
     var _sqlite3_db_config: _DLCallable[c_int, ImmUntrackedOrigin]
     """Cached `sqlite3_db_config`."""
@@ -509,250 +545,249 @@ struct sqlite3_handle(Movable):
         """
         try:
             var defined_path = get_defined_string["SQLITE_LIB_PATH", ""]()
-            if defined_path != "":
-                self.lib = OwnedDLHandle(defined_path, RTLD.LAZY)
-            else:
-                self.lib = OwnedDLHandle(_find_sqlite3_library(), RTLD.LAZY)
-
-            # Every core C symbol is resolved with `_resolve`, which raises if the library does not
-            # export it, so a library missing one fails to load here. Symbols that are deprecated,
-            # depend on compile-time options, or are newer than widely deployed SQLite versions are
-            # resolved with `_try_resolve` instead and stored as `None` when missing: a library
-            # without them (such as the macOS system libsqlite3, which omits
-            # `sqlite3_load_extension` and `sqlite3_unlock_notify`) can still be used for everything
-            # else. Their wrappers raise `FunctionUnavailableError` if they are called anyway.
-            self._sqlite3_libversion = _resolve[Pointer[c_char, ImmUntrackedOrigin]](self.lib, "sqlite3_libversion")
-            self._sqlite3_sourceid = _resolve[ImmExternalPointer[c_char]](self.lib, "sqlite3_sourceid")
-            self._sqlite3_libversion_number = _resolve[c_int](self.lib, "sqlite3_libversion_number")
-            self._sqlite3_threadsafe = _resolve[c_int](self.lib, "sqlite3_threadsafe")
-            self._sqlite3_close = _resolve[c_int](self.lib, "sqlite3_close")
-            self._sqlite3_config = _resolve[c_int](self.lib, "sqlite3_config")
-            self._sqlite3_db_config = _resolve[c_int](self.lib, "sqlite3_db_config")
-            self._sqlite3_extended_result_codes = _resolve[c_int](self.lib, "sqlite3_extended_result_codes")
-            self._sqlite3_last_insert_rowid = _resolve[Int64](self.lib, "sqlite3_last_insert_rowid")
-            self._sqlite3_changes = _resolve[c_int](self.lib, "sqlite3_changes")
-            self._sqlite3_changes64 = _resolve[Int64](self.lib, "sqlite3_changes64")
-            self._sqlite3_total_changes = _resolve[c_int](self.lib, "sqlite3_total_changes")
-            self._sqlite3_total_changes64 = _resolve[Int64](self.lib, "sqlite3_total_changes64")
-            self._sqlite3_interrupt = _resolve[NoneType](self.lib, "sqlite3_interrupt")
-            self._sqlite3_busy_handler = _resolve[c_int](self.lib, "sqlite3_busy_handler")
-            self._sqlite3_busy_timeout = _resolve[c_int](self.lib, "sqlite3_busy_timeout")
-            self._sqlite3_malloc64 = _resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_malloc64")
-            self._sqlite3_free = _resolve[NoneType](self.lib, "sqlite3_free")
-            self._sqlite3_msize = _resolve[UInt64](self.lib, "sqlite3_msize")
-            self._sqlite3_trace_v2 = _resolve[c_int](self.lib, "sqlite3_trace_v2")
-            self._sqlite3_open_v2 = _resolve[c_int](self.lib, "sqlite3_open_v2")
-            self._sqlite3_errcode = _resolve[c_int](self.lib, "sqlite3_errcode")
-            self._sqlite3_extended_errcode = _resolve[c_int](self.lib, "sqlite3_extended_errcode")
-            self._sqlite3_errmsg = _resolve[Optional[ImmExternalPointer[c_char]]](self.lib, "sqlite3_errmsg")
-            self._sqlite3_errstr = _resolve[Optional[ImmExternalPointer[c_char]]](self.lib, "sqlite3_errstr")
-            self._sqlite3_limit = _resolve[c_int](self.lib, "sqlite3_limit")
-            self._sqlite3_prepare_v2 = _resolve[c_int](self.lib, "sqlite3_prepare_v2")
-            self._sqlite3_prepare_v3 = _resolve[c_int](self.lib, "sqlite3_prepare_v3")
-            self._sqlite3_sql = _resolve[Optional[ImmExternalPointer[c_char]]](self.lib, "sqlite3_sql")
-            self._sqlite3_expanded_sql = _resolve[Optional[MutExternalPointer[c_char]]](
-                self.lib, "sqlite3_expanded_sql"
-            )
-            self._sqlite3_stmt_readonly = _resolve[c_int](self.lib, "sqlite3_stmt_readonly")
-            self._sqlite3_stmt_busy = _resolve[c_int](self.lib, "sqlite3_stmt_busy")
-            self._sqlite3_bind_blob64 = _resolve[c_int](self.lib, "sqlite3_bind_blob64")
-            self._sqlite3_bind_double = _resolve[c_int](self.lib, "sqlite3_bind_double")
-            self._sqlite3_bind_int64 = _resolve[c_int](self.lib, "sqlite3_bind_int64")
-            self._sqlite3_bind_null = _resolve[c_int](self.lib, "sqlite3_bind_null")
-            self._sqlite3_bind_text64 = _resolve[c_int](self.lib, "sqlite3_bind_text64")
-            self._sqlite3_bind_zeroblob = _resolve[c_int](self.lib, "sqlite3_bind_zeroblob")
-            self._sqlite3_bind_parameter_count = _resolve[c_int](self.lib, "sqlite3_bind_parameter_count")
-            self._sqlite3_bind_parameter_name = _resolve[Optional[ImmExternalPointer[c_char]]](
-                self.lib, "sqlite3_bind_parameter_name"
-            )
-            self._sqlite3_bind_parameter_index = _resolve[c_int](self.lib, "sqlite3_bind_parameter_index")
-            self._sqlite3_clear_bindings = _resolve[c_int](self.lib, "sqlite3_clear_bindings")
-            self._sqlite3_column_count = _resolve[c_int](self.lib, "sqlite3_column_count")
-            self._sqlite3_column_name = _resolve[Optional[ImmExternalPointer[c_char]]](self.lib, "sqlite3_column_name")
-            self._sqlite3_step = _resolve[c_int](self.lib, "sqlite3_step")
-            self._sqlite3_column_blob = _resolve[Optional[ImmExternalPointer[NoneType]]](
-                self.lib, "sqlite3_column_blob"
-            )
-            self._sqlite3_column_double = _resolve[Float64](self.lib, "sqlite3_column_double")
-            self._sqlite3_column_int64 = _resolve[Int64](self.lib, "sqlite3_column_int64")
-            self._sqlite3_column_text = _resolve[Optional[ImmExternalPointer[c_uchar]]](self.lib, "sqlite3_column_text")
-            self._sqlite3_column_value = _resolve[Optional[MutExternalPointer[sqlite3_value]]](
-                self.lib, "sqlite3_column_value"
-            )
-            self._sqlite3_column_bytes = _resolve[c_int](self.lib, "sqlite3_column_bytes")
-            self._sqlite3_column_type = _resolve[c_int](self.lib, "sqlite3_column_type")
-            self._sqlite3_finalize = _resolve[c_int](self.lib, "sqlite3_finalize")
-            self._sqlite3_reset = _resolve[c_int](self.lib, "sqlite3_reset")
-            self._sqlite3_create_function_v2 = _resolve[c_int](self.lib, "sqlite3_create_function_v2")
-            self._sqlite3_value_blob = _resolve[Optional[ImmExternalPointer[NoneType]]](self.lib, "sqlite3_value_blob")
-            self._sqlite3_value_double = _resolve[Float64](self.lib, "sqlite3_value_double")
-            self._sqlite3_value_int64 = _resolve[Int64](self.lib, "sqlite3_value_int64")
-            self._sqlite3_value_text = _resolve[Optional[ImmExternalPointer[c_uchar]]](self.lib, "sqlite3_value_text")
-            self._sqlite3_value_bytes = _resolve[c_int](self.lib, "sqlite3_value_bytes")
-            self._sqlite3_value_type = _resolve[c_int](self.lib, "sqlite3_value_type")
-            self._sqlite3_aggregate_context = _resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_aggregate_context"
-            )
-            self._sqlite3_user_data = _resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_user_data")
-            self._sqlite3_context_db_handle = _resolve[Optional[MutExternalPointer[sqlite3_connection]]](
-                self.lib, "sqlite3_context_db_handle"
-            )
-            self._sqlite3_get_auxdata = _resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_get_auxdata"
-            )
-            self._sqlite3_set_auxdata = _resolve[NoneType](self.lib, "sqlite3_set_auxdata")
-            self._sqlite3_result_blob64 = _resolve[NoneType](self.lib, "sqlite3_result_blob64")
-            self._sqlite3_result_double = _resolve[NoneType](self.lib, "sqlite3_result_double")
-            self._sqlite3_result_error = _resolve[NoneType](self.lib, "sqlite3_result_error")
-            self._sqlite3_result_error_toobig = _resolve[NoneType](self.lib, "sqlite3_result_error_toobig")
-            self._sqlite3_result_error_nomem = _resolve[NoneType](self.lib, "sqlite3_result_error_nomem")
-            self._sqlite3_result_error_code = _resolve[NoneType](self.lib, "sqlite3_result_error_code")
-            self._sqlite3_result_int64 = _resolve[NoneType](self.lib, "sqlite3_result_int64")
-            self._sqlite3_result_null = _resolve[NoneType](self.lib, "sqlite3_result_null")
-            self._sqlite3_result_text64 = _resolve[NoneType](self.lib, "sqlite3_result_text64")
-            self._sqlite3_result_value = _resolve[NoneType](self.lib, "sqlite3_result_value")
-            self._sqlite3_result_zeroblob = _resolve[NoneType](self.lib, "sqlite3_result_zeroblob")
-            self._sqlite3_create_collation_v2 = _resolve[c_int](self.lib, "sqlite3_create_collation_v2")
-            self._sqlite3_collation_needed = _resolve[c_int](self.lib, "sqlite3_collation_needed")
-            self._sqlite3_soft_heap_limit64 = _resolve[Int64](self.lib, "sqlite3_soft_heap_limit64")
-            self._sqlite3_stmt_status = _resolve[c_int](self.lib, "sqlite3_stmt_status")
-            self._sqlite3_get_autocommit = _resolve[c_int](self.lib, "sqlite3_get_autocommit")
-            self._sqlite3_db_handle = _resolve[Optional[MutExternalPointer[sqlite3_connection]]](
-                self.lib, "sqlite3_db_handle"
-            )
-            self._sqlite3_db_name = _resolve[Optional[ImmExternalPointer[c_char]]](self.lib, "sqlite3_db_name")
-            self._sqlite3_db_filename = _resolve[Optional[ImmExternalPointer[c_char]]](self.lib, "sqlite3_db_filename")
-            self._sqlite3_db_readonly = _resolve[c_int](self.lib, "sqlite3_db_readonly")
-            self._sqlite3_next_stmt = _resolve[Optional[MutExternalPointer[sqlite3_stmt]]](
-                self.lib, "sqlite3_next_stmt"
-            )
-            self._sqlite3_update_hook = _resolve[NoneType](self.lib, "sqlite3_update_hook")
-            self._sqlite3_commit_hook = _resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_commit_hook"
-            )
-            self._sqlite3_rollback_hook = _resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_rollback_hook"
-            )
-            self._sqlite3_auto_extension = _resolve[c_int](self.lib, "sqlite3_auto_extension")
-            self._sqlite3_db_release_memory = _resolve[c_int](self.lib, "sqlite3_db_release_memory")
-            self._sqlite3_cancel_auto_extension = _resolve[c_int](self.lib, "sqlite3_cancel_auto_extension")
-            self._sqlite3_reset_auto_extension = _resolve[c_int](self.lib, "sqlite3_reset_auto_extension")
-            self._sqlite3_file_control = _resolve[c_int](self.lib, "sqlite3_file_control")
-            self._sqlite3_backup_init = _resolve[Optional[MutExternalPointer[sqlite3_backup]]](
-                self.lib, "sqlite3_backup_init"
-            )
-            self._sqlite3_backup_step = _resolve[c_int](self.lib, "sqlite3_backup_step")
-            self._sqlite3_backup_finish = _resolve[c_int](self.lib, "sqlite3_backup_finish")
-            self._sqlite3_backup_remaining = _resolve[c_int](self.lib, "sqlite3_backup_remaining")
-            self._sqlite3_backup_pagecount = _resolve[c_int](self.lib, "sqlite3_backup_pagecount")
-            self._sqlite3_log = _resolve[NoneType](self.lib, "sqlite3_log")
-            self._sqlite3_is_interrupted = _try_resolve[c_int](self.lib, "sqlite3_is_interrupted")
-            self._sqlite3_set_authorizer = _try_resolve[c_int](self.lib, "sqlite3_set_authorizer")
-            self._sqlite3_trace = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_trace")
-            self._sqlite3_profile = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_profile")
-            self._sqlite3_progress_handler = _try_resolve[NoneType](self.lib, "sqlite3_progress_handler")
-            self._sqlite3_error_offset = _try_resolve[c_int](self.lib, "sqlite3_error_offset")
-            self._sqlite3_stmt_isexplain = _try_resolve[c_int](self.lib, "sqlite3_stmt_isexplain")
-            self._sqlite3_bind_pointer = _try_resolve[c_int](self.lib, "sqlite3_bind_pointer")
-            self._sqlite3_column_database_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
-                self.lib, "sqlite3_column_database_name"
-            )
-            self._sqlite3_column_table_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
-                self.lib, "sqlite3_column_table_name"
-            )
-            self._sqlite3_column_origin_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
-                self.lib, "sqlite3_column_origin_name"
-            )
-            self._sqlite3_column_decltype = _try_resolve[Optional[ImmExternalPointer[c_char]]](
-                self.lib, "sqlite3_column_decltype"
-            )
-            self._sqlite3_create_window_function = _try_resolve[c_int](self.lib, "sqlite3_create_window_function")
-            self._sqlite3_aggregate_count = _try_resolve[c_int](self.lib, "sqlite3_aggregate_count")
-            self._sqlite3_expired = _try_resolve[c_int](self.lib, "sqlite3_expired")
-            self._sqlite3_transfer_bindings = _try_resolve[c_int](self.lib, "sqlite3_transfer_bindings")
-            self._sqlite3_global_recover = _try_resolve[c_int](self.lib, "sqlite3_global_recover")
-            self._sqlite3_thread_cleanup = _try_resolve[NoneType](self.lib, "sqlite3_thread_cleanup")
-            self._sqlite3_memory_alarm = _try_resolve[c_int](self.lib, "sqlite3_memory_alarm")
-            self._sqlite3_value_pointer = _try_resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_value_pointer"
-            )
-            self._sqlite3_value_nochange = _try_resolve[c_int](self.lib, "sqlite3_value_nochange")
-            self._sqlite3_value_subtype = _try_resolve[c_uint](self.lib, "sqlite3_value_subtype")
-            self._sqlite3_result_pointer = _try_resolve[NoneType](self.lib, "sqlite3_result_pointer")
-            self._sqlite3_result_subtype = _try_resolve[NoneType](self.lib, "sqlite3_result_subtype")
-            self._sqlite3_soft_heap_limit = _try_resolve[c_int](self.lib, "sqlite3_soft_heap_limit")
-            self._sqlite3_table_column_metadata = _try_resolve[c_int](self.lib, "sqlite3_table_column_metadata")
-            self._sqlite3_load_extension = _try_resolve[c_int](self.lib, "sqlite3_load_extension")
-            self._sqlite3_enable_load_extension = _try_resolve[c_int](self.lib, "sqlite3_enable_load_extension")
-            self._sqlite3_txn_state = _try_resolve[c_int](self.lib, "sqlite3_txn_state")
-            self._sqlite3_create_module_v2 = _try_resolve[c_int](self.lib, "sqlite3_create_module_v2")
-            self._sqlite3_blob_open = _try_resolve[c_int](self.lib, "sqlite3_blob_open")
-            self._sqlite3_blob_reopen = _try_resolve[c_int](self.lib, "sqlite3_blob_reopen")
-            self._sqlite3_blob_close = _try_resolve[c_int](self.lib, "sqlite3_blob_close")
-            self._sqlite3_blob_bytes = _try_resolve[c_int](self.lib, "sqlite3_blob_bytes")
-            self._sqlite3_blob_read = _try_resolve[c_int](self.lib, "sqlite3_blob_read")
-            self._sqlite3_blob_write = _try_resolve[c_int](self.lib, "sqlite3_blob_write")
-            self._sqlite3_unlock_notify = _try_resolve[c_int](self.lib, "sqlite3_unlock_notify")
-            self._sqlite3_wal_hook = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.lib, "sqlite3_wal_hook")
-            self._sqlite3_preupdate_hook = _try_resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_preupdate_hook"
-            )
-            self._sqlite3_preupdate_old = _try_resolve[c_int](self.lib, "sqlite3_preupdate_old")
-            self._sqlite3_preupdate_new = _try_resolve[c_int](self.lib, "sqlite3_preupdate_new")
-            self._sqlite3_preupdate_count = _try_resolve[c_int](self.lib, "sqlite3_preupdate_count")
-            self._sqlite3_preupdate_depth = _try_resolve[c_int](self.lib, "sqlite3_preupdate_depth")
-            self._sqlite3_preupdate_blobwrite = _try_resolve[c_int](self.lib, "sqlite3_preupdate_blobwrite")
-            self._sqlite3session_create = _try_resolve[c_int](self.lib, "sqlite3session_create")
-            self._sqlite3session_delete = _try_resolve[NoneType](self.lib, "sqlite3session_delete")
-            self._sqlite3session_attach = _try_resolve[c_int](self.lib, "sqlite3session_attach")
-            self._sqlite3session_enable = _try_resolve[c_int](self.lib, "sqlite3session_enable")
-            self._sqlite3session_indirect = _try_resolve[c_int](self.lib, "sqlite3session_indirect")
-            self._sqlite3session_isempty = _try_resolve[c_int](self.lib, "sqlite3session_isempty")
-            self._sqlite3session_changeset = _try_resolve[c_int](self.lib, "sqlite3session_changeset")
-            self._sqlite3session_patchset = _try_resolve[c_int](self.lib, "sqlite3session_patchset")
-            self._sqlite3session_diff = _try_resolve[c_int](self.lib, "sqlite3session_diff")
-            self._sqlite3session_table_filter = _try_resolve[NoneType](self.lib, "sqlite3session_table_filter")
-            self._sqlite3session_object_config = _try_resolve[c_int](self.lib, "sqlite3session_object_config")
-            self._sqlite3session_changeset_size = _try_resolve[Int64](self.lib, "sqlite3session_changeset_size")
-            self._sqlite3session_memory_used = _try_resolve[Int64](self.lib, "sqlite3session_memory_used")
-            self._sqlite3changeset_start_v2 = _try_resolve[c_int](self.lib, "sqlite3changeset_start_v2")
-            self._sqlite3changeset_next = _try_resolve[c_int](self.lib, "sqlite3changeset_next")
-            self._sqlite3changeset_op = _try_resolve[c_int](self.lib, "sqlite3changeset_op")
-            self._sqlite3changeset_pk = _try_resolve[c_int](self.lib, "sqlite3changeset_pk")
-            self._sqlite3changeset_old = _try_resolve[c_int](self.lib, "sqlite3changeset_old")
-            self._sqlite3changeset_new = _try_resolve[c_int](self.lib, "sqlite3changeset_new")
-            self._sqlite3changeset_conflict = _try_resolve[c_int](self.lib, "sqlite3changeset_conflict")
-            self._sqlite3changeset_fk_conflicts = _try_resolve[c_int](self.lib, "sqlite3changeset_fk_conflicts")
-            self._sqlite3changeset_finalize = _try_resolve[c_int](self.lib, "sqlite3changeset_finalize")
-            self._sqlite3changeset_invert = _try_resolve[c_int](self.lib, "sqlite3changeset_invert")
-            self._sqlite3changeset_concat = _try_resolve[c_int](self.lib, "sqlite3changeset_concat")
-            self._sqlite3changegroup_new = _try_resolve[c_int](self.lib, "sqlite3changegroup_new")
-            self._sqlite3changegroup_add = _try_resolve[c_int](self.lib, "sqlite3changegroup_add")
-            self._sqlite3changegroup_output = _try_resolve[c_int](self.lib, "sqlite3changegroup_output")
-            self._sqlite3changegroup_delete = _try_resolve[NoneType](self.lib, "sqlite3changegroup_delete")
-            self._sqlite3changeset_apply_v2 = _try_resolve[c_int](self.lib, "sqlite3changeset_apply_v2")
-            self._sqlite3_wal_autocheckpoint = _try_resolve[c_int](self.lib, "sqlite3_wal_autocheckpoint")
-            self._sqlite3_wal_checkpoint = _try_resolve[c_int](self.lib, "sqlite3_wal_checkpoint")
-            self._sqlite3_wal_checkpoint_v2 = _try_resolve[c_int](self.lib, "sqlite3_wal_checkpoint_v2")
-            self._sqlite3_vtab_config = _try_resolve[c_int](self.lib, "sqlite3_vtab_config")
-            self._sqlite3_vtab_on_conflict = _try_resolve[c_int](self.lib, "sqlite3_vtab_on_conflict")
-            self._sqlite3_vtab_nochange = _try_resolve[c_int](self.lib, "sqlite3_vtab_nochange")
-            self._sqlite3_vtab_collation = _try_resolve[Optional[ImmExternalPointer[c_char]]](
-                self.lib, "sqlite3_vtab_collation"
-            )
-            self._sqlite3_vtab_distinct = _try_resolve[c_int](self.lib, "sqlite3_vtab_distinct")
-            self._sqlite3_vtab_in = _try_resolve[c_int](self.lib, "sqlite3_vtab_in")
-            self._sqlite3_set_errmsg = _try_resolve[c_int](self.lib, "sqlite3_set_errmsg")
-            self._sqlite3_set_clientdata = _try_resolve[c_int](self.lib, "sqlite3_set_clientdata")
-            self._sqlite3_get_clientdata = _try_resolve[Optional[MutExternalPointer[NoneType]]](
-                self.lib, "sqlite3_get_clientdata"
-            )
-            self._sqlite3_vtab_in_first = _try_resolve[c_int](self.lib, "sqlite3_vtab_in_first")
-            self._sqlite3_vtab_in_next = _try_resolve[c_int](self.lib, "sqlite3_vtab_in_next")
-            self._sqlite3_vtab_rhs_value = _try_resolve[c_int](self.lib, "sqlite3_vtab_rhs_value")
-            self._sqlite3_declare_vtab = _try_resolve[c_int](self.lib, "sqlite3_declare_vtab")
-            self._sqlite3_db_cacheflush = _try_resolve[c_int](self.lib, "sqlite3_db_cacheflush")
-            self._sqlite3_serialize = _try_resolve[Optional[MutExternalPointer[c_uchar]]](self.lib, "sqlite3_serialize")
-            self._sqlite3_deserialize = _try_resolve[c_int](self.lib, "sqlite3_deserialize")
+            var path = String(defined_path) if defined_path != "" else _find_sqlite3_library()
+            self = Self(_FunctionSource(OwnedDLHandle(path, RTLD.LAZY)))
         except e:
             os.abort(String(t"Failed to load the SQLite library: {e}"))
+
+    def __init__(out self, var source: _FunctionSource) raises:
+        """Initialize the SQLite3 binding with the functions `source` provides.
+
+        Args:
+            source: Where to find the functions.
+
+        Raises:
+            Error: If a core function is missing.
+        """
+        self.source = source^
+
+        # Every core C symbol is resolved with `_resolve`, which raises if the library does not
+        # export it, so a library missing one fails to load here. Symbols that are deprecated,
+        # depend on compile-time options, or are newer than widely deployed SQLite versions are
+        # resolved with `_try_resolve` instead and stored as `None` when missing: a library
+        # without them (such as the macOS system libsqlite3, which omits
+        # `sqlite3_load_extension` and `sqlite3_unlock_notify`) can still be used for everything
+        # else. Their wrappers raise `FunctionUnavailableError` if they are called anyway.
+        self._sqlite3_libversion = _resolve[Pointer[c_char, ImmUntrackedOrigin]](self.source, "sqlite3_libversion")
+        self._sqlite3_sourceid = _resolve[ImmExternalPointer[c_char]](self.source, "sqlite3_sourceid")
+        self._sqlite3_libversion_number = _resolve[c_int](self.source, "sqlite3_libversion_number")
+        self._sqlite3_threadsafe = _resolve[c_int](self.source, "sqlite3_threadsafe")
+        self._sqlite3_close = _resolve[c_int](self.source, "sqlite3_close")
+        self._sqlite3_config = _try_resolve[c_int](self.source, "sqlite3_config")
+        self._sqlite3_db_config = _resolve[c_int](self.source, "sqlite3_db_config")
+        self._sqlite3_extended_result_codes = _resolve[c_int](self.source, "sqlite3_extended_result_codes")
+        self._sqlite3_last_insert_rowid = _resolve[Int64](self.source, "sqlite3_last_insert_rowid")
+        self._sqlite3_changes = _resolve[c_int](self.source, "sqlite3_changes")
+        self._sqlite3_changes64 = _resolve[Int64](self.source, "sqlite3_changes64")
+        self._sqlite3_total_changes = _resolve[c_int](self.source, "sqlite3_total_changes")
+        self._sqlite3_total_changes64 = _resolve[Int64](self.source, "sqlite3_total_changes64")
+        self._sqlite3_interrupt = _resolve[NoneType](self.source, "sqlite3_interrupt")
+        self._sqlite3_busy_handler = _resolve[c_int](self.source, "sqlite3_busy_handler")
+        self._sqlite3_busy_timeout = _resolve[c_int](self.source, "sqlite3_busy_timeout")
+        self._sqlite3_malloc64 = _resolve[Optional[MutExternalPointer[NoneType]]](self.source, "sqlite3_malloc64")
+        self._sqlite3_free = _resolve[NoneType](self.source, "sqlite3_free")
+        self._sqlite3_msize = _resolve[UInt64](self.source, "sqlite3_msize")
+        self._sqlite3_trace_v2 = _resolve[c_int](self.source, "sqlite3_trace_v2")
+        self._sqlite3_open_v2 = _resolve[c_int](self.source, "sqlite3_open_v2")
+        self._sqlite3_errcode = _resolve[c_int](self.source, "sqlite3_errcode")
+        self._sqlite3_extended_errcode = _resolve[c_int](self.source, "sqlite3_extended_errcode")
+        self._sqlite3_errmsg = _resolve[Optional[ImmExternalPointer[c_char]]](self.source, "sqlite3_errmsg")
+        self._sqlite3_errstr = _resolve[Optional[ImmExternalPointer[c_char]]](self.source, "sqlite3_errstr")
+        self._sqlite3_limit = _resolve[c_int](self.source, "sqlite3_limit")
+        self._sqlite3_prepare_v2 = _resolve[c_int](self.source, "sqlite3_prepare_v2")
+        self._sqlite3_prepare_v3 = _resolve[c_int](self.source, "sqlite3_prepare_v3")
+        self._sqlite3_sql = _resolve[Optional[ImmExternalPointer[c_char]]](self.source, "sqlite3_sql")
+        self._sqlite3_expanded_sql = _resolve[Optional[MutExternalPointer[c_char]]](self.source, "sqlite3_expanded_sql")
+        self._sqlite3_stmt_readonly = _resolve[c_int](self.source, "sqlite3_stmt_readonly")
+        self._sqlite3_stmt_busy = _resolve[c_int](self.source, "sqlite3_stmt_busy")
+        self._sqlite3_bind_blob64 = _resolve[c_int](self.source, "sqlite3_bind_blob64")
+        self._sqlite3_bind_double = _resolve[c_int](self.source, "sqlite3_bind_double")
+        self._sqlite3_bind_int64 = _resolve[c_int](self.source, "sqlite3_bind_int64")
+        self._sqlite3_bind_null = _resolve[c_int](self.source, "sqlite3_bind_null")
+        self._sqlite3_bind_text64 = _resolve[c_int](self.source, "sqlite3_bind_text64")
+        self._sqlite3_bind_zeroblob = _resolve[c_int](self.source, "sqlite3_bind_zeroblob")
+        self._sqlite3_bind_parameter_count = _resolve[c_int](self.source, "sqlite3_bind_parameter_count")
+        self._sqlite3_bind_parameter_name = _resolve[Optional[ImmExternalPointer[c_char]]](
+            self.source, "sqlite3_bind_parameter_name"
+        )
+        self._sqlite3_bind_parameter_index = _resolve[c_int](self.source, "sqlite3_bind_parameter_index")
+        self._sqlite3_clear_bindings = _resolve[c_int](self.source, "sqlite3_clear_bindings")
+        self._sqlite3_column_count = _resolve[c_int](self.source, "sqlite3_column_count")
+        self._sqlite3_column_name = _resolve[Optional[ImmExternalPointer[c_char]]](self.source, "sqlite3_column_name")
+        self._sqlite3_step = _resolve[c_int](self.source, "sqlite3_step")
+        self._sqlite3_column_blob = _resolve[Optional[ImmExternalPointer[NoneType]]](self.source, "sqlite3_column_blob")
+        self._sqlite3_column_double = _resolve[Float64](self.source, "sqlite3_column_double")
+        self._sqlite3_column_int64 = _resolve[Int64](self.source, "sqlite3_column_int64")
+        self._sqlite3_column_text = _resolve[Optional[ImmExternalPointer[c_uchar]]](self.source, "sqlite3_column_text")
+        self._sqlite3_column_value = _resolve[Optional[MutExternalPointer[sqlite3_value]]](
+            self.source, "sqlite3_column_value"
+        )
+        self._sqlite3_column_bytes = _resolve[c_int](self.source, "sqlite3_column_bytes")
+        self._sqlite3_column_type = _resolve[c_int](self.source, "sqlite3_column_type")
+        self._sqlite3_finalize = _resolve[c_int](self.source, "sqlite3_finalize")
+        self._sqlite3_reset = _resolve[c_int](self.source, "sqlite3_reset")
+        self._sqlite3_create_function_v2 = _resolve[c_int](self.source, "sqlite3_create_function_v2")
+        self._sqlite3_value_blob = _resolve[Optional[ImmExternalPointer[NoneType]]](self.source, "sqlite3_value_blob")
+        self._sqlite3_value_double = _resolve[Float64](self.source, "sqlite3_value_double")
+        self._sqlite3_value_int64 = _resolve[Int64](self.source, "sqlite3_value_int64")
+        self._sqlite3_value_text = _resolve[Optional[ImmExternalPointer[c_uchar]]](self.source, "sqlite3_value_text")
+        self._sqlite3_value_bytes = _resolve[c_int](self.source, "sqlite3_value_bytes")
+        self._sqlite3_value_type = _resolve[c_int](self.source, "sqlite3_value_type")
+        self._sqlite3_aggregate_context = _resolve[Optional[MutExternalPointer[NoneType]]](
+            self.source, "sqlite3_aggregate_context"
+        )
+        self._sqlite3_user_data = _resolve[Optional[MutExternalPointer[NoneType]]](self.source, "sqlite3_user_data")
+        self._sqlite3_context_db_handle = _resolve[Optional[MutExternalPointer[sqlite3_connection]]](
+            self.source, "sqlite3_context_db_handle"
+        )
+        self._sqlite3_get_auxdata = _resolve[Optional[MutExternalPointer[NoneType]]](self.source, "sqlite3_get_auxdata")
+        self._sqlite3_set_auxdata = _resolve[NoneType](self.source, "sqlite3_set_auxdata")
+        self._sqlite3_result_blob64 = _resolve[NoneType](self.source, "sqlite3_result_blob64")
+        self._sqlite3_result_double = _resolve[NoneType](self.source, "sqlite3_result_double")
+        self._sqlite3_result_error = _resolve[NoneType](self.source, "sqlite3_result_error")
+        self._sqlite3_result_error_toobig = _resolve[NoneType](self.source, "sqlite3_result_error_toobig")
+        self._sqlite3_result_error_nomem = _resolve[NoneType](self.source, "sqlite3_result_error_nomem")
+        self._sqlite3_result_error_code = _resolve[NoneType](self.source, "sqlite3_result_error_code")
+        self._sqlite3_result_int64 = _resolve[NoneType](self.source, "sqlite3_result_int64")
+        self._sqlite3_result_null = _resolve[NoneType](self.source, "sqlite3_result_null")
+        self._sqlite3_result_text64 = _resolve[NoneType](self.source, "sqlite3_result_text64")
+        self._sqlite3_result_value = _resolve[NoneType](self.source, "sqlite3_result_value")
+        self._sqlite3_result_zeroblob = _resolve[NoneType](self.source, "sqlite3_result_zeroblob")
+        self._sqlite3_create_collation_v2 = _resolve[c_int](self.source, "sqlite3_create_collation_v2")
+        self._sqlite3_collation_needed = _resolve[c_int](self.source, "sqlite3_collation_needed")
+        self._sqlite3_soft_heap_limit64 = _resolve[Int64](self.source, "sqlite3_soft_heap_limit64")
+        self._sqlite3_stmt_status = _resolve[c_int](self.source, "sqlite3_stmt_status")
+        self._sqlite3_get_autocommit = _resolve[c_int](self.source, "sqlite3_get_autocommit")
+        self._sqlite3_db_handle = _resolve[Optional[MutExternalPointer[sqlite3_connection]]](
+            self.source, "sqlite3_db_handle"
+        )
+        self._sqlite3_db_name = _resolve[Optional[ImmExternalPointer[c_char]]](self.source, "sqlite3_db_name")
+        self._sqlite3_db_filename = _resolve[Optional[ImmExternalPointer[c_char]]](self.source, "sqlite3_db_filename")
+        self._sqlite3_db_readonly = _resolve[c_int](self.source, "sqlite3_db_readonly")
+        self._sqlite3_next_stmt = _resolve[Optional[MutExternalPointer[sqlite3_stmt]]](self.source, "sqlite3_next_stmt")
+        self._sqlite3_update_hook = _resolve[NoneType](self.source, "sqlite3_update_hook")
+        self._sqlite3_commit_hook = _resolve[Optional[MutExternalPointer[NoneType]]](self.source, "sqlite3_commit_hook")
+        self._sqlite3_rollback_hook = _resolve[Optional[MutExternalPointer[NoneType]]](
+            self.source, "sqlite3_rollback_hook"
+        )
+        self._sqlite3_auto_extension = _resolve[c_int](self.source, "sqlite3_auto_extension")
+        self._sqlite3_db_release_memory = _resolve[c_int](self.source, "sqlite3_db_release_memory")
+        self._sqlite3_cancel_auto_extension = _resolve[c_int](self.source, "sqlite3_cancel_auto_extension")
+        self._sqlite3_reset_auto_extension = _resolve[c_int](self.source, "sqlite3_reset_auto_extension")
+        self._sqlite3_file_control = _resolve[c_int](self.source, "sqlite3_file_control")
+        self._sqlite3_backup_init = _resolve[Optional[MutExternalPointer[sqlite3_backup]]](
+            self.source, "sqlite3_backup_init"
+        )
+        self._sqlite3_backup_step = _resolve[c_int](self.source, "sqlite3_backup_step")
+        self._sqlite3_backup_finish = _resolve[c_int](self.source, "sqlite3_backup_finish")
+        self._sqlite3_backup_remaining = _resolve[c_int](self.source, "sqlite3_backup_remaining")
+        self._sqlite3_backup_pagecount = _resolve[c_int](self.source, "sqlite3_backup_pagecount")
+        self._sqlite3_log = _resolve[NoneType](self.source, "sqlite3_log")
+        self._sqlite3_is_interrupted = _try_resolve[c_int](self.source, "sqlite3_is_interrupted")
+        self._sqlite3_set_authorizer = _try_resolve[c_int](self.source, "sqlite3_set_authorizer")
+        self._sqlite3_trace = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.source, "sqlite3_trace")
+        self._sqlite3_profile = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.source, "sqlite3_profile")
+        self._sqlite3_progress_handler = _try_resolve[NoneType](self.source, "sqlite3_progress_handler")
+        self._sqlite3_error_offset = _try_resolve[c_int](self.source, "sqlite3_error_offset")
+        self._sqlite3_stmt_isexplain = _try_resolve[c_int](self.source, "sqlite3_stmt_isexplain")
+        self._sqlite3_bind_pointer = _try_resolve[c_int](self.source, "sqlite3_bind_pointer")
+        self._sqlite3_column_database_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
+            self.source, "sqlite3_column_database_name"
+        )
+        self._sqlite3_column_table_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
+            self.source, "sqlite3_column_table_name"
+        )
+        self._sqlite3_column_origin_name = _try_resolve[Optional[ImmExternalPointer[c_char]]](
+            self.source, "sqlite3_column_origin_name"
+        )
+        self._sqlite3_column_decltype = _try_resolve[Optional[ImmExternalPointer[c_char]]](
+            self.source, "sqlite3_column_decltype"
+        )
+        self._sqlite3_create_window_function = _try_resolve[c_int](self.source, "sqlite3_create_window_function")
+        self._sqlite3_aggregate_count = _try_resolve[c_int](self.source, "sqlite3_aggregate_count")
+        self._sqlite3_expired = _try_resolve[c_int](self.source, "sqlite3_expired")
+        self._sqlite3_transfer_bindings = _try_resolve[c_int](self.source, "sqlite3_transfer_bindings")
+        self._sqlite3_global_recover = _try_resolve[c_int](self.source, "sqlite3_global_recover")
+        self._sqlite3_thread_cleanup = _try_resolve[NoneType](self.source, "sqlite3_thread_cleanup")
+        self._sqlite3_memory_alarm = _try_resolve[c_int](self.source, "sqlite3_memory_alarm")
+        self._sqlite3_value_pointer = _try_resolve[Optional[MutExternalPointer[NoneType]]](
+            self.source, "sqlite3_value_pointer"
+        )
+        self._sqlite3_value_nochange = _try_resolve[c_int](self.source, "sqlite3_value_nochange")
+        self._sqlite3_value_subtype = _try_resolve[c_uint](self.source, "sqlite3_value_subtype")
+        self._sqlite3_result_pointer = _try_resolve[NoneType](self.source, "sqlite3_result_pointer")
+        self._sqlite3_result_subtype = _try_resolve[NoneType](self.source, "sqlite3_result_subtype")
+        self._sqlite3_soft_heap_limit = _try_resolve[c_int](self.source, "sqlite3_soft_heap_limit")
+        self._sqlite3_table_column_metadata = _try_resolve[c_int](self.source, "sqlite3_table_column_metadata")
+        self._sqlite3_load_extension = _try_resolve[c_int](self.source, "sqlite3_load_extension")
+        self._sqlite3_enable_load_extension = _try_resolve[c_int](self.source, "sqlite3_enable_load_extension")
+        self._sqlite3_txn_state = _try_resolve[c_int](self.source, "sqlite3_txn_state")
+        self._sqlite3_create_module_v2 = _try_resolve[c_int](self.source, "sqlite3_create_module_v2")
+        self._sqlite3_blob_open = _try_resolve[c_int](self.source, "sqlite3_blob_open")
+        self._sqlite3_blob_reopen = _try_resolve[c_int](self.source, "sqlite3_blob_reopen")
+        self._sqlite3_blob_close = _try_resolve[c_int](self.source, "sqlite3_blob_close")
+        self._sqlite3_blob_bytes = _try_resolve[c_int](self.source, "sqlite3_blob_bytes")
+        self._sqlite3_blob_read = _try_resolve[c_int](self.source, "sqlite3_blob_read")
+        self._sqlite3_blob_write = _try_resolve[c_int](self.source, "sqlite3_blob_write")
+        self._sqlite3_unlock_notify = _try_resolve[c_int](self.source, "sqlite3_unlock_notify")
+        self._sqlite3_wal_hook = _try_resolve[Optional[MutExternalPointer[NoneType]]](self.source, "sqlite3_wal_hook")
+        self._sqlite3_preupdate_hook = _try_resolve[Optional[MutExternalPointer[NoneType]]](
+            self.source, "sqlite3_preupdate_hook"
+        )
+        self._sqlite3_preupdate_old = _try_resolve[c_int](self.source, "sqlite3_preupdate_old")
+        self._sqlite3_preupdate_new = _try_resolve[c_int](self.source, "sqlite3_preupdate_new")
+        self._sqlite3_preupdate_count = _try_resolve[c_int](self.source, "sqlite3_preupdate_count")
+        self._sqlite3_preupdate_depth = _try_resolve[c_int](self.source, "sqlite3_preupdate_depth")
+        self._sqlite3_preupdate_blobwrite = _try_resolve[c_int](self.source, "sqlite3_preupdate_blobwrite")
+        self._sqlite3session_create = _try_resolve[c_int](self.source, "sqlite3session_create")
+        self._sqlite3session_delete = _try_resolve[NoneType](self.source, "sqlite3session_delete")
+        self._sqlite3session_attach = _try_resolve[c_int](self.source, "sqlite3session_attach")
+        self._sqlite3session_enable = _try_resolve[c_int](self.source, "sqlite3session_enable")
+        self._sqlite3session_indirect = _try_resolve[c_int](self.source, "sqlite3session_indirect")
+        self._sqlite3session_isempty = _try_resolve[c_int](self.source, "sqlite3session_isempty")
+        self._sqlite3session_changeset = _try_resolve[c_int](self.source, "sqlite3session_changeset")
+        self._sqlite3session_patchset = _try_resolve[c_int](self.source, "sqlite3session_patchset")
+        self._sqlite3session_diff = _try_resolve[c_int](self.source, "sqlite3session_diff")
+        self._sqlite3session_table_filter = _try_resolve[NoneType](self.source, "sqlite3session_table_filter")
+        self._sqlite3session_object_config = _try_resolve[c_int](self.source, "sqlite3session_object_config")
+        self._sqlite3session_changeset_size = _try_resolve[Int64](self.source, "sqlite3session_changeset_size")
+        self._sqlite3session_memory_used = _try_resolve[Int64](self.source, "sqlite3session_memory_used")
+        self._sqlite3changeset_start_v2 = _try_resolve[c_int](self.source, "sqlite3changeset_start_v2")
+        self._sqlite3changeset_next = _try_resolve[c_int](self.source, "sqlite3changeset_next")
+        self._sqlite3changeset_op = _try_resolve[c_int](self.source, "sqlite3changeset_op")
+        self._sqlite3changeset_pk = _try_resolve[c_int](self.source, "sqlite3changeset_pk")
+        self._sqlite3changeset_old = _try_resolve[c_int](self.source, "sqlite3changeset_old")
+        self._sqlite3changeset_new = _try_resolve[c_int](self.source, "sqlite3changeset_new")
+        self._sqlite3changeset_conflict = _try_resolve[c_int](self.source, "sqlite3changeset_conflict")
+        self._sqlite3changeset_fk_conflicts = _try_resolve[c_int](self.source, "sqlite3changeset_fk_conflicts")
+        self._sqlite3changeset_finalize = _try_resolve[c_int](self.source, "sqlite3changeset_finalize")
+        self._sqlite3changeset_invert = _try_resolve[c_int](self.source, "sqlite3changeset_invert")
+        self._sqlite3changeset_concat = _try_resolve[c_int](self.source, "sqlite3changeset_concat")
+        self._sqlite3changegroup_new = _try_resolve[c_int](self.source, "sqlite3changegroup_new")
+        self._sqlite3changegroup_add = _try_resolve[c_int](self.source, "sqlite3changegroup_add")
+        self._sqlite3changegroup_output = _try_resolve[c_int](self.source, "sqlite3changegroup_output")
+        self._sqlite3changegroup_delete = _try_resolve[NoneType](self.source, "sqlite3changegroup_delete")
+        self._sqlite3changeset_apply_v2 = _try_resolve[c_int](self.source, "sqlite3changeset_apply_v2")
+        self._sqlite3_wal_autocheckpoint = _try_resolve[c_int](self.source, "sqlite3_wal_autocheckpoint")
+        self._sqlite3_wal_checkpoint = _try_resolve[c_int](self.source, "sqlite3_wal_checkpoint")
+        self._sqlite3_wal_checkpoint_v2 = _try_resolve[c_int](self.source, "sqlite3_wal_checkpoint_v2")
+        self._sqlite3_vtab_config = _try_resolve[c_int](self.source, "sqlite3_vtab_config")
+        self._sqlite3_vtab_on_conflict = _try_resolve[c_int](self.source, "sqlite3_vtab_on_conflict")
+        self._sqlite3_vtab_nochange = _try_resolve[c_int](self.source, "sqlite3_vtab_nochange")
+        self._sqlite3_vtab_collation = _try_resolve[Optional[ImmExternalPointer[c_char]]](
+            self.source, "sqlite3_vtab_collation"
+        )
+        self._sqlite3_vtab_distinct = _try_resolve[c_int](self.source, "sqlite3_vtab_distinct")
+        self._sqlite3_vtab_in = _try_resolve[c_int](self.source, "sqlite3_vtab_in")
+        self._sqlite3_set_errmsg = _try_resolve[c_int](self.source, "sqlite3_set_errmsg")
+        self._sqlite3_set_clientdata = _try_resolve[c_int](self.source, "sqlite3_set_clientdata")
+        self._sqlite3_get_clientdata = _try_resolve[Optional[MutExternalPointer[NoneType]]](
+            self.source, "sqlite3_get_clientdata"
+        )
+        self._sqlite3_vtab_in_first = _try_resolve[c_int](self.source, "sqlite3_vtab_in_first")
+        self._sqlite3_vtab_in_next = _try_resolve[c_int](self.source, "sqlite3_vtab_in_next")
+        self._sqlite3_vtab_rhs_value = _try_resolve[c_int](self.source, "sqlite3_vtab_rhs_value")
+        self._sqlite3_declare_vtab = _try_resolve[c_int](self.source, "sqlite3_declare_vtab")
+        self._sqlite3_db_cacheflush = _try_resolve[c_int](self.source, "sqlite3_db_cacheflush")
+        self._sqlite3_serialize = _try_resolve[Optional[MutExternalPointer[c_uchar]]](self.source, "sqlite3_serialize")
+        self._sqlite3_deserialize = _try_resolve[c_int](self.source, "sqlite3_deserialize")

@@ -33,7 +33,7 @@ from slight.hooks import CommitHookFn, PreupdateHookFn, RollbackHookFn, UpdateHo
 from slight.inner_connection import InnerConnection
 from slight.limits import Limit
 from slight.load_extension import ExtensionLoadGuard
-from slight.params import Params
+from slight.params import _assert_params
 from slight.pragma import Sql
 from slight.progress import ProgressHandlerFn
 from slight.raw_statement import RawStatement
@@ -49,7 +49,14 @@ from slight.sqlite3.db import (
     sqlite3_table_column_metadata,
 )
 from slight.sqlite3.statement import sqlite3_finalize, sqlite3_stmt
-from slight.sqlite3.types import _NULL_PTR, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import (
+    _NULL_PTR,
+    CFunctionPointer,
+    FunctionUnavailableError,
+    ImmExternalPointer,
+    MutExternalPointer,
+)
+from slight.sqlite3.value import ResultDestructorFn
 from slight.sqlite_buffer import SqliteMallocBuffer
 from slight.statement import Statement
 from slight.trace import TraceEventCodes, TraceFn
@@ -166,6 +173,26 @@ struct Connection(Movable):
             Error: If the underlying SQLite open call fails.
         """
         connection = Self(InnerConnection(":memory:", flags, vfs.copy()))
+
+    @staticmethod
+    def unsafe_borrow(db: MutExternalPointer[sqlite3_connection]) -> Self:
+        """Wrap a connection that something else opened and will close.
+
+        Destroying or closing the result leaves the connection open. What was registered through it, such as
+        functions, collations and virtual table modules, stays registered until the owner closes the connection.
+
+        `init_extension` uses this for the connection an extension is loaded into. It's also how to use the
+        connection from `Context.context_db_handle()`, or in an entry point registered with
+        `register_auto_extension`.
+
+        Args:
+            db: The connection. It must stay open for as long as the result is used, and be from the same copy of
+                SQLite that slight calls.
+
+        Returns:
+            The wrapped connection.
+        """
+        return Self(InnerConnection(unsafe_borrowed=db))
 
     def __init__(out self, var conn: InnerConnection):
         """Initialize a new connection with the given inner connection.
@@ -294,6 +321,8 @@ struct Connection(Movable):
 
         Cached statements are finalized first, since SQLite refuses to close a
         connection that still has unfinalized statements.
+
+        A connection from `unsafe_borrow()` isn't closed: only the wrapper is destroyed.
 
         Returns:
             SQLite's result code: `SqliteResult.OK`, or `SqliteResult.BUSY` if a statement, BLOB
@@ -503,7 +532,7 @@ struct Connection(Movable):
         See `Cursor` for how it differs from `Statement.query()`.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait.
+            P: The type of the parameters to bind. Must conform to the `Params` trait or be an iterable of `ToSQL` values.
 
         Args:
             sql: A single SQL statement.
@@ -522,11 +551,11 @@ struct Connection(Movable):
         """Executes a SQL statement with the given parameters.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL statement to execute.
-            params: The parameters to bind to the SQL statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The number of rows affected by the statement.
@@ -536,10 +565,7 @@ struct Connection(Movable):
             NoStatementError: If multiple statements are found in the SQL string.
             MultipleStatementError: If multiple statements are found in the SQL string.
         """
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
         var stmt = self.prepare(sql)
         try:
             return stmt.execute(params)
@@ -697,11 +723,11 @@ struct Connection(Movable):
 
         Parameters:
             T: The type to retrieve the value as. Must conform to `FromSQL`.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The value of the first column in the first row of the result set.
@@ -713,10 +739,7 @@ struct Connection(Movable):
         comptime assert conforms_to(
             T, FromSQL
         ), t"`T` must conform to the `FromSQL` trait. {reflect[T].name()} does not implement `FromSQL`."
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
 
         var stmt = self.prepare(sql, PrepFlag.NONE)
         var rows = stmt.query(params)
@@ -735,12 +758,12 @@ struct Connection(Movable):
         Parameters:
             T: The type to transform the row into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
             transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query.
@@ -754,10 +777,7 @@ struct Connection(Movable):
                 * QueryReturnedNoRowsError: If the query returned no rows.
                 * QueryReturnedMoreThanOneRowError: If the query returned more than one row.
         """
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
         var stmt = self.prepare(sql)
         return stmt.one_row(transform^, params)
 
@@ -800,12 +820,12 @@ struct Connection(Movable):
         Parameters:
             T: The type to transform the row into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
             transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query, or None if the query returned no rows.
@@ -815,10 +835,7 @@ struct Connection(Movable):
             NoStatementError: If multiple statements are found in the SQL string.
             MultipleStatementError: If multiple statements are found in the SQL string.
         """
-        comptime assert conforms_to(P, Params), (
-            t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`. Try a tuple"
-            t" or a list of parameters."
-        )
+        _assert_params[P]()
         var stmt = self.prepare(sql)
         var rows = stmt.query(transform^, params)
         return rows.next()
@@ -1047,7 +1064,10 @@ struct Connection(Movable):
         """
         # From here SQLite owns the box: it calls the destructor even if storing fails.
         var rc: SqliteResult = sqlite3_set_clientdata(
-            self.unsafe_ptr(), name.as_c_string_span().ptr(), _box_value(value^), _free_moved_box[T]
+            self.unsafe_ptr(),
+            name.as_c_string_span().ptr(),
+            _box_value(value^),
+            CFunctionPointer[ResultDestructorFn](_free_moved_box[T]),
         )
         if rc != SqliteResult.OK:
             raise SqliteError(rc, String("could not store client data ", name))

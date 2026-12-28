@@ -1,3 +1,4 @@
+"""`sqlite3_value` objects and the fundamental data types."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
 from std.ffi import c_char, c_int, c_uchar, c_uint, external_call

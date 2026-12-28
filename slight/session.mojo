@@ -57,7 +57,6 @@ from slight.sqlite3.session import (
     SQLITE_CHANGESETSTART_INVERT,
     SQLITE_SESSION_OBJCONFIG_ROWID,
     SQLITE_SESSION_OBJCONFIG_SIZE,
-    ChangeSetConflictCallbackFn,
     SessionTableFilterCallbackFn,
     sqlite3_changegroup,
     sqlite3_changeset_iter,
@@ -91,7 +90,13 @@ from slight.sqlite3.session import (
     sqlite3session_patchset,
     sqlite3session_table_filter,
 )
-from slight.sqlite3.types import _NULL_PTR, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import (
+    _NULL_PTR,
+    CFunctionPointer,
+    FunctionUnavailableError,
+    ImmExternalPointer,
+    MutExternalPointer,
+)
 from slight.sqlite3.value import sqlite3_value
 from slight.sqlite_buffer import SqliteMallocBuffer
 from slight.statement import InvalidColumnIndexError
@@ -1043,16 +1048,6 @@ def _table_filter_callback(ctx: MutExternalPointer[NoneType], table: ImmExternal
     return c_int(1) if callback(String(CStringSpan(unsafe_from_ptr=table))) else c_int(0)
 
 
-def _table_filter_trampoline_ptr() -> MutExternalPointer[SessionTableFilterCallbackFn]:
-    """Builds a stable pointer to `_table_filter_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xFilter`.
-    """
-    var fn_val: SessionTableFilterCallbackFn = _table_filter_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[SessionTableFilterCallbackFn]]()[]
-
-
 def _fn_ctx(callback: TableFilterFn) -> MutExternalPointer[NoneType]:
     """Encodes a `TableFilterFn` as the context pointer `_table_filter_callback` expects.
 
@@ -1140,7 +1135,9 @@ struct Session[conn: MutOrigin](Movable):
         Raises:
             FunctionUnavailableError: If the session extension is not available.
         """
-        sqlite3session_table_filter(self.session, _table_filter_trampoline_ptr(), _fn_ctx(filter))
+        sqlite3session_table_filter(
+            self.session, CFunctionPointer[SessionTableFilterCallbackFn](_table_filter_callback), _fn_ctx(filter)
+        )
 
     def clear_table_filter(mut self) raises FunctionUnavailableError:
         """Removes the table filter.
@@ -1391,23 +1388,3 @@ def _apply_conflict_callback(
         if not context[].error:
             context[].error = e^
         return SQLITE_CHANGESET_ABORT
-
-
-def _apply_filter_trampoline_ptr() -> MutExternalPointer[SessionTableFilterCallbackFn]:
-    """Builds a stable pointer to `_apply_filter_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xFilter` to `sqlite3changeset_apply_v2`.
-    """
-    var fn_val: SessionTableFilterCallbackFn = _apply_filter_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[SessionTableFilterCallbackFn]]()[]
-
-
-def _apply_conflict_trampoline_ptr() -> MutExternalPointer[ChangeSetConflictCallbackFn]:
-    """Builds a stable pointer to `_apply_conflict_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xConflict` to `sqlite3changeset_apply_v2`.
-    """
-    var fn_val: ChangeSetConflictCallbackFn = _apply_conflict_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[ChangeSetConflictCallbackFn]]()[]

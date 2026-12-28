@@ -1,12 +1,12 @@
+"""The compile-time authorizer callback, and its action and result codes."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import (
-    _NULL_PTR,
     SQLITE_LINK_STATIC,
+    CFunctionPointer,
     FunctionUnavailableError,
     ImmExternalPointer,
     MutExternalPointer,
-    _c_fn_ptr,
 )
 from std.ffi import c_char, c_int, external_call
 
@@ -100,12 +100,10 @@ lets a NULL argument arrive as `None`.
 """
 
 
-def sqlite3_set_authorizer[
-    origin: MutOrigin,
-    //,
-    auth_callback: AuthCallbackFn,
-](
-    db: MutPointer[sqlite3_connection, _], pUserData: Optional[MutPointer[NoneType, origin]]
+def sqlite3_set_authorizer(
+    db: MutPointer[sqlite3_connection, _],
+    xAuth: Optional[CFunctionPointer[AuthCallbackFn]],
+    pUserData: Optional[MutPointer[NoneType, _]],
 ) raises FunctionUnavailableError -> c_int:
     """Compile-Time Authorization Callbacks.
 
@@ -118,11 +116,9 @@ def sqlite3_set_authorizer[
     statement to be silently ignored, or SQLITE_DENY to cause the entire
     SQL statement to fail with an error.
 
-    Params:
-        auth_callback: Authorizer callback function.
-
     Args:
         db: Database connection handle.
+        xAuth: Authorizer callback function, or None to remove the authorizer.
         pUserData: User data pointer passed to callback.
 
     Returns:
@@ -131,36 +127,9 @@ def sqlite3_set_authorizer[
     Raises:
         FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_authorizer`.
     """
-    var user_data = Optional[Pointer[NoneType, origin]](pUserData.value()) if pUserData else None
     comptime if SQLITE_LINK_STATIC:
-        return external_call["sqlite3_set_authorizer", c_int](db, _c_fn_ptr(auth_callback), user_data)
+        return external_call["sqlite3_set_authorizer", c_int](db, xAuth, pUserData)
     else:
         guard case .some(func) = sqlite()._sqlite3_set_authorizer else:
             raise FunctionUnavailableError("sqlite3_set_authorizer")
-        return func(db, auth_callback, user_data)
-
-
-def sqlite3_remove_authorizer(db: MutPointer[sqlite3_connection, _]) raises FunctionUnavailableError -> c_int:
-    """Compile-Time Authorization Callbacks.
-
-    This routine registers an authorizer callback with a particular database
-    connection. The authorizer callback is invoked as SQL statements are being
-    compiled by `sqlite3_prepare` or its variants. At various points during
-    the compilation process, the authorizer callback is invoked to see if the
-    action being coded is allowed. The authorizer callback should return
-    SQLITE_OK to allow the action, SQLITE_IGNORE to cause the entire SQL
-    statement to be silently ignored, or SQLITE_DENY to cause the entire
-    SQL statement to fail with an error.
-
-    Returns:
-        SQLITE_OK on success, or an error code on failure.
-
-    Raises:
-        FunctionUnavailableError: If the loaded libsqlite3 does not export `sqlite3_set_authorizer`.
-    """
-    comptime if SQLITE_LINK_STATIC:
-        return external_call["sqlite3_set_authorizer", c_int](db, _NULL_PTR, _NULL_PTR)
-    else:
-        guard case .some(func) = sqlite()._sqlite3_set_authorizer else:
-            raise FunctionUnavailableError("sqlite3_set_authorizer")
-        return func(db, _NULL_PTR, _NULL_PTR)
+        return func(db, xAuth, pUserData)

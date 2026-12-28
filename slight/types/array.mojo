@@ -5,6 +5,8 @@ interface (see `PointerRef`): binding a `ValueArray` hands SQLite another refere
 (no copying), which the `rarray` virtual table (`slight.vtab.array`) then reads back as rows.
 """
 
+from slight.types.pointer import PointerRef
+from slight.types.to_sql import ToSQL, ToSQLOutput
 from slight.types.value import Value
 from std.memory import ArcPointer
 
@@ -13,7 +15,7 @@ comptime ARRAY_POINTER_TYPE = "rarray".as_c_string_span()
 """The type tag `ValueArray` pointers are bound with. SQLite only hands a pointer back to code asking for the same tag."""
 
 
-struct ValueArray(ImplicitlyCopyable, Sized):
+struct ValueArray(ImplicitlyCopyable, Sized, ToSQL):
     """A reference-counted list of SQL values, bound as one parameter of `rarray(?)`.
 
     Copies share the same list, so binding a `ValueArray` (or copying it into a cursor) doesn't
@@ -56,3 +58,11 @@ struct ValueArray(ImplicitlyCopyable, Sized):
             A reference to the value.
         """
         return self.values[][i]
+
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) -> ToSQLOutput[ref_origin]:
+        """Bind the array as a pointer for `rarray(?)`. The values are shared, not copied.
+
+        Returns:
+            A pointer output tagged `rarray`.
+        """
+        return PointerRef[ref_origin].to(self, ARRAY_POINTER_TYPE)

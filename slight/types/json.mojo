@@ -1,102 +1,85 @@
-"""ToSQL and FromSQL trait implementations for emberjson's Value type.
+"""`AsJSON`: store any value in a TEXT column as JSON, and read it back.
 
-Currently disabled (commented out below) pending ToSQL/FromSQL trait-system
-support for the interior origin of Optional and for computed (owned) SQL
-values.
+The `ToSQL`/`FromSQL` extensions for emberjson's own `Value` type, commented out below, are disabled.
+`AsJSON[emberjson.Value]` stores and reads one as JSON text.
 """
 
-# This module provides conversions between SQLite values and emberjson Values,
-# enabling JSON data to be stored and retrieved from SQLite databases.
-
-# ToSQL mapping (JSON → SQLite):
-
-# | JSON    | SQLite  |
-# |---------|---------|
-# | Null    | NULL    |
-# | Int64   | INTEGER |
-# | UInt64  | INTEGER |
-# | Float64 | REAL    |
-# | String  | TEXT    |
-# | Bool    | INTEGER |
-# | Object  | Error   |
-# | Array   | Error   |
-
-# Note: JSON Object and Array cannot be directly bound as SQL parameters in the
-# current trait design. Serialize them to a string with `emberjson.to_string()`
-# before binding.
-
-# FromSQL mapping (SQLite → JSON):
-
-# | SQLite  | JSON             |
-# |---------|------------------|
-# | NULL    | Null             |
-# | INTEGER | Int64 number     |
-# | REAL    | Float64 number   |
-# | TEXT    | Parsed JSON Value (e.g. null, true, 1, "str", [...], {...}) |
-# | BLOB    | Parsed JSON Value (UTF-8 JSON bytes) |
-# """
-# from emberjson import Value
-# from slight.types.from_sql import FromSQL
-# from slight.types.to_sql import ToSQL
-# from slight.types.value_ref import (
-#     Blob,
-#     Integer,
-#     Null,
-#     Real,
-#     Text,
-#     ValueRef,
-# )
+import emberjson
+from slight.types.from_sql import FromSQL, FromSQLError
+from slight.types.to_sql import ToSQL, ToSQLError, ToSQLOutput, _JSONText
+from slight.types.value import Value
+from slight.types.value_ref import ValueRef
 
 
-# __extension Value(ToSQL):
-#     def to_sql(ref self) raises -> ValueRef[origin_of(self)]:
-#         """Convert a JSON Value to a SQLite parameter.
+struct AsJSON[T: Movable & Deinitable](
+    Copyable where conforms_to(T, Copyable), FromSQL, Movable, ToSQL, Writable where conforms_to(T, Writable), _JSONText
+):
+    """Wraps a value to bind it as JSON text, or to parse a column of JSON text.
 
-#         Returns:
-#             A ValueRef containing the SQLite-compatible value.
+    emberjson does the conversion both ways, whether or not `T` implements `ToSQL` or `FromSQL`,
+    so its rules apply to everything inside: a `Bool` is stored as `true`, not 1.
 
-#         Raises:
-#             Error: If the value is a JSON Object or Array, which cannot be
-#                 directly bound. Use `emberjson.to_string(value)` first.
-#         """
-#         if self.is_null():
-#             return ValueRef[origin_of(self)](Null())
-#         elif self.is_int():
-#             return ValueRef[origin_of(self)](Integer(self.int()))
-#         elif self.is_uint():
-#             return ValueRef[origin_of(self)](Integer(Int64(self.uint())))
-#         elif self.is_float():
-#             return ValueRef[origin_of(self)](Real(self.float()))
-#         elif self.is_string():
-#             return ValueRef[origin_of(self)](Text(self.string()))
-#         elif self.is_bool():
-#             return ValueRef[origin_of(self)](Integer(Int64(Int(self.bool()))))
-#         else:
-#             raise Error(
-#                 "ToSQLError: JSON Object and Array cannot be directly bound as SQL parameters. "
-#                 "Use `emberjson.to_string(value)` to serialize to a JSON string first."
-#             )
+    ```mojo
+    _ = db.execute("INSERT INTO users VALUES (?1)", (AsJSON(settings^),))
+    var settings = db.one_column[AsJSON[Settings]]("SELECT settings FROM users").into_inner()
+    ```
 
+    To read a struct that has fields with destructors, such as a `String`, emberjson needs it to be
+    `Defaultable`. `T` must own its data: a type that borrows from the JSON text would dangle once
+    the statement moves to the next row.
 
-# __extension Value(FromSQL):
-#     def __init__(out self, value: ValueRef) raises:
-#         """Initialize a JSON Value from a SQLite value.
+    Parameters:
+        T: The type of the wrapped value.
+    """
 
-#         Args:
-#             value: The SQLite value to construct the JSON Value from.
+    var value: Self.T
+    """The wrapped value."""
 
-#         Raises:
-#             Error: If the TEXT or BLOB value is not valid JSON.
-#         """
-#         if value.isa[Null]():
-#             self = Self(None)
-#         elif value.isa[Integer]():
-#             self = Self(value.as_int64())
-#         elif value.isa[Real]():
-#             self = Self(value.as_float64())
-#         elif value.isa[Text[value.stmt]]():
-#             self = Self(parse_string=String(value.as_string_span()))
-#         elif value.isa[Blob[value.stmt]]():
-#             self = Self(parse_bytes=value.as_blob())
-#         else:
-#             raise Error("InvalidColumnTypeError: Unsupported ValueRef type for JSON Value conversion")
+    def __init__(out self, var value: Self.T):
+        """Wraps a value.
+
+        Args:
+            value: The value.
+        """
+        self.value = value^
+
+    def __init__(out self, value: ValueRef) raises FromSQLError:
+        """Parses a TEXT column holding JSON.
+
+        A NULL column is an error; read an `Optional[AsJSON[T]]` to allow it. The JSON text
+        `null` is not a NULL column, and is parsed like any other JSON.
+
+        Args:
+            value: The SQL value to parse.
+
+        Raises:
+            FromSQLError.invalid_type: If the value is not TEXT.
+            FromSQLError.other: If the text is not valid JSON, or doesn't match `T`.
+        """
+        var text = value.unsafe_as_string_span()
+        try:
+            self.value = emberjson.from_json[Self.T](text)
+        except e:
+            raise FromSQLError.other(Error(e))
+
+    def into_inner(deinit self) -> Self.T:
+        """Unwraps the value.
+
+        Returns:
+            The wrapped value.
+        """
+        return self.value^
+
+    def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
+        """Serializes the value to JSON.
+
+        Returns:
+            An owned TEXT value.
+
+        Raises:
+            ToSQLError.error: If emberjson can't serialize the value.
+        """
+        try:
+            return Value.text(emberjson.to_json(self.value))
+        except e:
+            raise ToSQLError.error(Error(e))

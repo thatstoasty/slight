@@ -1,3 +1,4 @@
+"""Run-time limits on a connection."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.types import SQLITE_LINK_STATIC

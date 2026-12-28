@@ -7,12 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 While the version is below 1.0.0, minor releases may contain breaking changes;
 these are listed under **Breaking** in each release.
 
-## [0.4.0] - Unreleased
+## [0.7.0] - Unreleased
 
-Requires Mojo 1.2.0.
+Requires Mojo 1.3.0.
 
 ### Changed
 
+- `make_read_only_module` and `make_update_module` return a pointer to a constant `sqlite3_module` instead of
+  allocating one. Every connection shares it, so a connection no longer keeps modules to free when it closes.
+- Writing to a read-only virtual table now fails when the statement is prepared, with SQLite's generic
+  `SQLITE_ERROR` ("table ... may not be modified"), instead of when it runs, with `SQLITE_READONLY`. Read-only
+  modules leave `xUpdate` NULL.
+- In `sqlite3_module`, `xCreate`, `xUpdate`, the transaction and savepoint callbacks, `xFindFunction`,
+  `xShadowName` and `xIntegrity` are `Optional[CFunctionPointer[...]]`, a new type for nullable C callbacks. The
+  ones a module doesn't implement are now NULL instead of functions that do nothing.
+- `VtabFindFunctionCallbackFn`, `VtabIntegrityCallbackFn` and `VtabRenameCallbackFn` match `sqlite3.h`. The first
+  two declared the wrong arguments, so a callback written against them would have misread what SQLite passed.
+- The low-level `sqlite3_*` functions take every callback that may be NULL as an `Optional[CFunctionPointer[...]]`:
+  the hooks, `sqlite3_collation_needed`, `sqlite3_create_collation_v2`, `sqlite3_trace_v2`,
+  `sqlite3_progress_handler`, `sqlite3_set_authorizer`, `sqlite3_set_clientdata`, `sqlite3_config_log`,
+  `sqlite3session_table_filter`, `sqlite3changeset_apply_v2` and the destructors of SQL functions.
+  `sqlite3_set_authorizer` takes the callback as an argument instead of a parameter, and `None` removes the
+  authorizer, so `sqlite3_remove_authorizer` is gone. `Connection`'s methods are unchanged.
 - `query[T]()` and `as_type[T]()` accept structs that don't conform to `Defaultable`, whatever their fields.
   Before, such a struct failed to compile if a field needed destroying, e.g. a `String`. A `Defaultable`
   struct's default constructor is no longer called.
@@ -39,6 +55,7 @@ Requires Mojo 1.2.0.
 
 #### Breaking
 
+- Reading a number too large for `Float16` or `Float32` raises `FromSQLError` instead of returning infinity.
 - **`with db.transaction() as tx:` and `with db.savepoint() as sp:` now commit when the block ends without an
   error**, including by `return` or `break`. They used to roll back unless you called `commit()`. The compiler
   can't find code that relied on this: check each `with` block that doesn't always commit, and add
@@ -164,6 +181,22 @@ Requires Mojo 1.2.0.
 
 ### Added
 
+- `params` can be any `Iterable`, or `Copyable` `IterableOwned`, whose elements conform to `ToSQL`, e.g. a `Set`, a
+  `Span`, `range(3)` or `dict.values()`. Elements are bound by position, and yielding too many or too few raises
+  `InvalidParameterCountError`. A type that implements `Params` is still bound with that.
+- An `Optional` can be passed as `params`. It is always one parameter, and an empty one binds NULL.
+- Writing SQLite extensions in Mojo: build a shared library with `-D SQLITE_EXTENSION=<name>` and call
+  `slight.extension.init_extension` from its entry point. slight then calls SQLite through the function
+  table SQLite passes to the extension, so it works in any program that can load extensions.
+- `Connection.unsafe_borrow(db)` wraps a `sqlite3*` that something else owns, without closing it.
+- Collections can be bound and read back as JSON in a TEXT column: `List`, `Array`, `Deque`, `LinkedList`, `Set`
+  and `Tuple` as an array, `Dict` and `Counter` as an object. Each element is converted by its own `ToSQL` or
+  `FromSQL`. A `List[Byte]` is still a BLOB, and `Array[Byte, N]` is a BLOB of exactly `N` bytes.
+- `AsJSON[T]` stores a value as JSON text and reads it back, including structs that don't implement `ToSQL` or
+  `FromSQL`.
+- `Codepoint`, `OwnedPointer[T]` and `ArcPointer[T]` can be bound and read, and `Variant` can be bound.
+- `Value` can be read from a column of any type. `Int256`, `UInt256`, `bfloat16`, the 8-bit floats and
+  `Scalar[DType.bool]`, which could already be bound, can be read too.
 - `Int128` and `UInt128` can be read: from the 16-byte BLOB they're stored as, or from an INTEGER
   (`UInt128` rejects negative values).
 - `InvalidBlobSizeError` can now be constructed (`@fieldwise_init`), for `FromSQL` implementations.
@@ -242,6 +275,8 @@ Requires Mojo 1.2.0.
 
 ### Fixed
 
+- `sqlite3_set_clientdata` with no destructor could pass SQLite a garbage pointer instead of NULL, which it then
+  called. `Connection.remove_client_data` was not affected.
 - Savepoint names are now quoted. A name that was a keyword or contained spaces was a syntax error, and one
   containing `;` ran the rest of the name as SQL.
 - The documentation said new connections have a 5000ms busy timeout. They have none; call `busy_timeout()` to
@@ -288,5 +323,5 @@ Requires Mojo 1.2.0.
 - Requires Mojo `>=1.1.0,<1.2.0`, and updated for the Mojo 1.1.0 standard library
   (`CStringSpan` is now `CStringSpan`).
 
-[0.4.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD
+[0.7.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD
 [0.3.1]: https://github.com/thatstoasty/slight/compare/v0.3.0...v0.3.1

@@ -1,10 +1,12 @@
+"""The error log."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.config import SQLITE_CONFIG_LOG
+from slight.sqlite3.result import SQLITE_MISUSE
 from slight.sqlite3.types import (
-    _NULL_PTR,
     _VARIADIC_ARGS_ON_STACK,
     _VARIADIC_PAD,
     SQLITE_LINK_STATIC,
+    CFunctionPointer,
     ImmExternalPointer,
     MutExternalPointer,
 )
@@ -16,7 +18,9 @@ comptime LogCallbackFn = def(MutExternalPointer[NoneType], c_int, ImmExternalPoi
 result code and the message."""
 
 
-def sqlite3_config_log(xLog: Optional[LogCallbackFn], pArg: Optional[MutPointer[NoneType, _]]) -> c_int:
+def sqlite3_config_log(
+    xLog: Optional[CFunctionPointer[LogCallbackFn]], pArg: Optional[MutPointer[NoneType, _]]
+) -> c_int:
     """Set The Error Log Callback.
 
     Calls `sqlite3_config(SQLITE_CONFIG_LOG, xLog, pArg)`, passing both as
@@ -33,18 +37,17 @@ def sqlite3_config_log(xLog: Optional[LogCallbackFn], pArg: Optional[MutPointer[
         pArg: The pointer passed to `xLog` as its first argument. Ignored when `xLog` is `None`.
 
     Returns:
-        SQLITE_OK on success, or SQLITE_MISUSE if this SQLite only accepts it before initialization.
+        SQLITE_OK on success, or SQLITE_MISUSE if this SQLite only accepts it before initialization,
+        or in a loadable extension.
     """
     comptime if SQLITE_LINK_STATIC:
-        if xLog and pArg:
-            return external_call["sqlite3_config", c_int, num_fixed_args=1](
-                SQLITE_CONFIG_LOG, xLog.value(), pArg.value()
-            )
-        # A NULL callback, so SQLite stops logging.
-        return external_call["sqlite3_config", c_int, num_fixed_args=1](SQLITE_CONFIG_LOG, _NULL_PTR, _NULL_PTR)
-    elif _VARIADIC_ARGS_ON_STACK:
-        if xLog and pArg:
-            return sqlite()._sqlite3_config(
+        return external_call["sqlite3_config", c_int, num_fixed_args=1](SQLITE_CONFIG_LOG, xLog, pArg)
+    else:
+        # Extensions aren't given this function: the host has already configured SQLite.
+        guard case .some(func) = sqlite()._sqlite3_config else:
+            return SQLITE_MISUSE
+        comptime if _VARIADIC_ARGS_ON_STACK:
+            return func(
                 SQLITE_CONFIG_LOG,
                 _VARIADIC_PAD,
                 _VARIADIC_PAD,
@@ -53,26 +56,11 @@ def sqlite3_config_log(xLog: Optional[LogCallbackFn], pArg: Optional[MutPointer[
                 _VARIADIC_PAD,
                 _VARIADIC_PAD,
                 _VARIADIC_PAD,
-                xLog.value(),
-                pArg.value(),
+                xLog,
+                pArg,
             )
-        # A NULL callback, so SQLite stops logging.
-        return sqlite()._sqlite3_config(
-            SQLITE_CONFIG_LOG,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-            _VARIADIC_PAD,
-        )
-    else:
-        if xLog and pArg:
-            return sqlite()._sqlite3_config(SQLITE_CONFIG_LOG, xLog.value(), pArg.value())
-        return sqlite()._sqlite3_config(SQLITE_CONFIG_LOG, _VARIADIC_PAD, _VARIADIC_PAD)
+        else:
+            return func(SQLITE_CONFIG_LOG, xLog, pArg)
 
 
 def sqlite3_log(iErrCode: c_int, zFormat: ImmPointer[c_char, _]):

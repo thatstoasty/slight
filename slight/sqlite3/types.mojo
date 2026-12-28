@@ -1,8 +1,10 @@
 """Opaque pointer and callback typedefs matching SQLite3's C types."""
 from std.ffi import CompilationTarget, c_char, c_int
+from std.memory import MaybeUninit
 from std.sys import size_of
-from std.sys.defines import is_defined
+from std.sys.defines import get_defined_string, is_defined
 from std.utils import StaticTuple
+from std.utils._nicheable import UnsafeSingleNicheable
 
 
 comptime SQLITE_LINK_STATIC = is_defined["SQLITE_STATIC"]()
@@ -15,6 +17,15 @@ time if called, rather than raising ``FunctionUnavailableError`` at runtime.
 
 ``mojo run`` cannot link an archive: under the JIT the symbols resolve against whatever
 libsqlite3 is already loaded in the process, if any. Use ``mojo build`` with this flag.
+"""
+
+
+comptime SQLITE_EXTENSION_NAME: StaticString = get_defined_string["SQLITE_EXTENSION", ""]()
+"""The name of the loadable extension being built, or `""` when not building one.
+
+Set with ``mojo build --emit shared-lib -D SQLITE_EXTENSION=<name>``. Every C call then goes through the
+function table SQLite passes to the extension's entry point, so libsqlite3 is never loaded. The name must
+differ from that of every other slight extension loaded in the same process: each keeps its table under it.
 """
 
 
@@ -61,32 +72,43 @@ comptime MutExternalStringSpan = StringSpan[origin=MutUntrackedOrigin]
 comptime _NULL_C_STRING = Optional[ImmExternalPointer[c_char]](None)
 """NULL `const char *`."""
 comptime _NULL_PTR = Optional[MutExternalPointer[NoneType]](None)
-"""NULL `void *`. Also used for null function-pointer slots, which are
-ABI-identical to a nullable `void *`."""
+"""NULL `void *`. For a NULL callback, use an `Optional[CFunctionPointer[...]]`."""
 
 
-@always_inline
-def _c_fn_ptr[F: TrivialRegisterPassable, //](f: F) -> Optional[MutExternalPointer[NoneType]]:
-    """Passes a C callback as a nullable `void *`, the type `_NULL_PTR` has.
+struct CFunctionPointer[F: TrivialRegisterPassable](TrivialRegisterPassable, UnsafeSingleNicheable):
+    """A C function pointer whose `Optional` is also one, with `None` as NULL.
 
-    `external_call` declares one C prototype per symbol, so every static call to a symbol must
-    pass the same argument types. A thin `abi("C")` function lowers to a different type than
-    `_NULL_PTR`, so a symbol called with a callback in one place and `_NULL_PTR` in another
-    fails to compile ("existing function with conflicting signature") unless the callback goes
-    through this. `_DLCallable` calls through a pointer per call site and does not need it.
+    An `Optional` of a plain function type is wider than a C function pointer (16 bytes instead of 8), so it can't be a field of a C struct.
+    Nor can it be a C argument: `None` can arrive as garbage. This tells `Optional` that a function's address is
+    never 0, as `Pointer` does for its own. Unlike casting the function to a data pointer, it also works at compile
+    time, where that cast silently gives NULL.
 
     Parameters:
-        F: The callback's function type.
-
-    Args:
-        f: The callback.
-
-    Returns:
-        The callback's address.
+        F: The callback's function type, a thin `abi("C")` function.
     """
-    comptime assert size_of[F]() == size_of[Int](), "_c_fn_ptr takes a C function pointer"
-    var fn_ptr = f
-    return Pointer(to=fn_ptr).unsafe_bitcast[Optional[MutExternalPointer[NoneType]]]()[]
+
+    var function: Self.F
+    """The function."""
+
+    @implicit
+    def __init__(out self, function: Self.F):
+        """Wraps a C function.
+
+        Args:
+            function: The function.
+        """
+        comptime assert size_of[Self.F]() == size_of[Int](), "CFunctionPointer takes a C function pointer"
+        self.function = function
+
+    @staticmethod
+    @doc_hidden
+    def write_niche(memory: MutPointer[MaybeUninit[Self], _]):
+        memory.unsafe_bitcast[type_of(_NULL_PTR)]().unsafe_write(None)
+
+    @staticmethod
+    @doc_hidden
+    def isa_niche(memory: ImmPointer[MaybeUninit[Self], _]) -> Bool:
+        return not memory.unsafe_bitcast[type_of(_NULL_PTR)]()[]
 
 
 comptime _VARIADIC_ARGS_ON_STACK = CompilationTarget.is_apple_silicon()

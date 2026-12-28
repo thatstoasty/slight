@@ -17,9 +17,15 @@ See:
 from slight.error import SqliteError
 from slight.result import SqliteResult
 from slight.sqlite3.db import sqlite3_connection, sqlite3_db_filename, sqlite3_get_autocommit
-from slight.sqlite3.log import sqlite3_config_log, sqlite3_log
+from slight.sqlite3.log import LogCallbackFn, sqlite3_config_log, sqlite3_log
 from slight.sqlite3.statement import sqlite3_expanded_sql, sqlite3_sql, sqlite3_stmt, sqlite3_stmt_status
-from slight.sqlite3.types import _NULL_PTR, ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer
+from slight.sqlite3.types import (
+    _NULL_PTR,
+    CFunctionPointer,
+    ImmExternalPointer,
+    ImmExternalStringSpan,
+    MutExternalPointer,
+)
 from std.ffi import CStringSpan, c_char, c_int
 
 
@@ -484,7 +490,7 @@ def config_log(callback: LogFn) raises SqliteError:
     var fn_val = callback
     # Transmute: store the def pointer VALUE as the void pointer address.
     var arg = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-    _raise_if_config_log_failed(sqlite3_config_log(_log_callback, arg))
+    _raise_if_config_log_failed(sqlite3_config_log(CFunctionPointer[LogCallbackFn](_log_callback), arg))
 
 
 def clear_config_log() raises SqliteError:

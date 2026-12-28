@@ -1,3 +1,4 @@
+"""Mutex types."""
 from std.ffi import c_int
 
 

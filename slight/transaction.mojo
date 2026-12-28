@@ -72,11 +72,11 @@ trait ConnectionMethods:
         Thin forwarding method to `Connection.execute`.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL statement to execute.
-            params: The parameters to bind to the SQL statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The number of rows affected by the statement.
@@ -121,12 +121,12 @@ trait ConnectionMethods:
         Parameters:
             T: The type to transform the row into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
             transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query.
@@ -150,12 +150,12 @@ trait ConnectionMethods:
         Parameters:
             T: The type to transform the row into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
             transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query, or None if the query returned no rows.
@@ -172,11 +172,11 @@ trait ConnectionMethods:
 
         Parameters:
             T: The type to retrieve the value as. Must conform to `FromSQL`.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             sql: The SQL query to execute.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The value of the first column in the first row of the result set.

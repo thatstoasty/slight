@@ -12,7 +12,7 @@ from slight.error import (
     SqliteError,
     StatementChangedRowsError,
 )
-from slight.params import List, Params
+from slight.params import List, _assert_params, _bind_params
 from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
 from slight.row import MappedRows, Rows, RowTransformFn, TypedRows
@@ -355,10 +355,10 @@ struct Statement[conn: MutOrigin](Movable):
         For SELECT statements, use query() instead.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
-            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The number of database rows that were changed, inserted, or deleted.
@@ -368,13 +368,10 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If any other error occurs during sqlite execution.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         # Binding to a statement that has been stepped but not reset fails with SQLITE_MISUSE.
         # The result is ignored: it repeats the error of the previous step, which was already reported.
         _ = self.stmt.reset()
-        params.bind(self)
+        _bind_params(params, self)
         return self._execute()
 
     def bind_null(mut self, index: UInt) raises SqliteError:
@@ -538,10 +535,10 @@ struct Statement[conn: MutOrigin](Movable):
         For non-SELECT statements, use execute() instead.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
-            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             A Rows iterator for iterating over the query results.
@@ -550,13 +547,10 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If any other error occurs during sqlite execution.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
         # `Rows` resets the statement when it is destroyed, but reset here too in case the
         # statement was stepped manually. The result repeats the previous step's error, if any.
         _ = self.stmt.reset()
-        params.bind(self)
+        _bind_params(params, self)
         return Rows(Pointer(to=self))
 
     def query[
@@ -573,11 +567,11 @@ struct Statement[conn: MutOrigin](Movable):
         Parameters:
             T: The type that each row will be transformed into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             transform: A function (or capturing closure) that takes a `Row` and returns a `T`.
-            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             A MappedRows iterator that yields transformed values of type T.
@@ -586,9 +580,7 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If any other error occurs during sqlite execution.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
+        _assert_params[P]()
         return self.query(params).map(transform^)
 
     def query[
@@ -602,11 +594,11 @@ struct Statement[conn: MutOrigin](Movable):
         allowing you to convert database rows into custom types.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
             T: The type that each row will be transformed into.
 
         Args:
-            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             A MappedRows iterator that yields transformed values of type T.
@@ -615,9 +607,7 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If any other error occurs during sqlite execution.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
+        _assert_params[P]()
         return TypedRows[Self.conn, origin_of(self), T](self.query(params))
 
     def cursor[P: AnyType, //](var self, params: P = ()) raises SlightError -> Cursor[Self.conn]:
@@ -629,7 +619,7 @@ struct Statement[conn: MutOrigin](Movable):
         with `Cursor.into_statement()`.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait.
+            P: The type of the parameters to bind. Must conform to the `Params` trait or be an iterable of `ToSQL` values.
 
         Args:
             params: Parameters to bind to the statement.
@@ -651,10 +641,10 @@ struct Statement[conn: MutOrigin](Movable):
         counting all rows when you only need to know if results exist.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
-            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             True if the query returns at least one row, False otherwise.
@@ -663,9 +653,7 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If any other error occurs during sqlite execution.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
+        _assert_params[P]()
         var rows = self.query(params)
         if rows.next():
             return True
@@ -679,11 +667,11 @@ struct Statement[conn: MutOrigin](Movable):
         Parameters:
             T: The type that the single row will be transformed into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             transform: A function (or capturing closure) that takes a `Row` and returns a `T`.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query.
@@ -694,9 +682,7 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If any other error occurs during sqlite execution.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
+        _assert_params[P]()
         var rows = self.query(transform^, params)
         if not rows._advance():
             raise QueryReturnedNoRowsError()
@@ -714,11 +700,11 @@ struct Statement[conn: MutOrigin](Movable):
         Parameters:
             T: The type that the single row will be transformed into.
             F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
             transform: A function (or capturing closure) that takes a `Row` and returns a `T`.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The single row returned by the query, or None if the query returned no rows.
@@ -728,9 +714,7 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If any other error occurs during sqlite execution.
             InvalidParameterCountError: If the number of parameters given doesn't match the statement.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
+        _assert_params[P]()
         var rows = self.query(transform^, params)
         return rows.next()
 
@@ -743,10 +727,10 @@ struct Statement[conn: MutOrigin](Movable):
 
         Parameters:
             T: The type to retrieve the value as. Must conform to `FromSQL`.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The value of the first column in the first row of the result set.
@@ -759,9 +743,7 @@ struct Statement[conn: MutOrigin](Movable):
         comptime assert conforms_to(
             T, FromSQL
         ), t"`T` must conform to the `FromSQL` trait. {reflect[T].name()} does not implement `FromSQL`."
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
+        _assert_params[P]()
         var rows = self.query(params)
         guard case .some(row) = rows.next() else:
             raise QueryReturnedNoRowsError()
@@ -939,10 +921,10 @@ struct Statement[conn: MutOrigin](Movable):
         was inserted.
 
         Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Args:
-            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list of parameters).
+            params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
             The last inserted row ID.
@@ -951,9 +933,7 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: Uf any error occurs during sqlite execution.
             StatementChangedRowsError: If the number of affected rows is not exactly one.
         """
-        comptime assert conforms_to(
-            P, Params
-        ), t"`params` must conform to the `Params` trait. {reflect[P].name()} does not implement `Params`."
+        _assert_params[P]()
         var changes = self.execute(params)
         if changes == 1:
             return self.connection[].last_insert_row_id()

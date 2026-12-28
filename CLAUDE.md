@@ -24,15 +24,15 @@ pixi run cabi_tests             # test/cabi: checks constants and struct layouts
 pixi run examples               # runs examples/*.mojo plus the examples/csvtab and examples/load_extension projects
 pixi run benchmarks             # runs benchmarks/run.mojo
 pixi run format                 # mojo format slight + isort (lint env)
-pixi run lint_docs              # scripts/lint_docs.py: doc-string diagnostics
+pixi run lint_docs              # mojo doc -Werror: missing or incomplete doc strings
 pixi run -e lint check_imports  # scripts/check_unused_imports.py
 ```
 
 Tests are in three directories:
 
 - `test/unit`: tests that only need an in-memory database. A file whose tests mostly do stays here even if one of them writes a temporary file.
-- `test/integration`: tests that need more: files on disk (`data/` has the CSV fixture), connections that lock each other out, or another libsqlite3.
-- `test/cabi`: `test_cabi.py`, which compares slight's C declarations with `sqlite3.h`. Only `pixi run cabi_tests` runs it.
+- `test/integration`: tests that need more: files on disk (`data/` has the CSV fixture and the extension that `test_extension.py` builds), connections that lock each other out, or another libsqlite3.
+- `test/cabi`: `test_cabi.py` and `test_api_routines.py`, which compare slight's C declarations with `sqlite3.h` and `sqlite3ext.h`. Only `pixi run cabi_tests` runs it.
 
 `pytest.ini` makes the first two the default and adds `test` to the import path for `test/harness.mojo`. Arguments after `pixi run tests` go to pytest: a file, a directory or `file::test_name` to run only that, `-k TEXT`, `-x`, `-v`. To run a single test file without pytest:
 
@@ -53,7 +53,7 @@ CI: `.github/workflows/test.yml` runs `cabi_tests`, `precompile_check`, `unit_te
 ### Layering
 
 ```
-slight/sqlite3/types.mojo    FFI typedefs (Imm/MutExternalPointer, _NULL_PTR), SQLITE_LINK_STATIC, FunctionUnavailableError, variadic + _c_fn_ptr helpers
+slight/sqlite3/types.mojo    FFI typedefs (Imm/MutExternalPointer, _NULL_PTR), SQLITE_LINK_STATIC, FunctionUnavailableError, CFunctionPointer, variadic helpers
 slight/sqlite3/handle.mojo   `sqlite3_handle`: dlopens libsqlite3 and caches every function pointer (dynamic mode only)
 slight/sqlite3/api.mojo      `sqlite()`: lazily-initialized process-global `sqlite3_handle`
 slight/sqlite3/<area>.mojo   one free function per C API, plus that area's opaque types and constants
@@ -77,7 +77,7 @@ To add a SQLite C API: write the wrapper in the matching `slight/sqlite3/<area>.
 - `slight/types/to_sql.mojo` — `ToSQL` trait, Mojo → SQLite type mapping for binding parameters.
 - `slight/types/from_sql.mojo` — `FromSQL` trait, SQLite → Mojo type mapping for reading columns.
 - `slight/types/value_ref.mojo` — borrowed reference to a SQLite value (used in scalar/aggregate function args).
-- `slight/params.mojo` — `Params` trait; `Tuple` supports heterogeneous positional params, `List`/`Dict` require homogeneous types (no trait objects yet — see README TODO section for the long-term plan here).
+- `slight/params.mojo` — `Params` trait; `Tuple` supports heterogeneous positional params, `List`/`Dict` require homogeneous types (no trait objects yet — see README TODO section for the long-term plan here). Methods that take `params` check them with `_assert_params` and bind them with `_bind_params`, which falls back to iterating over an `Iterable`/`IterableOwned` of `ToSQL` elements when the type isn't `Params`.
 
 Both `ToSQL`/`FromSQL` and `Params`/`RowIndex` conformance are currently checked with comptime asserts inside functions that accept `AnyType`, rather than enforced in the signature itself — a known limitation tracked in the README TODO list, not a bug to "fix" casually.
 
@@ -102,9 +102,11 @@ Every C call lives in a free function in `slight/sqlite3/*.mojo`, and each one b
 - **Dynamic (default):** `sqlite()` (`slight/sqlite3/api.mojo`) lazily builds the process-global `sqlite3_handle` (`slight/sqlite3/handle.mojo`), which `dlopen`s `libsqlite3.{dylib,so}` once and caches every function pointer. The path resolves in this order: `-D SQLITE_LIB_PATH=...` → `SQLITE_LIB_PATH` env var → `$CONDA_PREFIX/lib/libsqlite3.{dylib,so}` (`pixi run` sets `CONDA_PREFIX` to `.pixi/envs/default`; with none of these set, loading aborts). Core functions are required at load; optional ones (deprecated, compile-option-dependent, or newer) are `Optional` fields and their wrappers raise `FunctionUnavailableError` when missing.
 - **Static:** the wrapper calls `external_call["sqlite3_x", RetType](...)`, resolved by the linker (`mojo build ... -Xlinker libsqlite3.a`). `sqlite()` has a `comptime assert` so a call site that skips the branch is a compile error. Optional functions become link-time requirements, but only for functions the program actually calls. `mojo run` can't link an archive, so static mode is tested with `pixi run static_tests`, which passes the static flags to mojo-pytest with `--mojo-build-args` and sets `SQLITE_LIB_PATH` to a missing file so a stray `dlopen` aborts; `scripts/download_sqlite_amalgamation.py` (`pixi run download_sqlite <version>`) fetches the amalgamation and `scripts/build_static_sqlite.py` (`pixi run build_static`) builds the archive; its compile options default to conda-forge's and are changed with `-D`/`-U`/`--no-defaults`. Both skip work whose output already exists (`build_static --force` rebuilds).
 
+- **Loadable extension:** `mojo build --emit shared-lib -D SQLITE_EXTENSION=<name>` uses the dynamic branch, but `sqlite3_handle` is filled from the `sqlite3_api_routines` table SQLite passes to the entry point instead of `dlopen`. `slight/sqlite3/api_routines.mojo` lists the table's slots and the version each appeared in (checked by `test/cabi/test_api_routines.py`); `slight/extension.mojo` has `init_extension`, which installs the handle and calls the extension's `register` with a borrowed `Connection`. Functions missing from the table (session, pre-update, `sqlite3_config`) must be `_try_resolve`d, or every extension fails to load. The handle is a Mojo runtime global named after the extension, deliberately without a cleanup callback, because SQLite can unmap the library. `test/integration/test_extension.py` builds `test/integration/data/probe_extension.mojo` and loads it from Python.
+
 When adding a C API wrapper, add both branches: the `sqlite3_handle` field + `_resolve`/`_try_resolve` for dynamic, and the `external_call` for static.
 
-`external_call` declares one C prototype per symbol, so every static call to a symbol must pass the same argument types. Passing a callback (a thin `abi("C")` function) in one call and `_NULL_PTR` in another fails with "existing function with conflicting signature"; wrap the callback in `_c_fn_ptr(...)` (`types.mojo`) so both are `Optional[MutExternalPointer[NoneType]]`.
+`external_call` declares one C prototype per symbol, so every static call to a symbol must pass the same argument types. Passing a callback (a thin `abi("C")` function) in one call and `_NULL_PTR` in another fails with "existing function with conflicting signature"; declare a callback that may be NULL as `Optional[CFunctionPointer[CallbackFn]]` (`types.mojo`) and pass `None`. Never pass or store a plain `Optional[CallbackFn]`: it is wider than a C function pointer, and `None` can reach C as garbage.
 
 Variadic C functions (`sqlite3_config`, `sqlite3_db_config`, `sqlite3_log`, `sqlite3_vtab_config`): the static branch passes `num_fixed_args=N` to `external_call` so the compiler emits a real variadic call. `_DLCallable` can only make fixed-argument calls, so the dynamic branch keeps the `_VARIADIC_ARGS_ON_STACK`/`_VARIADIC_PAD` workaround for Apple ARM64, which passes variadic arguments on the stack.
 

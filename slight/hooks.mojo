@@ -20,11 +20,6 @@ from slight.error import SlightError, SqliteError
 from slight.result import SqliteResult
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.hooks import (
-    CommitHookCallbackFn,
-    PreupdateHookCallbackFn,
-    RollbackHookCallbackFn,
-    UpdateHookCallbackFn,
-    WALHookCallbackFn,
     sqlite3_preupdate_blobwrite,
     sqlite3_preupdate_count,
     sqlite3_preupdate_depth,
@@ -438,55 +433,6 @@ def _preupdate_hook_callback(
     callback(operation, db_str, table_str, change)
 
 
-# ── Stable trampoline pointers ───────────────────────────────────────────
-#
-# `Pointer(to=some_def_value)` materializes a fresh temporary on each
-# use rather than pointing at stable static storage, which is unsafe here
-# since SQLite retains `xCallback` past the registering call's return. We
-# instead dereference the trampoline once to get its (stable) code address,
-# then rebuild an `Pointer` from that raw address on every call.
-
-
-def _commit_hook_trampoline_ptr() -> MutExternalPointer[CommitHookCallbackFn]:
-    """Build a stable pointer to `_commit_hook_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xCallback` to `sqlite3_commit_hook`.
-    """
-    var fn_val: CommitHookCallbackFn = _commit_hook_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[CommitHookCallbackFn]]()[]
-
-
-def _rollback_hook_trampoline_ptr() -> MutExternalPointer[RollbackHookCallbackFn]:
-    """Build a stable pointer to `_rollback_hook_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xCallback` to `sqlite3_rollback_hook`.
-    """
-    var fn_val: RollbackHookCallbackFn = _rollback_hook_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[RollbackHookCallbackFn]]()[]
-
-
-def _update_hook_trampoline_ptr() -> MutExternalPointer[UpdateHookCallbackFn]:
-    """Build a stable pointer to `_update_hook_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xCallback` to `sqlite3_update_hook`.
-    """
-    var fn_val: UpdateHookCallbackFn = _update_hook_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[UpdateHookCallbackFn]]()[]
-
-
-def _preupdate_hook_trampoline_ptr() -> MutExternalPointer[PreupdateHookCallbackFn]:
-    """Build a stable pointer to `_preupdate_hook_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xPreUpdate` to `sqlite3_preupdate_hook`.
-    """
-    var fn_val: PreupdateHookCallbackFn = _preupdate_hook_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[PreupdateHookCallbackFn]]()[]
-
-
 struct Wal:
     """Passed to a `WalHookFn` after a commit in WAL mode."""
 
@@ -568,13 +514,3 @@ def _wal_hook_callback(
         return SqliteResult.OK.value
     except:
         return SqliteResult.ERROR.value
-
-
-def _wal_hook_trampoline_ptr() -> MutExternalPointer[WALHookCallbackFn]:
-    """Build a stable pointer to `_wal_hook_callback`.
-
-    Returns:
-        A pointer suitable for passing as `xCallback` to `sqlite3_wal_hook`.
-    """
-    var fn_val: WALHookCallbackFn = _wal_hook_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[WALHookCallbackFn]]()[]

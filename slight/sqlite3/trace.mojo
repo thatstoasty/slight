@@ -1,6 +1,13 @@
+"""Tracing the statements a connection runs."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import (
+    SQLITE_LINK_STATIC,
+    CFunctionPointer,
+    FunctionUnavailableError,
+    ImmExternalPointer,
+    MutExternalPointer,
+)
 from std.ffi import c_char, c_int, c_uint, external_call
 
 
@@ -56,7 +63,7 @@ def sqlite3_trace(
 def sqlite3_trace_v2(
     db: MutPointer[sqlite3_connection, _],
     uMask: c_uint,
-    xCallback: TraceV2CallbackFn,
+    xCallback: Optional[CFunctionPointer[TraceV2CallbackFn]],
     pCtx: Optional[MutPointer[NoneType, _]],
 ) -> c_int:
     """SQL Trace Event Callbacks.

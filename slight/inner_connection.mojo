@@ -6,7 +6,7 @@ from slight.collation import (
     CollationCompareFn,
     CollationNeededFn,
     _collation_compare_callback,
-    _collation_needed_trampoline_ptr,
+    _collation_needed_callback,
     _no_op_collation_destructor,
 )
 from slight.config import DbConfig
@@ -34,18 +34,18 @@ from slight.hooks import (
     RollbackHookFn,
     UpdateHookFn,
     WalHookFn,
-    _commit_hook_trampoline_ptr,
-    _preupdate_hook_trampoline_ptr,
-    _rollback_hook_trampoline_ptr,
-    _update_hook_trampoline_ptr,
-    _wal_hook_trampoline_ptr,
+    _commit_hook_callback,
+    _preupdate_hook_callback,
+    _rollback_hook_callback,
+    _update_hook_callback,
+    _wal_hook_callback,
 )
 from slight.limits import Limit
 from slight.progress import ProgressHandlerFn, _progress_handler_callback
 from slight.result import SqliteResult
 from slight.serialize import DeserializationFlag, SerializationFlag
-from slight.session import _apply_conflict_trampoline_ptr, _apply_filter_trampoline_ptr
-from slight.sqlite3.authorizer import sqlite3_remove_authorizer, sqlite3_set_authorizer
+from slight.session import _apply_conflict_callback, _apply_filter_callback
+from slight.sqlite3.authorizer import AuthCallbackFn, sqlite3_set_authorizer
 from slight.sqlite3.backup import (
     sqlite3_backup,
     sqlite3_backup_finish,
@@ -55,7 +55,12 @@ from slight.sqlite3.backup import (
     sqlite3_backup_step,
 )
 from slight.sqlite3.busy import sqlite3_busy_handler, sqlite3_busy_timeout
-from slight.sqlite3.collation import CollationCompareCallbackFn, sqlite3_collation_needed, sqlite3_create_collation_v2
+from slight.sqlite3.collation import (
+    CollationCompareCallbackFn,
+    CollationNeededCallbackFn,
+    sqlite3_collation_needed,
+    sqlite3_create_collation_v2,
+)
 from slight.sqlite3.config import sqlite3_db_config_int
 from slight.sqlite3.db import (
     sqlite3_changes64,
@@ -77,6 +82,11 @@ from slight.sqlite3.db import (
 )
 from slight.sqlite3.extension import sqlite3_enable_load_extension, sqlite3_load_extension
 from slight.sqlite3.hooks import (
+    CommitHookCallbackFn,
+    PreupdateHookCallbackFn,
+    RollbackHookCallbackFn,
+    UpdateHookCallbackFn,
+    WALHookCallbackFn,
     sqlite3_commit_hook,
     sqlite3_preupdate_hook,
     sqlite3_rollback_hook,
@@ -88,7 +98,7 @@ from slight.sqlite3.hooks import (
 from slight.sqlite3.limit import sqlite3_limit
 from slight.sqlite3.log import sqlite3_log
 from slight.sqlite3.memory import sqlite3_free, sqlite3_malloc64
-from slight.sqlite3.progress import sqlite3_progress_handler
+from slight.sqlite3.progress import QueryProgressCallbackFn, sqlite3_progress_handler
 from slight.sqlite3.result import (
     SQLITE_LOCKED,
     SQLITE_LOCKED_SHAREDCACHE,
@@ -98,13 +108,14 @@ from slight.sqlite3.result import (
     sqlite3_extended_errcode,
 )
 from slight.sqlite3.serde import sqlite3_deserialize, sqlite3_serialize
-from slight.sqlite3.session import sqlite3changeset_apply_v2
+from slight.sqlite3.session import ChangeSetConflictCallbackFn, SessionTableFilterCallbackFn, sqlite3changeset_apply_v2
 from slight.sqlite3.statement import sqlite3_finalize, sqlite3_prepare_v3, sqlite3_stmt, sqlite3_stmt_busy
-from slight.sqlite3.trace import sqlite3_trace_v2
+from slight.sqlite3.trace import TraceV2CallbackFn, sqlite3_trace_v2
 from slight.sqlite3.types import (
     _NULL_PTR,
     SQLITE_TXN_READ,
     SQLITE_TXN_WRITE,
+    CFunctionPointer,
     FunctionUnavailableError,
     MutExternalPointer,
 )
@@ -115,6 +126,7 @@ from slight.sqlite3.udf import (
     sqlite3_remove_function,
 )
 from slight.sqlite3.unlock_notify import sqlite3_unlock_notify
+from slight.sqlite3.value import ResultDestructorFn
 from slight.sqlite3.vtab import sqlite3_create_module_v2, sqlite3_module
 from slight.sqlite_buffer import SqliteMallocBuffer
 from slight.trace import TraceEventCodes, TraceFn, _trace_v2_callback
@@ -125,7 +137,6 @@ from slight.util import CopyDestructible, MoveDestructible, _c_char_ptr_to_path,
 from std.atomic import Atomic
 from std.ffi import CStringSpan, c_char, c_int, c_uchar
 from std.memory import unsafe_memcpy
-from std.memory.alloc import Allocation, dealloc
 from std.pathlib import Path
 from std.utils.lock import SpinWaiter
 
@@ -150,24 +161,6 @@ from slight.vtab import (
 )
 
 
-def _free_module(var module: Allocation[sqlite3_module]):
-    """Free a `sqlite3_module` allocation owned by an `InnerConnection`.
-
-    Args:
-        module: The module allocation to free.
-    """
-    dealloc(module^)
-
-
-def _leak_module(var module: Allocation[sqlite3_module]):
-    """Intentionally retain a module allocation when SQLite refuses close.
-
-    Args:
-        module: The module allocation SQLite may still reference.
-    """
-    _ = module^.unsafe_leak()
-
-
 @fieldwise_init
 struct InnerConnection(
     not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy.", Movable
@@ -176,12 +169,17 @@ struct InnerConnection(
 
     var db: MutExternalPointer[sqlite3_connection]
     """A pointer to the underlying sqlite3 connection. This is managed by the InnerConnection and should not be accessed directly."""
-    var modules: List[Allocation[sqlite3_module]]
-    """Virtual table modules registered on this connection.
+    var _owned: Bool
+    """Whether `close()` closes the connection. False for a connection borrowed from the host application."""
 
-    SQLite only borrows the module pointers passed to `sqlite3_create_module_v2`,
-    so the allocations are owned here and freed only after SQLite confirms that
-    the connection has closed successfully."""
+    def __init__(out self, *, unsafe_borrowed: MutExternalPointer[sqlite3_connection]):
+        """Wrap a connection that something else owns. `close()` leaves it open.
+
+        Args:
+            unsafe_borrowed: The connection, which must stay open for as long as this is used.
+        """
+        self.db = unsafe_borrowed
+        self._owned = False
 
     def __init__(out self, var path: String, flags: OpenFlag, var vfs: Optional[String] = None) raises:
         """Open a SQLite3 database connection with default flags.
@@ -219,7 +217,7 @@ struct InnerConnection(
         guard case .some(db) = maybe_db else:
             raise Error("sqlite3_open_v2 returned SQLITE_OK without a connection handle")
         self.db = db
-        self.modules = []
+        self._owned = True
 
     def unsafe_ptr[
         origin: Origin, address_space: AddressSpace, //
@@ -263,25 +261,19 @@ struct InnerConnection(
     def close(deinit self) -> SqliteResult:
         """Closes the SQLite connection, consuming this wrapper.
 
-        If destruction proceeds after SQLITE_BUSY, SQLite still
-        owns a live connection; module allocations are intentionally leaked so
-        that SQLite cannot dereference freed module memory.
+        A borrowed connection stays open, and `SqliteResult.OK` is returned.
 
         Returns:
             The SqliteResult code from SQLite.
         """
+        if not self._owned:
+            return SqliteResult.OK
+
         var result = sqlite3_close(self.unsafe_ptr())
         debug_assert(
             result == SqliteResult.OK,
             t"sqlite3_close failed (likely {result}): a statement, blob, or backup outlived its connection",
         )
-
-        # If the user performed unsafe operations and left sqlite resources open, SQLite will return SQLITE_BUSY.
-        # In that case, we intentionally leak the module allocations to avoid freeing memory that SQLite may still reference.
-        if result == SqliteResult.OK:
-            self.modules^.deinit_with(_free_module)
-        else:
-            self.modules^.deinit_with(_leak_module)
         return result
 
     def interrupt(mut self):
@@ -589,7 +581,7 @@ struct InnerConnection(
             flags.value,
             pAppPtr.unsafe_bitcast[NoneType](),
             _call_scalar_callback[x_func],
-            _typed_destructor[P],
+            CFunctionPointer[ResultDestructorFn](_typed_destructor[P]),
         )
 
     def create_scalar_function[
@@ -680,7 +672,7 @@ struct InnerConnection(
             pAppPtr.unsafe_bitcast[NoneType](),
             _call_step_callback[init_fn, step_fn],
             _call_final_callback[init_fn, final_fn],
-            _typed_destructor[P],
+            CFunctionPointer[ResultDestructorFn](_typed_destructor[P]),
         )
 
     def create_aggregate_function[
@@ -793,7 +785,7 @@ struct InnerConnection(
                 _call_final_callback[init_fn, final_fn],
                 _call_value_callback[value_fn],
                 _call_inverse_callback[inverse_fn],
-                _typed_destructor[P],
+                CFunctionPointer[ResultDestructorFn](_typed_destructor[P]),
             )
         except FunctionUnavailableError as e:
             # `sqlite3_create_window_function` is unavailable, so SQLite never took ownership of the data.
@@ -872,11 +864,8 @@ struct InnerConnection(
     ](mut self, mut module_name: String) raises FunctionUnavailableError -> SqliteResult:
         """Register a read-only virtual table module with this connection.
 
-        Allocates a `sqlite3_module` on the heap, fills in all required and
-        stub callbacks, then calls `sqlite3_create_module_v2` to register it.
-        SQLite only borrows the module pointer, so the allocation is retained by
-        this connection and freed by `close()` after `sqlite3_close` has
-        unregistered it.
+        SQLite keeps a pointer to the module until the connection closes. That is
+        safe because the module is a constant.
 
         Parameters:
             T: The user-provided virtual table state type.
@@ -911,7 +900,7 @@ struct InnerConnection(
             rowid_fn,
             eponymous_only,
         ]()
-        return self._register_module(module_name, module^)
+        return self._register_module(module_name, module)
 
     def create_update_module[
         T: MoveDestructible,
@@ -986,12 +975,12 @@ struct InnerConnection(
             commit_fn,
             rollback_fn,
         ]()
-        return self._register_module(module_name, module^)
+        return self._register_module(module_name, module)
 
     def _register_module(
-        mut self, mut module_name: String, var module: Allocation[sqlite3_module]
+        mut self, mut module_name: String, module: ImmPointer[sqlite3_module, ImmStaticOrigin]
     ) raises FunctionUnavailableError -> SqliteResult:
-        """Registers `module` and keeps it alive until the connection closes.
+        """Registers `module`, which SQLite uses until the connection closes.
 
         Args:
             module_name: Name to register the module under.
@@ -1003,24 +992,13 @@ struct InnerConnection(
         Raises:
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_module_v2`.
         """
-        # Register first, then take ownership. The allocation is retained even
-        # when registration fails, since SQLite is given a NULL destructor and
-        # so never frees it on the error path either.
-        var result: SqliteResult
-        try:
-            result = sqlite3_create_module_v2(
-                self.unsafe_ptr(),
-                module_name.as_c_string_span().ptr(),
-                module.unsafe_ptr(),
-                _NULL_PTR,
-                DestructorHint.static.destructor(),
-            )
-        except FunctionUnavailableError as e:
-            # `sqlite3_create_module_v2` is unavailable, so SQLite never saw the module.
-            dealloc(module^)
-            raise e^
-        self.modules.append(module^)
-        return result
+        return sqlite3_create_module_v2(
+            self.unsafe_ptr(),
+            module_name.as_c_string_span().ptr(),
+            module,
+            _NULL_PTR,
+            DestructorHint.static.destructor(),
+        )
 
     def remove_function(
         mut self,
@@ -1146,7 +1124,7 @@ struct InnerConnection(
         return sqlite3_trace_v2(
             self.unsafe_ptr(),
             mask.value,
-            _trace_v2_callback,
+            CFunctionPointer[TraceV2CallbackFn](_trace_v2_callback),
             ctx,
         )
 
@@ -1156,11 +1134,10 @@ struct InnerConnection(
         Returns:
             SQLITE_OK on success, or an error code on failure.
         """
-        # Passing mask=0 disables tracing regardless of the callback pointer.
         return sqlite3_trace_v2(
             self.unsafe_ptr(),
             0,
-            _trace_v2_callback,
+            None,
             _NULL_PTR,
         )
 
@@ -1172,7 +1149,7 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        _ = sqlite3_commit_hook(self.unsafe_ptr(), _commit_hook_trampoline_ptr(), ctx)
+        _ = sqlite3_commit_hook(self.unsafe_ptr(), CFunctionPointer[CommitHookCallbackFn](_commit_hook_callback), ctx)
 
     def register_wal_hook(mut self, callback: WalHookFn) raises FunctionUnavailableError:
         """Register a callback invoked after each commit in WAL mode.
@@ -1185,7 +1162,7 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        _ = sqlite3_wal_hook(self.unsafe_ptr(), _wal_hook_trampoline_ptr(), ctx)
+        _ = sqlite3_wal_hook(self.unsafe_ptr(), CFunctionPointer[WALHookCallbackFn](_wal_hook_callback), ctx)
 
     def clear_wal_hook(mut self) raises FunctionUnavailableError:
         """Unregister the WAL hook. This also removes SQLite's automatic checkpointing hook.
@@ -1206,7 +1183,9 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        return sqlite3_collation_needed(self.unsafe_ptr(), ctx, _collation_needed_trampoline_ptr())
+        return sqlite3_collation_needed(
+            self.unsafe_ptr(), ctx, CFunctionPointer[CollationNeededCallbackFn](_collation_needed_callback)
+        )
 
     def clear_collation_needed(mut self) -> SqliteResult:
         """Unregister the collation-needed callback.
@@ -1232,7 +1211,9 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        _ = sqlite3_rollback_hook(self.unsafe_ptr(), _rollback_hook_trampoline_ptr(), ctx)
+        _ = sqlite3_rollback_hook(
+            self.unsafe_ptr(), CFunctionPointer[RollbackHookCallbackFn](_rollback_hook_callback), ctx
+        )
 
     def clear_rollback_hook(mut self):
         """Unregister the rollback hook, if any.
@@ -1251,7 +1232,7 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        sqlite3_update_hook(self.unsafe_ptr(), _update_hook_trampoline_ptr(), ctx)
+        sqlite3_update_hook(self.unsafe_ptr(), CFunctionPointer[UpdateHookCallbackFn](_update_hook_callback), ctx)
 
     def clear_update_hook(mut self):
         """Unregister the update hook, if any.
@@ -1281,8 +1262,8 @@ struct InnerConnection(
             self.unsafe_ptr(),
             c_int(len(data)),
             data.unsafe_ptr().unsafe_bitcast[NoneType](),
-            _apply_filter_trampoline_ptr(),
-            _apply_conflict_trampoline_ptr(),
+            CFunctionPointer[SessionTableFilterCallbackFn](_apply_filter_callback),
+            CFunctionPointer[ChangeSetConflictCallbackFn](_apply_conflict_callback),
             ctx,
             _NULL_PTR,
             _NULL_PTR,
@@ -1300,7 +1281,9 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        sqlite3_preupdate_hook(self.unsafe_ptr(), _preupdate_hook_trampoline_ptr(), ctx)
+        sqlite3_preupdate_hook(
+            self.unsafe_ptr(), CFunctionPointer[PreupdateHookCallbackFn](_preupdate_hook_callback), ctx
+        )
 
     def clear_preupdate_hook(mut self) raises FunctionUnavailableError:
         """Unregister the pre-update hook, if any.
@@ -1331,7 +1314,7 @@ struct InnerConnection(
             name.as_c_string_span().ptr(),
             flags,
             ctx,
-            _collation_compare_callback,
+            CFunctionPointer[CollationCompareCallbackFn](_collation_compare_callback),
             _no_op_collation_destructor,
         )
 
@@ -1348,13 +1331,12 @@ struct InnerConnection(
         Returns:
             SQLITE_OK on success, or an error code on failure.
         """
-        var null_compare = Pointer(to=Int(0)).unsafe_bitcast[CollationCompareCallbackFn]()[]
         return sqlite3_create_collation_v2(
             self.unsafe_ptr(),
             name.as_c_string_span().ptr(),
             flags,
-            MutExternalPointer[NoneType](unsafe_from_address=1),
-            null_compare,
+            _NULL_PTR,
+            None,
             _no_op_collation_destructor,
         )
 
@@ -1372,7 +1354,9 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        sqlite3_progress_handler(self.unsafe_ptr(), c_int(n_ops), _progress_handler_callback, ctx)
+        sqlite3_progress_handler(
+            self.unsafe_ptr(), c_int(n_ops), CFunctionPointer[QueryProgressCallbackFn](_progress_handler_callback), ctx
+        )
 
     def clear_progress_handler(mut self):
         """Unregister the progress handler, if any.
@@ -1380,11 +1364,8 @@ struct InnerConnection(
         Does nothing if the loaded libsqlite3 lacks `sqlite3_progress_handler`, since no
         handler can have been registered.
         """
-        # Passing 0 for nOps disables the progress handler.
         try:
-            sqlite3_progress_handler(
-                self.unsafe_ptr(), 0, _progress_handler_callback, MutExternalPointer[NoneType](unsafe_from_address=1)
-            )
+            sqlite3_progress_handler(self.unsafe_ptr(), 0, None, _NULL_PTR)
         except:
             # The only possible error is `FunctionUnavailableError`. Without
             # `sqlite3_progress_handler`, registering always failed, so there is nothing to clear.
@@ -1405,7 +1386,7 @@ struct InnerConnection(
         """
         var fn_val = callback
         var ctx = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
-        return sqlite3_set_authorizer[_authorizer_callback](self.unsafe_ptr(), ctx)
+        return sqlite3_set_authorizer(self.unsafe_ptr(), CFunctionPointer[AuthCallbackFn](_authorizer_callback), ctx)
 
     def clear_authorizer(mut self) -> SqliteResult:
         """Unregister the authorizer callback, if any.
@@ -1415,7 +1396,7 @@ struct InnerConnection(
             libsqlite3 lacks `sqlite3_set_authorizer`, since no authorizer can have been registered.
         """
         try:
-            return sqlite3_remove_authorizer(self.unsafe_ptr())
+            return sqlite3_set_authorizer(self.unsafe_ptr(), None, _NULL_PTR)
         except:
             # The only possible error is `FunctionUnavailableError`. Without
             # `sqlite3_set_authorizer`, registering always failed, so there is nothing to clear.

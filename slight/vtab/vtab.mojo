@@ -4,10 +4,15 @@ from slight.sqlite3.context import sqlite3_context
 from slight.sqlite3.db import sqlite3_connection
 from slight.sqlite3.memory import sqlite3_free
 from slight.sqlite3.result import SQLITE_CONSTRAINT, SQLITE_ERROR, SQLITE_OK, SQLITE_READONLY
-from slight.sqlite3.types import ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import CFunctionPointer, ImmExternalPointer, MutExternalPointer
 from slight.sqlite3.value import sqlite3_value
 from slight.sqlite3.vtab import (
+    VtabBeginCallbackFn,
+    VtabCommitCallbackFn,
     VtabCreateCallbackFn,
+    VtabRollbackCallbackFn,
+    VtabSyncCallbackFn,
+    VtabUpdateCallbackFn,
     sqlite3_declare_vtab,
     sqlite3_index_info,
     sqlite3_module,
@@ -18,8 +23,9 @@ from slight.sqlite3.vtab import (
 from slight.sqlite_buffer import _sqlite_buffer
 from slight.util import MoveDestructible
 from slight.vtab.update import UpdateArgs
+from std.builtin.globals import global_constant
 from std.ffi import CStringSpan, c_char, c_int
-from std.memory.alloc import Allocation, Layout, alloc, unsafe_alloc
+from std.memory.alloc import unsafe_alloc
 
 
 # ===----------------------------------------------------------------------=== #
@@ -355,97 +361,19 @@ Parameters:
 
 
 # ===----------------------------------------------------------------------=== #
-# Stub callbacks for optional sqlite3_module fields (read-only vtab)
+# Stub callback for sqlite3_module
 # ===----------------------------------------------------------------------=== #
-
-
-def _vtab_stub_update(
-    pVTab: MutExternalPointer[sqlite3_vtab],
-    nArg: c_int,
-    apArg: MutExternalPointer[MutExternalPointer[sqlite3_value]],
-    pRowid: MutExternalPointer[Int64],
-) abi("C") -> c_int:
-    """Stub xUpdate that rejects all mutations (read-only virtual table)."""
-    return SQLITE_READONLY
-
-
-def _vtab_stub_begin(pVTab: MutExternalPointer[sqlite3_vtab]) abi("C") -> c_int:
-    """Stub xBegin — transactions not supported."""
-    return SQLITE_OK
-
-
-def _vtab_stub_sync(pVTab: MutExternalPointer[sqlite3_vtab]) abi("C") -> c_int:
-    """Stub xSync — transactions not supported."""
-    return SQLITE_OK
-
-
-def _vtab_stub_commit(pVTab: MutExternalPointer[sqlite3_vtab]) abi("C") -> c_int:
-    """Stub xCommit — transactions not supported."""
-    return SQLITE_OK
-
-
-def _vtab_stub_rollback(pVTab: MutExternalPointer[sqlite3_vtab]) abi("C") -> c_int:
-    """Stub xRollback — transactions not supported."""
-    return SQLITE_OK
-
-
-def _vtab_stub_find_function(
-    pVtab: MutExternalPointer[sqlite3_vtab],
-    nArg: c_int,
-    zName: ImmExternalPointer[c_char],
-    pxFunc: def(MutExternalPointer[sqlite3_context], c_int, MutExternalPointer[MutExternalPointer[sqlite3_value]]) abi(
-        "C"
-    ) thin -> MutExternalPointer[MutExternalPointer[NoneType]],
-    ppArg: MutExternalPointer[MutExternalPointer[NoneType]],
-) abi("C") -> c_int:
-    """Stub xFindFunction — no overloaded SQL functions."""
-    return c_int(0)
 
 
 def _vtab_stub_rename(
     pVtab: MutExternalPointer[sqlite3_vtab],
-    zNew: MutExternalPointer[c_char],
+    zNew: ImmExternalPointer[c_char],
 ) abi("C") -> c_int:
-    """Stub xRename — renaming not supported (read-only)."""
+    """Stub xRename that rejects `ALTER TABLE ... RENAME TO`.
+
+    SQLite's documentation says a NULL xRename does this, but it lets the rename go ahead without telling the module.
+    """
     return SQLITE_READONLY
-
-
-def _vtab_stub_savepoint(
-    pVTab: MutExternalPointer[sqlite3_vtab],
-    iSavepoint: c_int,
-) abi("C") -> c_int:
-    """Stub xSavepoint — savepoints not supported."""
-    return SQLITE_OK
-
-
-def _vtab_stub_release(
-    pVTab: MutExternalPointer[sqlite3_vtab],
-    iSavepoint: c_int,
-) abi("C") -> c_int:
-    """Stub xRelease — savepoints not supported."""
-    return SQLITE_OK
-
-
-def _vtab_stub_rollback_to(
-    pVTab: MutExternalPointer[sqlite3_vtab],
-    iSavepoint: c_int,
-) abi("C") -> c_int:
-    """Stub xRollbackTo — savepoints not supported."""
-    return SQLITE_OK
-
-
-def _vtab_stub_shadow_name(zName: ImmExternalPointer[c_char]) abi("C") -> c_int:
-    """Stub xShadowName — no shadow tables."""
-    return c_int(0)
-
-
-def _vtab_stub_integrity(
-    pVTab: MutExternalPointer[sqlite3_vtab],
-    zSchema: MutExternalPointer[MutExternalPointer[c_char]],
-    pzErr: MutExternalPointer[MutExternalPointer[c_char]],
-) abi("C") -> c_int:
-    """Stub xIntegrity — no integrity check implemented."""
-    return SQLITE_OK
 
 
 # ===----------------------------------------------------------------------=== #
@@ -894,18 +822,16 @@ def make_read_only_module[
     column_fn: VTabColumnFn[C],
     rowid_fn: VTabRowidFn[C],
     eponymous_only: Bool = False,
-]() -> Allocation[sqlite3_module]:
-    """Allocate and return a heap-allocated `sqlite3_module` for a read-only virtual table.
+]() -> ImmPointer[sqlite3_module, ImmStaticOrigin]:
+    """Returns the `sqlite3_module` for a read-only virtual table.
 
     The same callback is used for both xCreate and xConnect, making this an
     eponymous-style module that can be used with `CREATE VIRTUAL TABLE` and as
     a table-valued function. With `eponymous_only`, xCreate is left NULL, so the
     module can only be used as a table-valued function (e.g. `generate_series`).
+    xUpdate is always NULL, so SQLite refuses to prepare a statement that writes to the table.
 
-    The returned allocation must be passed to `Connection.create_module()`, which
-    takes ownership of it. SQLite only borrows the module pointer, so the
-    allocation is kept alive by the connection and freed after `sqlite3_close`
-    has unregistered the module.
+    The module is a constant: every connection that registers it uses the same one, and there is nothing to free.
 
     Parameters:
         T: The user-provided virtual table state type.
@@ -921,45 +847,38 @@ def make_read_only_module[
         eponymous_only: Leave xCreate NULL so `CREATE VIRTUAL TABLE` is rejected.
 
     Returns:
-        A heap-allocated `Allocation[sqlite3_module]`.
+        The module.
     """
-    var x_create = Optional[MutExternalPointer[VtabCreateCallbackFn]](None)
-    comptime if not eponymous_only:
-        # SQLite needs the function's address; a pointer whose address IS the code address
-        # is ABI-identical to a C function pointer.
-        var fn_val: VtabCreateCallbackFn = _vtab_xConnect[T, connect_fn]
-        x_create = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[VtabCreateCallbackFn]]()[]
-    var module = alloc(Layout[sqlite3_module](length=1))
-    module.unsafe_ptr().unsafe_write(
-        sqlite3_module(
-            iVersion=c_int(3),
-            xCreate=x_create,
-            xConnect=_vtab_xConnect[T, connect_fn],
-            xBestIndex=_vtab_xBestIndex[best_index_fn],
-            xDisconnect=_vtab_xDisconnect[T],
-            xDestroy=_vtab_xDisconnect[T],
-            xOpen=_vtab_xOpen[open_fn],
-            xClose=_vtab_xClose[C],
-            xFilter=_vtab_xFilter[filter_fn],
-            xNext=_vtab_xNext[next_fn],
-            xEof=_vtab_xEof[eof_fn],
-            xColumn=_vtab_xColumn[column_fn],
-            xRowid=_vtab_xRowid[rowid_fn],
-            xUpdate=_vtab_stub_update,
-            xBegin=_vtab_stub_begin,
-            xSync=_vtab_stub_sync,
-            xCommit=_vtab_stub_commit,
-            xRollback=_vtab_stub_rollback,
-            xFindFunction=_vtab_stub_find_function,
-            xRename=_vtab_stub_rename,
-            xSavepoint=_vtab_stub_savepoint,
-            xRelease=_vtab_stub_release,
-            xRollbackTo=_vtab_stub_rollback_to,
-            xShadowName=_vtab_stub_shadow_name,
-            xIntegrity=_vtab_stub_integrity,
-        )
+    comptime XCreate = CFunctionPointer[VtabCreateCallbackFn]
+    comptime x_create = Optional[XCreate](None) if eponymous_only else Optional(XCreate(_vtab_xConnect[T, connect_fn]))
+    comptime module = sqlite3_module(
+        iVersion=c_int(3),
+        xCreate=x_create,
+        xConnect=_vtab_xConnect[T, connect_fn],
+        xBestIndex=_vtab_xBestIndex[best_index_fn],
+        xDisconnect=_vtab_xDisconnect[T],
+        xDestroy=_vtab_xDisconnect[T],
+        xOpen=_vtab_xOpen[open_fn],
+        xClose=_vtab_xClose[C],
+        xFilter=_vtab_xFilter[filter_fn],
+        xNext=_vtab_xNext[next_fn],
+        xEof=_vtab_xEof[eof_fn],
+        xColumn=_vtab_xColumn[column_fn],
+        xRowid=_vtab_xRowid[rowid_fn],
+        xUpdate=None,
+        xBegin=None,
+        xSync=None,
+        xCommit=None,
+        xRollback=None,
+        xFindFunction=None,
+        xRename=_vtab_stub_rename,
+        xSavepoint=None,
+        xRelease=None,
+        xRollbackTo=None,
+        xShadowName=None,
+        xIntegrity=None,
     )
-    return module^
+    return Pointer(to=global_constant[module]())
 
 
 def make_update_module[
@@ -983,12 +902,14 @@ def make_update_module[
     sync_fn: VTabTransactionFn[T] = no_transaction[T],
     commit_fn: VTabTransactionFn[T] = no_transaction[T],
     rollback_fn: VTabTransactionFn[T] = no_transaction[T],
-]() -> Allocation[sqlite3_module]:
-    """Allocate and return a heap-allocated `sqlite3_module` for a writable virtual table.
+]() -> ImmPointer[sqlite3_module, ImmStaticOrigin]:
+    """Returns the `sqlite3_module` for a writable virtual table.
 
     Like `make_read_only_module`, plus xUpdate (split into `delete_fn`, `insert_fn` and
     `update_fn`), xDestroy and the transaction callbacks. The table must be made with
     `CREATE VIRTUAL TABLE`: a writable module is never eponymous.
+
+    The module is a constant: every connection that registers it uses the same one, and there is nothing to free.
 
     Parameters:
         T: The user-provided virtual table state type.
@@ -1012,38 +933,34 @@ def make_update_module[
         rollback_fn: Called for xRollback; does nothing by default.
 
     Returns:
-        A heap-allocated `Allocation[sqlite3_module]`.
+        The module.
     """
-    var fn_val: VtabCreateCallbackFn = _vtab_xCreate[T, create_fn]
-    var x_create = Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[VtabCreateCallbackFn]]()[]
-    var module = alloc(Layout[sqlite3_module](length=1))
-    module.unsafe_ptr().unsafe_write(
-        sqlite3_module(
-            iVersion=c_int(3),
-            xCreate=x_create,
-            xConnect=_vtab_xConnect[T, connect_fn],
-            xBestIndex=_vtab_xBestIndex[best_index_fn],
-            xDisconnect=_vtab_xDisconnect[T],
-            xDestroy=_vtab_xDestroy[T, destroy_fn],
-            xOpen=_vtab_xOpen[open_fn],
-            xClose=_vtab_xClose[C],
-            xFilter=_vtab_xFilter[filter_fn],
-            xNext=_vtab_xNext[next_fn],
-            xEof=_vtab_xEof[eof_fn],
-            xColumn=_vtab_xColumn[column_fn],
-            xRowid=_vtab_xRowid[rowid_fn],
-            xUpdate=_vtab_xUpdate[delete_fn, insert_fn, update_fn],
-            xBegin=_vtab_xTransaction[begin_fn],
-            xSync=_vtab_xTransaction[sync_fn],
-            xCommit=_vtab_xTransaction[commit_fn],
-            xRollback=_vtab_xTransaction[rollback_fn],
-            xFindFunction=_vtab_stub_find_function,
-            xRename=_vtab_stub_rename,
-            xSavepoint=_vtab_stub_savepoint,
-            xRelease=_vtab_stub_release,
-            xRollbackTo=_vtab_stub_rollback_to,
-            xShadowName=_vtab_stub_shadow_name,
-            xIntegrity=_vtab_stub_integrity,
-        )
+    # The transaction callbacks are set even if they do nothing: without xBegin, SQLite would skip a `commit_fn`.
+    comptime module = sqlite3_module(
+        iVersion=c_int(3),
+        xCreate=CFunctionPointer[VtabCreateCallbackFn](_vtab_xCreate[T, create_fn]),
+        xConnect=_vtab_xConnect[T, connect_fn],
+        xBestIndex=_vtab_xBestIndex[best_index_fn],
+        xDisconnect=_vtab_xDisconnect[T],
+        xDestroy=_vtab_xDestroy[T, destroy_fn],
+        xOpen=_vtab_xOpen[open_fn],
+        xClose=_vtab_xClose[C],
+        xFilter=_vtab_xFilter[filter_fn],
+        xNext=_vtab_xNext[next_fn],
+        xEof=_vtab_xEof[eof_fn],
+        xColumn=_vtab_xColumn[column_fn],
+        xRowid=_vtab_xRowid[rowid_fn],
+        xUpdate=CFunctionPointer[VtabUpdateCallbackFn](_vtab_xUpdate[delete_fn, insert_fn, update_fn]),
+        xBegin=CFunctionPointer[VtabBeginCallbackFn](_vtab_xTransaction[begin_fn]),
+        xSync=CFunctionPointer[VtabSyncCallbackFn](_vtab_xTransaction[sync_fn]),
+        xCommit=CFunctionPointer[VtabCommitCallbackFn](_vtab_xTransaction[commit_fn]),
+        xRollback=CFunctionPointer[VtabRollbackCallbackFn](_vtab_xTransaction[rollback_fn]),
+        xFindFunction=None,
+        xRename=_vtab_stub_rename,
+        xSavepoint=None,
+        xRelease=None,
+        xRollbackTo=None,
+        xShadowName=None,
+        xIntegrity=None,
     )
-    return module^
+    return Pointer(to=global_constant[module]())

@@ -58,9 +58,9 @@ def _free_moved_box[T: Movable & Deinitable](ptr: Optional[MutExternalPointer[No
     Args:
         ptr: The box.
     """
-    if not ptr:
+    guard case .some(p) = ptr else:
         return
-    var box = ptr.value().unsafe_bitcast[T]()
+    var box = p.unsafe_bitcast[T]()
     box.unsafe_deinit_pointee()
     box.unsafe_free()
 
@@ -74,9 +74,9 @@ def _free_box[T: Copyable & Deinitable](ptr: Optional[MutExternalPointer[NoneTyp
     Args:
         ptr: The box.
     """
-    if not ptr:
+    guard case .some(p) = ptr else:
         return
-    var box = ptr.value().unsafe_bitcast[T]()
+    var box = p.unsafe_bitcast[T]()
     box.unsafe_deinit_pointee()
     box.unsafe_free()
 

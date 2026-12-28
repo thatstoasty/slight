@@ -1,3 +1,4 @@
+"""Opcodes for `sqlite3_test_control()`, which SQLite's own tests use."""
 from std.ffi import c_int
 
 

@@ -1,3 +1,4 @@
+"""The deprecated memory alarm callback."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, MutExternalPointer
 from std.ffi import c_int, external_call

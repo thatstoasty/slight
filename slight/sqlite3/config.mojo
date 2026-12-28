@@ -1,5 +1,7 @@
+"""Global and per-connection configuration options."""
 from slight.sqlite3.api import sqlite
 from slight.sqlite3.db import sqlite3_connection
+from slight.sqlite3.result import SQLITE_MISUSE
 from slight.sqlite3.types import _VARIADIC_ARGS_ON_STACK, _VARIADIC_PAD, SQLITE_LINK_STATIC
 from std.ffi import c_int, external_call
 
@@ -150,12 +152,15 @@ def sqlite3_config(op: c_int) -> c_int:
         op: Configuration option to set (e.g., SQLITE_CONFIG_SINGLETHREAD).
 
     Returns:
-        SQLITE_OK on success, or an error code on failure.
+        SQLITE_OK on success, or an error code on failure: SQLITE_MISUSE in a loadable extension.
     """
     comptime if SQLITE_LINK_STATIC:
         return external_call["sqlite3_config", c_int, num_fixed_args=1](op)
     else:
-        return sqlite()._sqlite3_config(op)
+        # Extensions aren't given this function: the host has already configured SQLite.
+        guard case .some(func) = sqlite()._sqlite3_config else:
+            return SQLITE_MISUSE
+        return func(op)
 
 
 def sqlite3_db_config(db: MutPointer[sqlite3_connection, _], op: c_int) -> c_int:

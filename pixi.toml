@@ -1,6 +1,6 @@
 [workspace]
 name = "slight"
-version = "0.6.0"
+version = "0.7.0"
 description = "Mojo SQLite3 Bindings."
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
 channels = [
@@ -34,18 +34,22 @@ backend = { name = "pixi-build-mojo", version = ">=0.2.10.20261221", channels = 
 [dependencies]
 mojo = ">=1.3.0,<1.4.0"
 sqlite = ">=3.50.4,<4"
+emberjson = ">=0.6.0,<0.7"
 
 [package.build-dependencies]
 mojo-compiler = ">=1.3.0,<1.4.0"
 sqlite = ">=3.50.4,<4"
+emberjson = ">=0.6.0,<0.7"
 
 [package.host-dependencies]
 mojo-compiler = ">=1.3.0,<1.4.0"
 sqlite = ">=3.50.4,<4"
+emberjson = ">=0.6.0,<0.7"
 
 [package.run-dependencies]
 mojo-compiler = ">=1.3.0,<1.4.0"
 sqlite = ">=3.50.4,<4"
+emberjson = ">=0.6.0,<0.7"
 
 [tasks]
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
@@ -67,8 +71,11 @@ fi
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
 
-# Fails if compiling the package gives any warning.
-precompile_check = "mkdir -p build && mojo precompile -Werror slight -o build/slight.mojoc"
+# Fails if compiling the package gives any warning. emberjson is installed as source, so its own warnings would fail
+# this too; it is precompiled first, and the import path (which takes priority over -I) finds that copy.
+precompile_check = """mkdir -p build/deps \
+&& mojo precompile --disable-warnings $CONDA_PREFIX/lib/mojo/emberjson -o build/deps/emberjson.mojoc \
+&& MODULAR_MOJO_MAX_IMPORT_PATH=build/deps,$CONDA_PREFIX/lib/mojo mojo precompile -Werror slight -o build/slight.mojoc"""
 all_tests = [{ task = "tests" }, { task = "readme_example_tests" }, { task = "cabi_tests" }]
 
 # `static_tests` needs an archive of SQLite, which these two tasks make.
@@ -87,7 +94,10 @@ coverage = { features = ["coverage"], solve-group = "default" }
 isort = ">=8.0.1,<9"
 
 [feature.lint.tasks]
-lint_docs = "python3 scripts/lint_docs.py"
+# Fails on any warning, so emberjson is precompiled first to hide its own; see precompile_check.
+lint_docs = """mkdir -p build/deps \
+&& mojo precompile --disable-warnings $CONDA_PREFIX/lib/mojo/emberjson -o build/deps/emberjson.mojoc \
+&& MODULAR_MOJO_MAX_IMPORT_PATH=build/deps,$CONDA_PREFIX/lib/mojo mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null slight"""
 check_imports = "python3 scripts/check_unused_imports.py"
 mojo_format = "mojo format slight --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"

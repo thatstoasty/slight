@@ -12,9 +12,9 @@ See: https://www.sqlite.org/c3ref/create_collation.html
 
 from slight.error import SqliteError
 from slight.result import SqliteResult
-from slight.sqlite3.collation import CollationNeededCallbackFn, sqlite3_create_collation_v2
+from slight.sqlite3.collation import CollationCompareCallbackFn, sqlite3_create_collation_v2
 from slight.sqlite3.db import sqlite3_connection
-from slight.sqlite3.types import SQLITE_UTF8, ImmExternalPointer, MutExternalPointer
+from slight.sqlite3.types import SQLITE_UTF8, CFunctionPointer, ImmExternalPointer, MutExternalPointer
 from std.ffi import CStringSpan, c_char, c_int
 
 
@@ -103,7 +103,7 @@ struct CollationNeeded:
             self.name.as_c_string_span().ptr(),
             SQLITE_UTF8,
             ctx,
-            _collation_compare_callback,
+            CFunctionPointer[CollationCompareCallbackFn](_collation_compare_callback),
             _no_op_collation_destructor,
         )
         if rc != SqliteResult.OK:
@@ -141,13 +141,3 @@ def _collation_needed_callback(
     except:
         # Errors can't cross into C; SQLite reports the collation as missing.
         pass
-
-
-def _collation_needed_trampoline_ptr() -> MutExternalPointer[CollationNeededCallbackFn]:
-    """Build a stable pointer to `_collation_needed_callback`.
-
-    Returns:
-        A pointer suitable for passing as the callback to `sqlite3_collation_needed`.
-    """
-    var fn_val: CollationNeededCallbackFn = _collation_needed_callback
-    return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[CollationNeededCallbackFn]]()[]
