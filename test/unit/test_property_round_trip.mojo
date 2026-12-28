@@ -141,6 +141,49 @@ def test_blobs() raises:
     forall(binary(), holds, seed=SEED, examples=[List[UInt8]()])
 
 
+def test_lists_as_json() raises:
+    """Lists of anything but bytes are stored as JSON text, which must not lose digits or characters."""
+    var db = _database()
+
+    def float_holds(value: Float64) raises {mut db} -> Bool:
+        return _store_and_load(db, List[Float64]([value, value])) == [value, value]
+
+    forall(floats(allow_infinity=True), float_holds, seed=SEED)
+
+    def int_holds(value: Int64) raises {mut db} -> Bool:
+        return _store_and_load(db, List[Int64]([value, value])) == [value, value]
+
+    forall(scalars[DType.int64](), int_holds, seed=SEED)
+
+    def text_holds(value: String) raises {mut db} -> Bool:
+        return _store_and_load(db, List[String]([value, value])) == [value, value]
+
+    forall(text(), text_holds, seed=SEED, examples=["", "\0", "a\0b", '"', "\\", "é😀"])
+
+
+def test_dicts_as_json() raises:
+    """JSON keys are strings, so other key types must be written and read back as the same key."""
+    var db = _database()
+
+    def text_holds(key: String) raises {mut db} -> Bool:
+        var dict: Dict[String, String] = {key: key}
+        return _store_and_load(db, dict.copy()) == dict
+
+    forall(text(), text_holds, seed=SEED, examples=["", "null", "1", "\0", '"', "\\", "é😀"])
+
+    def int_holds(key: Int64) raises {mut db} -> Bool:
+        var dict: Dict[Int64, Int64] = {key: key}
+        return _store_and_load(db, dict.copy()) == dict
+
+    forall(scalars[DType.int64](), int_holds, seed=SEED)
+
+    def float_holds(key: Float64) raises {mut db} -> Bool:
+        var dict: Dict[Float64, Float64] = {key: key}
+        return _store_and_load(db, dict.copy()) == dict
+
+    forall(floats(allow_infinity=True), float_holds, seed=SEED)
+
+
 def test_optionals_and_booleans() raises:
     """None is not confused with a zero or an empty string."""
     var db = _database()

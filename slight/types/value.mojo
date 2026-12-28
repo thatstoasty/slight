@@ -10,8 +10,11 @@ See `slight.types.to_sql.ToSQLOutput`, which is the enum a `ToSQL`
 implementation returns to choose between borrowing and owning.
 """
 
+from slight.types.from_sql import FromSQL
+from slight.types.value_ref import ValueRef
 
-union Value(Copyable, Defaultable, Writable):
+
+union Value(Copyable, Defaultable, FromSQL, Writable):
     """An owning dynamic SQL value.
 
     This mirrors `ValueRef`, but every payload is owned rather than borrowed,
@@ -39,6 +42,24 @@ union Value(Copyable, Defaultable, Writable):
         `Defaultable` can't be derived for a `union`, so it is defined explicitly.
         """
         self = Self.null()
+
+    def __init__(out self, value: ValueRef):
+        """Copies a SQL value of any storage class, e.g. to read a column whose type isn't known.
+
+        Args:
+            value: The SQL value to copy.
+        """
+        match value:
+            case .null():
+                self = Self.null()
+            case .integer(v):
+                self = Self.integer(v)
+            case .real(v):
+                self = Self.real(v)
+            case .text(v):
+                self = Self.text(String(v))
+            case .blob(v):
+                self = Self.blob(List[Byte](v))
 
     def write_to(self, mut writer: Some[Writer]):
         """Write the string representation of the SQL value to the given writer.

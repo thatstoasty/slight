@@ -71,8 +71,11 @@ fi
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
 
-# Fails if compiling the package gives any warning.
-precompile_check = "mkdir -p build && mojo precompile -Werror slight -o build/slight.mojoc"
+# Fails if compiling the package gives any warning. emberjson is installed as source, so its own warnings would fail
+# this too; it is precompiled first, and the import path (which takes priority over -I) finds that copy.
+precompile_check = """mkdir -p build/deps \
+&& mojo precompile --disable-warnings $CONDA_PREFIX/lib/mojo/emberjson -o build/deps/emberjson.mojoc \
+&& MODULAR_MOJO_MAX_IMPORT_PATH=build/deps,$CONDA_PREFIX/lib/mojo mojo precompile -Werror slight -o build/slight.mojoc"""
 all_tests = [{ task = "tests" }, { task = "readme_example_tests" }, { task = "cabi_tests" }]
 
 # `static_tests` needs an archive of SQLite, which these two tasks make.

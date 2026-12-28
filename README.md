@@ -1575,12 +1575,17 @@ for what each one measures.
 
 | SQLite Type | Mojo Type |
 | ------------- | ----------- |
-| INTEGER | `Int`, `Int8`, `Int16`, `Int32`, `Int64`, `UInt`, `UInt8`, `UInt16`, `UInt32`, `UInt64` |
-| REAL | `Float16`, `Float32`, `Float64` |
+| INTEGER | `Int`, `Int8`, `Int16`, `Int32`, `Int64`, `UInt`, `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Int256`, `UInt256`, `Codepoint` |
+| REAL | `Float16`, `Float32`, `Float64`, and `Scalar` of `bfloat16` and the 8-bit float dtypes |
 | TEXT | `String` |
 | INTEGER (0/1) | `Bool` |
 | BLOB | `List[Byte]` |
+| TEXT holding a JSON array | `List[T]` and `Array[T, N]` for any other `T` in this table; `Set`, `Deque`, `LinkedList` and `Tuple` |
+| TEXT holding a JSON object | `Dict`, `Counter` |
+| BLOB of exactly `N` bytes | `Array[Byte, N]` |
 | 16-byte BLOB or INTEGER | `Int128`, `UInt128` |
+| Any | `Value`, an owned copy that keeps the column's storage class |
+| Whatever `T` reads | `OwnedPointer[T]`, `ArcPointer[T]` |
 | NULL | `None` |
 | NULLABLE COLUMN | `Optional[T]` where `T` refers to the sqlite to mojo type mappings above |
 
@@ -1652,6 +1657,40 @@ def main() raises:
     _ = db.execute("INSERT INTO events VALUES (?1)", (Date(2026, 8, 11),))
     print(db.one_column[String]("SELECT occurred_on FROM events"))
 ```
+
+#### Storing a value as JSON
+
+Wrap a value in `AsJSON` to store it as JSON text, and read the column as `AsJSON[T]` to parse it
+back. It works for structs that don't implement `ToSQL` or `FromSQL`:
+
+```mojo
+from slight import AsJSON, Connection
+
+@fieldwise_init
+struct Settings(Copyable, Defaultable):
+    var theme: String
+    var font_size: Int
+
+    def __init__(out self):
+        self.theme = "light"
+        self.font_size = 12
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE users (settings TEXT)")
+    _ = db.execute("INSERT INTO users VALUES (?1)", (AsJSON(Settings("dark", 14)),))
+
+    # SQLite's JSON functions work on the column.
+    print(db.one_column[String]("SELECT settings ->> 'theme' FROM users"))
+
+    var settings = db.one_column[AsJSON[Settings]]("SELECT settings FROM users").into_inner()
+    print(settings.font_size)
+```
+
+- [emberjson](https://github.com/bgreni/EmberJson) does the conversion, so its rules apply to
+  everything inside: `AsJSON([True])` stores `[true]`, while binding the list itself stores `[1]`.
+- To be read back, a struct that has fields with destructors, such as a `String`, must be `Defaultable`.
+- For a column that can be NULL, read an `Optional[AsJSON[T]]`.
 
 ### Parameter Binding (Params)
 
