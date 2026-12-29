@@ -235,6 +235,8 @@ def main() raises:
     """)
 ```
 
+To insert values from your program, pass them as [parameters](#using-parameters). See [`examples/12_insert.mojo`](examples/12_insert.mojo) for inserting many rows, getting their IDs and handling rows that already exist.
+
 ### Querying Data
 
 ```mojo
@@ -1887,6 +1889,7 @@ For more detailed examples, see the `examples/` directory:
 - `09_error_log.mojo` - Receiving and writing SQLite's error log
 - `10_cursor.mojo` - Stepping through a query with the experimental `Cursor`
 - `11_json.mojo` - Storing lists, dicts and structs as JSON, and querying them with SQLite's JSON functions
+- `12_insert.mojo` - Inserting one row, many rows from structs, and rows that may already exist
 - `load_extension/` - Building, loading, using, and releasing small extensions written in C and Mojo (a pixi project: `pixi run run` from that directory)
 - `libsql/` - Running slight on [libSQL](https://github.com/tursodatabase/libsql), Turso's fork of SQLite, and using its vector search (a pixi project: `pixi run run` from that directory)
 
