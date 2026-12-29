@@ -7,7 +7,7 @@ from slight.config import DbConfig
 from slight.connection import Connection
 from slight.context import Context
 from slight.flags import OpenFlag
-from slight.functions import FunctionFlags
+from slight.functions import AggregateState, FunctionFlags
 from slight.hooks import PreupdateCase, UpdateOperation, Wal
 from slight.limits import Limit
 from slight.load_extension import ExtensionLoadGuard

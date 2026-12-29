@@ -525,86 +525,91 @@ def main() raises:
 
 ### Aggregate Functions
 
-Register custom SQL aggregate functions that process multiple rows into a single result:
+An aggregate function turns multiple rows into a single result. Define its state as a struct that implements `AggregateState`, and register the method that adds a row to it:
 
 ```mojo
-from slight.connection import Connection
-from slight.functions import Context, FunctionFlags
-from slight.row import Row
+from slight import AggregateState, Connection
+
+struct Average(AggregateState):
+    comptime Result = Optional[Float64]
+    var sum: Float64
+    var count: Int
+
+    def __init__(out self):
+        self.sum = 0
+        self.count = 0
+
+    def step(mut self, x: Float64):
+        self.sum += x
+        self.count += 1
+
+    def finalize(self) -> Optional[Float64]:
+        if self.count == 0:
+            return None
+        return self.sum / Float64(self.count)
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE numbers (value REAL); INSERT INTO numbers VALUES (1), (NULL), (4)")
+    db.create_aggregate_function[Average.step]("average")
+
+    print(db.one_column[Float64]("SELECT average(value) FROM numbers"))  # 2.5
+```
+
+- Each group of rows gets a new state from the default constructor. If there are no rows, `finalize` is called on a new state.
+- `step` can have any name, and takes from 1 to 8 arguments besides the state. They work like those of a [scalar function](#scalar-functions), except that a row with a NULL argument is skipped, unless that argument is an `Optional` or a `Value`.
+- `step` and `finalize` can raise, which fails the query with that error.
+
+For a variable number of arguments or user data, write separate functions that take a `Context`, and pass the number of arguments as `n_arg` (-1 for any number):
+
+```mojo
+from slight import Connection, Context
 
 def sum_init(mut ctx: Context) raises -> Int64:
     return 0
 
 def sum_step(mut ctx: Context, mut acc: Int64) raises:
-    acc += ctx.get_int64(0)
+    for i in range(len(ctx)):
+        acc += ctx.get_int64(i)
 
 def sum_finalize(mut ctx: Context, acc: Int64) raises -> Int64:
     return acc
 
 def main() raises:
     var db = Connection.open_in_memory()
-    db.execute_batch("""
-        CREATE TABLE numbers (value INTEGER);
-        INSERT INTO numbers VALUES (1);
-        INSERT INTO numbers VALUES (2);
-        INSERT INTO numbers VALUES (3);
-    """)
+    db.execute_batch("CREATE TABLE numbers (a INTEGER, b INTEGER); INSERT INTO numbers VALUES (1, 2), (3, 4)")
+    db.create_aggregate_function[sum_init, sum_step, sum_finalize]("sum_all", n_arg=-1)
 
-    db.create_aggregate_function[sum_init, sum_step, sum_finalize](
-        "my_sum",
-        n_arg=1,
-        flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
-    )
-
-    def get_result(row: Row) raises -> Int64:
-        return row.get[Int64](0)
-
-    print(db.one_row("SELECT my_sum(value) FROM numbers", get_result))  # 6
+    print(db.one_column[Int64]("SELECT sum_all(a, b) FROM numbers"))  # 10
 ```
 
 ### Window Functions
 
-Register custom SQL window functions that operate over a sliding frame of rows. Window functions extend aggregate functions with `inverse` (to remove a row leaving the frame) and `value` (to return the current result without finalizing) callbacks:
+A window function is an aggregate function that can also be used with `OVER`, on a frame of rows that slides. It needs a second method, which removes a row that leaves the frame, and its state must be `Copyable`:
 
 ```mojo
-from slight.connection import Connection
-from slight.functions import Context, FunctionFlags
-from slight.row import Row
+from slight import AggregateState, Connection
 
-def sum_init(mut ctx: Context) raises -> Int64:
-    return 0
+struct Sum(AggregateState, Copyable):
+    comptime Result = Int
+    var total: Int
 
-def sum_step(mut ctx: Context, mut acc: Int64) raises:
-    acc += ctx.get_int64(0)
+    def __init__(out self):
+        self.total = 0
 
-def sum_finalize(mut ctx: Context, acc: Int64) raises -> Optional[Int64]:
-    return acc
+    def step(mut self, x: Int):
+        self.total += x
 
-def sum_inverse(mut ctx: Context, mut acc: Int64) raises:
-    acc -= ctx.get_int64(0)
+    def inverse(mut self, x: Int):
+        self.total -= x
 
-def sum_value(acc: Optional[Int64]) raises -> Optional[Int64]:
-    return acc.copy()
+    def finalize(self) -> Int:
+        return self.total
 
 def main() raises:
     var db = Connection.open_in_memory()
-    db.execute_batch("""
-        CREATE TABLE numbers (value INTEGER);
-        INSERT INTO numbers VALUES (1);
-        INSERT INTO numbers VALUES (2);
-        INSERT INTO numbers VALUES (3);
-        INSERT INTO numbers VALUES (4);
-        INSERT INTO numbers VALUES (5);
-    """)
-
-    db.create_window_function[sum_init, sum_step, sum_finalize, sum_value, sum_inverse](
-        "my_sum",
-        n_arg=1,
-        flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
-    )
-
-    def get_row(row: Row) raises -> String:
-        return String(t"{row.get[Int64](0)} | {row.get[Int64](1)}")
+    db.execute_batch("CREATE TABLE numbers (value INTEGER); INSERT INTO numbers VALUES (1), (2), (3), (4), (5)")
+    db.create_window_function[Sum.step, Sum.inverse]("my_sum")
 
     # Sliding window: sum of current row and the one before it
     var stmt = db.prepare("""
@@ -612,10 +617,12 @@ def main() raises:
                my_sum(value) OVER (ORDER BY value ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
         FROM numbers
     """)
-    for row in stmt.query(get_row):
-        print(row)
-    # Output: 1|1, 2|3, 3|5, 4|7, 5|9
+    for row in stmt.query():
+        print(row.get[Int](0), row.get[Int](1))
+    # Output: 1 1, 2 3, 3 5, 4 7, 5 9
 ```
+
+`finalize` is called for every row, on a copy of the state, so keep the state small. With functions that take a `Context`, `create_window_function` takes five: init, step, finalize, value (the result so far) and inverse. See [`examples/07_window_functions.mojo`](examples/07_window_functions.mojo).
 
 ### Busy Handlers
 

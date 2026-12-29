@@ -191,6 +191,10 @@ Requires Mojo 1.3.0.
   `db.create_scalar_function[repeat]("repeat")` for `def repeat(text: String, count: Int) -> String`. The argument
   count (up to 8) and types come from the function. A NULL argument gives a NULL result without calling it, unless
   the argument is an `Optional` or a `Value`. Functions that take a `Context` are registered with `n_arg`, as before.
+- `Connection.create_aggregate_function` and `create_window_function` accept the methods of a state type that implements
+  the new `AggregateState` trait, e.g. `db.create_aggregate_function[Average.step]("average")` or
+  `db.create_window_function[Sum.step, Sum.inverse]("my_sum")`. Arguments work as in typed scalar functions, and a row
+  with a NULL argument is skipped. The existing functions that take a `Context` still work.
 - `params` can be any `Iterable`, or `Copyable` `IterableOwned`, whose elements conform to `ToSQL`, e.g. a `Set`, a
   `Span`, `range(3)` or `dict.values()`. Elements are bound by position, and yielding too many or too few raises
   `InvalidParameterCountError`. A type that implements `Params` is still bound with that.

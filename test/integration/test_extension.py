@@ -127,6 +127,9 @@ def test_everything_registered_works(build):
         print(*[x for x, in db.execute("SELECT x FROM t ORDER BY x COLLATE probe_reversed")])
         print(db.execute("SELECT probe_count()").fetchone()[0])
         print(db.execute("SELECT probe_repeat('ab', 2), probe_repeat(NULL, 2)").fetchone())
+        print(db.execute("SELECT probe_product(value) FROM generate_series(1, 5)").fetchone()[0])
+        window = "OVER (ORDER BY value ROWS 1 PRECEDING)"
+        print(db.execute(f"SELECT probe_window_product(value) {window} FROM generate_series(1, 4)").fetchall())
         try:
             db.execute("SELECT probe_fail()").fetchone()
         except sqlite3.OperationalError as e:
@@ -135,7 +138,8 @@ def test_everything_registered_works(build):
         build("probe"),
     )
     assert output[:5] == ["1", "5050", "c b a", "3", "('abab', None)"]
-    assert "failed on purpose" in output[5]
+    assert output[5:7] == ["120", "[(1,), (2,), (6,), (12,)]"]
+    assert "failed on purpose" in output[7]
 
 
 def test_functions_not_given_to_extensions_raise(build):

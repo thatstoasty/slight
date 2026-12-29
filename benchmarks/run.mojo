@@ -9,7 +9,9 @@ from functions.bench_execute import bench_connect_overhead, bench_execute_batch,
 from functions.bench_functions import (
     bench_aggregate_udf,
     bench_scalar_udf,
+    bench_typed_aggregate_udf,
     bench_typed_scalar_udf,
+    bench_typed_window_udf,
     bench_udf_registration,
     bench_window_udf,
 )
@@ -410,5 +412,7 @@ def main() raises:
         run(bench, bench_typed_scalar_udf, "typed_scalar_udf", conn)
         run(bench, bench_aggregate_udf, "aggregate_udf", conn)
         run(bench, bench_window_udf, "window_udf", conn)
+        run(bench, bench_typed_aggregate_udf, "typed_aggregate_udf", conn)
+        run(bench, bench_typed_window_udf, "typed_window_udf", conn)
 
     run_benchmarks(bench)

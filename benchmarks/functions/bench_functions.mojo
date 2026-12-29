@@ -3,8 +3,8 @@
 Measures the cost of:
 - Registration   — opening a connection and calling `create_scalar_function[...]`, no invocation.
 - Scalar UDF     — register + call a scalar function over 200 rows, taking a `Context` or typed arguments.
-- Aggregate UDF  — register + `SELECT my_sum(value) FROM t` over 200 rows.
-- Window UDF     — register + a windowed `OVER (...)` query over 200 rows.
+- Aggregate UDF  — register + `SELECT my_sum(value) FROM t` over 200 rows, both ways.
+- Window UDF     — register + a windowed `OVER (...)` query over 200 rows, both ways.
 
 `run.mojo` opens one in-memory connection per module, creates the table(s)
 these benchmarks use, and passes a pointer to it as the benchmark input. Only
@@ -23,7 +23,7 @@ From the workspace root::
 
 from slight.connection import Connection
 from slight.flags import PrepFlag
-from slight.functions import Context, FunctionFlags
+from slight.functions import AggregateState, Context, FunctionFlags
 from slight.sqlite3.types import MutExternalPointer
 from std.benchmark import Bencher
 
@@ -34,6 +34,23 @@ def halve(ctx: Context) raises -> Float64:
 
 def halve_typed(x: Float64) -> Float64:
     return x / 2.0
+
+
+struct Sum(AggregateState, Copyable):
+    comptime Result = Int64
+    var total: Int64
+
+    def __init__(out self):
+        self.total = 0
+
+    def step(mut self, x: Int64):
+        self.total += x
+
+    def inverse(mut self, x: Int64):
+        self.total -= x
+
+    def finalize(self) -> Int64:
+        return self.total
 
 
 def sum_init(mut ctx: Context) raises -> Int64:
@@ -123,6 +140,33 @@ def bench_window_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) raise
         )
         var stmt = conn[].prepare(
             "SELECT value, my_sum(value) OVER (ORDER BY value ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t",
+            PrepFlag.NONE,
+        )
+        for _ in stmt.query():
+            pass
+
+    b.iter(do)
+
+
+def bench_typed_aggregate_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """Like `bench_aggregate_udf`, with a state type instead of functions that take a `Context`."""
+
+    def do() raises {imm conn}:
+        conn[].create_aggregate_function[Sum.step]("typed_sum")
+        var stmt = conn[].prepare("SELECT typed_sum(value) FROM t", PrepFlag.NONE)
+        for _ in stmt.query():
+            pass
+
+    b.iter(do)
+
+
+def bench_typed_window_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """Like `bench_window_udf`, with a state type instead of functions that take a `Context`."""
+
+    def do() raises {imm conn}:
+        conn[].create_window_function[Sum.step, Sum.inverse]("typed_sum")
+        var stmt = conn[].prepare(
+            "SELECT value, typed_sum(value) OVER (ORDER BY value ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t",
             PrepFlag.NONE,
         )
         for _ in stmt.query():
