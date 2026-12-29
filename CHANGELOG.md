@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 While the version is below 1.0.0, minor releases may contain breaking changes;
 these are listed under **Breaking** in each release.
 
-## [0.7.0] - Unreleased
+## [0.8.0]
 
 Requires Mojo 1.3.0.
 
@@ -83,7 +83,6 @@ Requires Mojo 1.3.0.
 - `one_row` on `Connection` and `Statement` now raises `QueryReturnedMoreThanOneRowError`
   (`SlightError.query(.more_than_one_row)`) when the query returns more than one row, like rusqlite's `query_one`, instead of returning the first. `T` must also be `Deinitable`.
   The pragma helpers still take the first row.
-- Requires Mojo `>=1.2.0,<1.3.0`, up from `>=1.1.0,<1.2.0`.
 - Errors are typed. Most functions now raise `SlightError` instead of a plain `Error`. It groups
   errors by what failed, and each group is a smaller union you can match on by itself:
   - `sqlite(SqliteError)`, `transform(RowTransformError)`, `from_sql(FromSQLError)` and
