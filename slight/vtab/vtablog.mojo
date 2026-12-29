@@ -235,7 +235,7 @@ def _best_index(vtab: MutExternalPointer[VTabLog], index_info: MutExternalPointe
         var constraint = info.constraint(i)
         var rhs = info.rhs_value(i)
         var is_in = info.is_in_constraint(i)
-        var rhs_text = String(rhs.value()) if rhs else String("unknown")
+        var rhs_text = String(rhs.value()) if rhs else "unknown"
         print(t"  constraint[{i}]: {constraint}, rhs={rhs_text}, in={is_in}")
         if is_in and constraint.usable and not in_constraint:
             in_constraint = i
@@ -361,7 +361,7 @@ def _format_args(args: UpdateArgs, with_no_change: Bool) -> String:
     Returns:
         E.g. `[NULL, 3, 'a', <no change>]`.
     """
-    var out = String("[")
+    var out = "["
     for i in range(len(args)):
         if i > 0:
             out.write(", ")

@@ -162,7 +162,7 @@ def test_optional_is_one_parameter() raises:
     var db = Connection.open_in_memory()
     var empty = Optional[Int](None)
     assert_equal(db.one_column[Int]("SELECT ?1", Optional(5)), 5)
-    assert_equal(db.one_column[String]("SELECT ?1", Optional(String("text"))), "text")
+    assert_equal(db.one_column[String]("SELECT ?1", Optional("text")), "text")
     assert_true(db.one_column[Bool]("SELECT ?1 IS NULL", empty))
     assert_true(db.one_column[Bool]("SELECT ?1 IS NULL", (empty,)))
 

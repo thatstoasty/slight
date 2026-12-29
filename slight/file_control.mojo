@@ -221,7 +221,7 @@ struct DatabaseFile[conn: MutOrigin]:
     def size_limit(self) raises SqliteError -> Int:
         """Returns the most bytes an in-memory (`memdb` VFS) database may grow to.
 
-        Only the `memdb` VFS supports it: a database opened with `vfs=String("memdb")` or
+        Only the `memdb` VFS supports it: a database opened with `vfs="memdb"` or
         loaded with `Connection.deserialize`.
 
         Returns:

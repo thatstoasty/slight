@@ -289,7 +289,7 @@ def test_client_data_without_a_destructor() raises:
     # SQLite calls a destructor that isn't NULL when the data is replaced, removed or the connection closes, so this
     # crashes if `None` isn't passed as NULL.
     var db = _db()
-    var name = String("k")
+    var name = "k"
     var data = 1
     var ptr = MutExternalPointer[NoneType](unsafe_from_address=Int(Pointer(to=data)))
     for _ in range(3):

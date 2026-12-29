@@ -51,7 +51,7 @@ def check_log_passes_message_verbatim() raises:
     """`log` must not let SQLite read `%` sequences in the message as directives."""
     # With the message used as the format, `%s` and `%n` would read arguments
     # that were never passed, and `%%` would collapse to `%`.
-    var msg = String("100%% done: %s %d %n")
+    var msg = "100%% done: %s %d %n"
     log(Int32(1), msg)
     assert_equal(len(_logged()[]), 1)
     assert_equal(_logged()[][0], "1: 100%% done: %s %d %n")
@@ -73,7 +73,7 @@ def check_clear_config_log_stops_logging() raises:
     """`clear_config_log` turns the log off; since SQLite 3.42 that works after initialization too."""
     clear_config_log()
     var before = len(_logged()[])
-    var msg = String("not delivered")
+    var msg = "not delivered"
     log(Int32(1), msg)
     assert_equal(len(_logged()[]), before)
 

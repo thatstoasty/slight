@@ -1043,7 +1043,7 @@ struct Connection(Movable):
             Optional(message.value().as_c_string_span().ptr().unsafe_mut_cast[False]()) if message else None,
         )
         if rc != SqliteResult.OK:
-            raise SqliteError(rc, String("sqlite3_set_errmsg failed"))
+            raise SqliteError(rc, "sqlite3_set_errmsg failed")
 
     def set_client_data[T: Movable & Deinitable](mut self, var name: String, var value: T) raises SqliteCallError:
         """Stores `value` on the connection under `name` (`sqlite3_set_clientdata`).
@@ -2149,7 +2149,7 @@ struct Connection(Movable):
         if self._session_count > 0:
             raise SqliteError(
                 SqliteResult.MISUSE,
-                String("cannot register a pre-update hook while a session is recording this connection"),
+                "cannot register a pre-update hook while a session is recording this connection",
             )
         self.db.register_preupdate_hook(callback)
         self._preupdate_hook_registered = True

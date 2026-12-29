@@ -494,7 +494,7 @@ def test_savepoint_names_are_quoted() raises:
 
     for name in ["order", "my sp", 'a"b', "a'b", "", "é", "a; DELETE FROM foo; SAVEPOINT a"]:
         # Commit, after rolling back to the savepoint.
-        var sp = db.savepoint(String(name))
+        var sp = db.savepoint(name)
         assert_current_sum(1, db)
         sp.execute_batch("INSERT INTO foo VALUES(2)")
         sp.rollback()
@@ -503,8 +503,8 @@ def test_savepoint_names_are_quoted() raises:
         assert_true(db.is_autocommit())
 
         # Roll back in a block, nested in a savepoint with the same name.
-        var outer = db.savepoint(String(name))
-        with outer.savepoint(String(name)) as inner:
+        var outer = db.savepoint(name)
+        with outer.savepoint(name) as inner:
             inner.execute_batch("INSERT INTO foo VALUES(4)")
             inner.rollback()
         assert_current_sum(1, db)

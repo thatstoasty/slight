@@ -19,10 +19,10 @@ def main() raises:
         print("prepare failed:", e)
 
     # Applications can write to the same log. The message is logged as is, `%` included.
-    var msg = String("cache warmed to 100%")
+    var msg = "cache warmed to 100%"
     log(Int32(0), msg)
 
     # Turn the log off again. Later messages go nowhere.
     clear_config_log()
-    var dropped = String("not printed")
+    var dropped = "not printed"
     log(Int32(0), dropped)

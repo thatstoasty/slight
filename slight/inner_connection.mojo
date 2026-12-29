@@ -1410,7 +1410,7 @@ struct InnerConnection(
             msg: The log message text.
         """
         # Log through "%s" so `%` sequences in the message are not read as format directives.
-        var fmt = String("%s")
+        var fmt = "%s"
         sqlite3_log(err_code, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
 
     def set_extension_loading(mut self, *, enable: Bool) raises FunctionUnavailableError -> SqliteResult:

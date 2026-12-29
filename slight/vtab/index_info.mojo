@@ -262,7 +262,7 @@ struct IndexInfo:
             Error: If the loaded libsqlite3 does not provide `sqlite3_vtab_collation`.
         """
         var name = sqlite3_vtab_collation(self.ptr, c_int(i))
-        return String(name.value()) if name else String("BINARY")
+        return String(name.value()) if name else "BINARY"
 
     def order_by_count(self) -> Int:
         """Returns the number of `ORDER BY` terms.
@@ -658,7 +658,7 @@ struct InValues[origin: ImmOrigin]:
         if rc == SqliteResult.DONE:
             return None
         if rc != SqliteResult.OK:
-            raise SqliteError(rc, String("could not read IN list values"))
+            raise SqliteError(rc, "could not read IN list values")
         if not value:
             return None
         return ValueRef[Self.origin](value.value())

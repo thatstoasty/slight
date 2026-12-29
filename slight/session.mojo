@@ -860,7 +860,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
             "sqlite3changeset_start_v2",
         )
         guard case .some(it) = maybe_it else:
-            raise SqliteError(SqliteResult.NO_MEM, String("sqlite3changeset_start_v2 returned no iterator"))
+            raise SqliteError(SqliteResult.NO_MEM, "sqlite3changeset_start_v2 returned no iterator")
         self.it = it
 
     def __deinit__(deinit self):
@@ -1093,7 +1093,7 @@ struct Session[conn: MutOrigin](Movable):
         if connection[]._preupdate_hook_registered:
             raise SqliteError(
                 SqliteResult.MISUSE,
-                String("cannot create a session while a pre-update hook is registered; call clear_preupdate_hook()"),
+                "cannot create a session while a pre-update hook is registered; call clear_preupdate_hook()",
             )
         var session: Optional[MutExternalPointer[sqlite3_session]] = None
         var rc = sqlite3session_create(connection[].unsafe_ptr(), db_name.as_c_string_span().ptr(), Pointer(to=session))

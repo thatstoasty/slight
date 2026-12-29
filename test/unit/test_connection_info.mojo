@@ -86,12 +86,12 @@ def test_transaction_state() raises:
     db.execute_batch("BEGIN; SELECT * FROM users;")
     assert_equal(db.transaction_state(), TransactionState.read)
     db.execute_batch("INSERT INTO users (name) VALUES ('ann')")
-    assert_equal(db.transaction_state(String("main")), TransactionState.write)
-    assert_equal(db.transaction_state(String("temp")), TransactionState.none)
+    assert_equal(db.transaction_state("main"), TransactionState.write)
+    assert_equal(db.transaction_state("temp"), TransactionState.none)
     db.execute_batch("COMMIT")
     assert_equal(db.transaction_state(), TransactionState.none)
     with assert_raises(contains="unknown database"):
-        _ = db.transaction_state(String("nope"))
+        _ = db.transaction_state("nope")
 
 
 def test_attached_databases() raises:
@@ -156,18 +156,18 @@ def test_sql_input_error_offset() raises:
 
 def test_open_with_vfs() raises:
     with tempfile.TemporaryDirectory() as tmp:
-        var db = Connection.open(Path(tmp) / "dotfile.db", vfs=String("unix-dotfile"))
+        var db = Connection.open(Path(tmp) / "dotfile.db", vfs="unix-dotfile")
         db.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
         var stmt = db.prepare("SELECT count(*) FROM t")
         assert_equal(stmt.one_column[Int](), 1)
-    _ = Connection.open_in_memory(vfs=String("memdb"))
+    _ = Connection.open_in_memory(vfs="memdb")
     with assert_raises(contains="no such vfs: nope"):
-        _ = Connection.open_in_memory(vfs=String("nope"))
+        _ = Connection.open_in_memory(vfs="nope")
 
 
 def test_set_errmsg() raises:
     var db = _db()
-    db.set_errmsg(SqliteResult.BUSY, String("custom message"))
+    db.set_errmsg(SqliteResult.BUSY, "custom message")
     assert_equal(db.db.error_code(), SqliteResult.BUSY)
     assert_equal(db.error_msg(SqliteResult.BUSY).value(), "custom message")
 

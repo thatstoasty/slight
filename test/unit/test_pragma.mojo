@@ -266,7 +266,7 @@ __extension Computed(ToSQL):
             return Value.integer(42)
         elif self.kind == 2:
             return Value.real(1.5)
-        return Value.text(String("it's"))
+        return Value.text("it's")
 
 
 def test_sql_builder_owned_value() raises:

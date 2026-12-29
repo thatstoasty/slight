@@ -229,12 +229,12 @@ def print_relative_performance(
 
 
 def write_report(report: String) raises:
-    var header = String("Run on unknown system")
+    var header = "Run on unknown system"
     try:
         var platform = Python.import_module("platform")
         var system = String(platform.system())
 
-        var cpu_info = String("")
+        var cpu_info = ""
         if system == "Darwin":
             var subprocess = Python.import_module("subprocess")
             # Try to get MacOS CPU brand string

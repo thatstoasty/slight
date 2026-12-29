@@ -59,7 +59,7 @@ def test_other_elements_round_trip() raises:
     var db = Connection.open_in_memory()
     var codepoints: List[Codepoint] = [Codepoint("a"), Codepoint("é")]
     assert_equal(_round_trip(db, codepoints), codepoints)
-    var pointers: List[ArcPointer[String]] = [ArcPointer(String("a"))]
+    var pointers: List[ArcPointer[String]] = [ArcPointer("a")]
     assert_equal(_round_trip(db, pointers)[0][], "a")
 
 
@@ -68,7 +68,7 @@ def test_as_json_elements_round_trip() raises:
     var db = Connection.open_in_memory()
     var ints: List[AsJSON[Int]] = [AsJSON(1), AsJSON(2)]
     assert_equal(_round_trip(db, ints)[1].value, 2)
-    var strings: List[AsJSON[String]] = [AsJSON(String("5"))]
+    var strings: List[AsJSON[String]] = [AsJSON("5")]
     assert_equal(_round_trip(db, strings)[0].value, "5")
     var none: Optional[Int] = None
     var optionals: List[AsJSON[Optional[Int]]] = [AsJSON(none)]
@@ -77,7 +77,7 @@ def test_as_json_elements_round_trip() raises:
 
 def test_wrapped_as_json_elements_round_trip() raises:
     var db = Connection.open_in_memory()
-    var strings: List[Optional[AsJSON[String]]] = [Optional(AsJSON(String("5"))), None]
+    var strings: List[Optional[AsJSON[String]]] = [Optional(AsJSON("5")), None]
     var read = _round_trip(db, strings)
     assert_equal(read[0].value().value, "5")
     assert_false(Bool(read[1]))
@@ -91,7 +91,7 @@ def test_wrapped_as_json_elements_round_trip() raises:
 def test_matches_json_each() raises:
     """Every kind of element converts to the value SQLite's own `json_each` gives."""
     var db = Connection.open_in_memory()
-    var json = String(' [ 1 , -0, 2.0, 1e2, 1E400, -9e999, 9223372036854775808, "a\\u00e9", true, false, null, [1, 2], {"a":1} ] ')
+    var json = ' [ 1 , -0, 2.0, 1e2, 1E400, -9e999, 9223372036854775808, "a\\u00e9", true, false, null, [1, 2], {"a":1} ] '
     var values = db.one_column[List[Value]]("SELECT ?1", (json,))
     var expected = List[Value]()
     var stmt = db.prepare("SELECT value FROM json_each(?1)")
@@ -127,7 +127,7 @@ def test_invalid_json_raises() raises:
     var db = Connection.open_in_memory()
     for json in ["", "x", "{}", "1", "null", "[1", "[1,]", "[1 2]", "[1]x", "[01]", "[tru]", "[nan]"]:
         with assert_raises(contains="FromSQLError.other"):
-            _ = db.one_column[List[Int]]("SELECT ?1", (String(json),))
+            _ = db.one_column[List[Int]]("SELECT ?1", (json,))
     with assert_raises(contains="FromSQLError"):
         _ = db.one_column[List[List[Int]]]("SELECT '[[1 2]]'")
 
@@ -205,7 +205,7 @@ def test_tuple() raises:
     var db = Connection.open_in_memory()
     # `Codepoint` and `ArcPointer` have no default value.
     comptime T = Tuple[Int, String, Optional[Float64], List[Int], Codepoint, ArcPointer[String]]
-    var read = db.one_column[T]("SELECT ?1", ((1, "a", None, List[Int]([1, 2]), Codepoint("é"), String("b")),))
+    var read = db.one_column[T]("SELECT ?1", ((1, "a", None, List[Int]([1, 2]), Codepoint("é"), "b"),))
     assert_equal(read[0], 1)
     assert_equal(read[1], "a")
     assert_true(read[2] is None)
@@ -221,9 +221,9 @@ def test_fixed_lengths_must_match() raises:
     var db = Connection.open_in_memory()
     for json in ["[]", "[1]", "[1,2,3]"]:
         with assert_raises(contains="expected a JSON array of 2 elements"):
-            _ = db.one_column[Tuple[Int, Int]]("SELECT ?1", (String(json),))
+            _ = db.one_column[Tuple[Int, Int]]("SELECT ?1", (json,))
         with assert_raises(contains="expected a JSON array of 2 elements"):
-            _ = db.one_column[Array[Int, 2]]("SELECT ?1", (String(json),))
+            _ = db.one_column[Array[Int, 2]]("SELECT ?1", (json,))
 
 
 def test_dict_round_trips() raises:
@@ -246,16 +246,16 @@ def test_dict_keys() raises:
     assert_true(db.one_column[Dict[Bool, Int]]("SELECT ?1", (bools.copy(),)) == bools)
     var floats: Dict[Float64, Int] = {0.5: 1, inf[DType.float64](): 2}
     assert_true(db.one_column[Dict[Float64, Int]]("SELECT ?1", (floats.copy(),)) == floats)
-    var tuples: Dict[Tuple[Int, String], Int] = {(1, String("a")): 2}
+    var tuples: Dict[Tuple[Int, String], Int] = {(1, "a"): 2}
     var read = db.one_column[Dict[Tuple[Int, String], Int]]("SELECT ?1", (tuples.copy(),))
-    assert_equal(read[(1, String("a"))], 2)
+    assert_equal(read[(1, "a")], 2)
 
 
 def test_dict_rejects_invalid_input() raises:
     var db = Connection.open_in_memory()
     for json in ["", "[]", "null", '{"1":1', '{"1" 1}', '{"1":1,}', "{1:1}", '{"a":1}', '{"":1}', '{"1 2":1}']:
         with assert_raises(contains="FromSQLError.other"):
-            _ = db.one_column[Dict[Int, Int]]("SELECT ?1", (String(json),))
+            _ = db.one_column[Dict[Int, Int]]("SELECT ?1", (json,))
     with assert_raises(contains="out_of_range(300)"):
         _ = db.one_column[Dict[Int8, Int]]("SELECT '{\"300\":1}'")
     with assert_raises(contains="value is TEXT"):

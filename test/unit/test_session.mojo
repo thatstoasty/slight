@@ -148,9 +148,9 @@ def test_records_insert_update_delete() raises:
     var changes = _describe(session.changeset())
     assert_equal(len(changes), 3)
     # An update records the primary key and the changed columns; unchanged ones have no value.
-    assert_true(String("SQLITE_INSERT t |3,new,30,") in changes)
-    assert_true(String("SQLITE_UPDATE t 1,-,10,|-,-,11,") in changes)
-    assert_true(String("SQLITE_DELETE t 2,gone,20,|") in changes)
+    assert_true("SQLITE_INSERT t |3,new,30," in changes)
+    assert_true("SQLITE_UPDATE t 1,-,10,|-,-,11," in changes)
+    assert_true("SQLITE_DELETE t 2,gone,20,|" in changes)
 
 
 def test_operation_and_primary_key() raises:
@@ -352,8 +352,8 @@ def test_conflicts_not_found_and_data() raises:
     replica.apply(changeset, _omit)
     var conflicts = _state()[].conflicts.copy()
     assert_equal(len(conflicts), 2)
-    assert_true(String("SQLITE_CHANGESET_DATA existing=changed") in conflicts)
-    assert_true(String("SQLITE_CHANGESET_NOTFOUND") in conflicts)
+    assert_true("SQLITE_CHANGESET_DATA existing=changed" in conflicts)
+    assert_true("SQLITE_CHANGESET_NOTFOUND" in conflicts)
 
 
 def test_abort_rolls_back() raises:
@@ -542,9 +542,9 @@ def test_named_iterator_loop_and_invert() raises:
     it.raise_if_error()
     # Inverted: the insert becomes a delete and the delete an insert.
     assert_equal(len(codes), 3)
-    assert_true(String("SQLITE_DELETE") in codes)
-    assert_true(String("SQLITE_INSERT") in codes)
-    assert_true(String("SQLITE_UPDATE") in codes)
+    assert_true("SQLITE_DELETE" in codes)
+    assert_true("SQLITE_INSERT" in codes)
+    assert_true("SQLITE_UPDATE" in codes)
 
 
 def test_item_to_owned_matches_loop() raises:

@@ -35,7 +35,7 @@ def count_finalize(mut ctx: Context, acc: Int64) raises -> Int64:
 
 
 def concat_init(mut ctx: Context) raises -> String:
-    return String("")
+    return ""
 
 
 def concat_step(mut ctx: Context, mut acc: String) raises:

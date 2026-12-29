@@ -778,7 +778,7 @@ def test_row_keeps_rows_alive() raises:
     var rows = stmt.query()
     var row = rows.next().value()
     # `rows` is not used again, but `row` borrows it, so the statement must not be reset yet.
-    var unrelated = String("work between next() and get()")
+    var unrelated = "work between next() and get()"
     assert_true(unrelated.byte_length() > 0)
     assert_equal(row.get[Int64](0), 7)
 
@@ -1050,7 +1050,7 @@ def test_text_with_embedded_nul_is_read_in_full() raises:
     var db = Connection.open_in_memory()
     var s = db.one_column[String]("SELECT 'a' || char(0) || 'b'")
     assert_equal(s.byte_length(), 3)
-    assert_equal(s, String("a\x00b"))
+    assert_equal(s, "a\x00b")
 
 
 def main() raises:

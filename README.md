@@ -743,7 +743,7 @@ def main() raises:
     except:
         pass  # [sqlite log] 1 no such table: missing_table in "SELECT * FROM missing_table"
 
-    var msg = String("cache warmed to 100%")
+    var msg = "cache warmed to 100%"
     log(Int32(0), msg)  # [sqlite log] 0 cache warmed to 100%
 
     clear_config_log()
@@ -1398,7 +1398,7 @@ Also on `Connection`:
   `unsafe_client_data[T](name)` / `remove_client_data(name)` store values on the connection that it
   destroys when they're replaced or it closes.
 
-`Connection.open(path, vfs=String("unix-dotfile"))` picks a VFS. When a statement doesn't compile and
+`Connection.open(path, vfs="unix-dotfile")` picks a VFS. When a statement doesn't compile and
 SQLite knows where, preparing it raises `PrepareError.sql_input` with the message, the SQL and
 the byte `offset` of the offending token, e.g. offset 7 for `SELECT nope FROM t`.
 

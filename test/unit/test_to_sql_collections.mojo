@@ -56,8 +56,8 @@ def test_element_types() raises:
 
 def test_strings_round_trip_through_sqlite_json() raises:
     var db = Connection.open_in_memory()
-    var text = String('quote " backslash \\ newline \n control \x01 é')
-    var list: List[String] = [String("first"), text]
+    var text = 'quote " backslash \\ newline \n control \x01 é'
+    var list: List[String] = ["first", text]
     assert_equal(db.one_column[String]("SELECT ?1 ->> 1", (list.copy(),)), text)
     assert_equal(db.one_column[Int]("SELECT json_array_length(?1)", (list^,)), 2)
 
@@ -96,7 +96,7 @@ def test_nested_collections_are_not_quoted_again() raises:
     var db = Connection.open_in_memory()
     var lists: List[List[Int]] = [[1, 2], List[Int](), [3]]
     assert_equal(db.one_column[String](QUOTE, (lists^,)), "text:[[1,2],[],[3]]")
-    var tuples = [(1, String("a")), (2, String("b"))]
+    var tuples = [(1, "a"), (2, "b")]
     assert_equal(db.one_column[String](QUOTE, (tuples^,)), 'text:[[1,"a"],[2,"b"]]')
     var dicts = [{"k": 1}]
     assert_equal(db.one_column[String](QUOTE, (dicts^,)), 'text:[{"k":1}]')
@@ -137,7 +137,7 @@ def test_json_output_owns_its_text() raises:
 def test_tuple_uses_to_sql() raises:
     var db = Connection.open_in_memory()
     var optional: Optional[Int] = None
-    var tuple = (1, True, 1.5, String('a"b'), Tag("t"), optional, (2, String("c")))
+    var tuple = (1, True, 1.5, 'a"b', Tag("t"), optional, (2, "c"))
     assert_equal(db.one_column[String](QUOTE, (tuple^,)), 'text:[1,1,1.5,"a\\"b","\\"t\\"",null,[2,"c"]]')
 
 
@@ -145,7 +145,7 @@ def test_variant_binds_active_value() raises:
     var db = Connection.open_in_memory()
     comptime V = Variant[Int, String, List[Int]]
     assert_equal(db.one_column[String](QUOTE, (V(5),)), "integer:5")
-    assert_equal(db.one_column[String](QUOTE, (V(String("hi")),)), "text:hi")
+    assert_equal(db.one_column[String](QUOTE, (V("hi"),)), "text:hi")
     assert_equal(db.one_column[String](QUOTE, (V(List[Int]([1, 2])),)), "text:[1,2]")
 
 
@@ -153,11 +153,11 @@ def test_nested_variants_and_optionals() raises:
     """Text is quoted only when the value held isn't JSON already."""
     var db = Connection.open_in_memory()
     comptime V = Variant[Int, String, List[Int]]
-    var variants: List[V] = [V(5), V(String("[1]")), V(List[Int]([1, 2]))]
+    var variants: List[V] = [V(5), V("[1]"), V(List[Int]([1, 2]))]
     assert_equal(db.one_column[String](QUOTE, (variants^,)), 'text:[5,"[1]",[1,2]]')
     var optionals: List[Optional[List[Int]]] = [Optional(List[Int]([1])), None]
     assert_equal(db.one_column[String](QUOTE, (optionals^,)), "text:[[1],null]")
-    assert_equal(db.one_column[String](QUOTE, (List([Optional(String("a"))]),)), 'text:["a"]')
+    assert_equal(db.one_column[String](QUOTE, (List([Optional("a")]),)), 'text:["a"]')
 
 
 def test_dict_uses_to_sql() raises:
@@ -175,7 +175,7 @@ def test_dict_keys_become_strings() raises:
     var db = Connection.open_in_memory()
     var ints: Dict[Int, Float64] = {1: 1.5, 2: 2.5}
     assert_equal(db.one_column[String](QUOTE, (ints^,)), 'text:{"1":1.5,"2":2.5}')
-    var tuples: Dict[Tuple[Int, String], Int] = {(1, String("a")): 2}
+    var tuples: Dict[Tuple[Int, String], Int] = {(1, "a"): 2}
     assert_equal(db.one_column[Int]("SELECT json_valid(?1)", (tuples.copy(),)), 1)
     assert_equal(db.one_column[String]("SELECT key FROM json_each(?1)", (tuples^,)), '[1,"a"]')
 
@@ -205,7 +205,7 @@ def test_pointers_bind_their_pointee() raises:
     assert_equal(db.one_column[String](QUOTE, (OwnedPointer(5),)), "integer:5")
     assert_equal(db.one_column[String](QUOTE, (ArcPointer(5),)), "integer:5")
 
-    var text = String("a string long enough that it has to be heap allocated")
+    var text = "a string long enough that it has to be heap allocated"
     assert_equal(db.one_column[String](QUOTE, (Pointer(to=text),)), "text:" + text)
     assert_equal(db.one_column[String](QUOTE, (OwnedPointer(text),)), "text:" + text)
     assert_equal(db.one_column[String](QUOTE, (ArcPointer(text),)), "text:" + text)
@@ -217,7 +217,7 @@ def test_pointers_bind_their_pointee() raises:
 def test_nested_pointers() raises:
     """Text behind a pointer is quoted only if it isn't JSON already."""
     var db = Connection.open_in_memory()
-    var strings: List[ArcPointer[String]] = [ArcPointer(String("[1]"))]
+    var strings: List[ArcPointer[String]] = [ArcPointer("[1]")]
     assert_equal(db.one_column[String](QUOTE, (strings^,)), 'text:["[1]"]')
     var lists: List[ArcPointer[List[Int]]] = [ArcPointer(List[Int]([1, 2]))]
     assert_equal(db.one_column[String](QUOTE, (lists^,)), "text:[[1,2]]")

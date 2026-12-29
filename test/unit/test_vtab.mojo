@@ -357,7 +357,7 @@ def test_sqlite_calls_optional_callbacks_with_the_declared_arguments() raises:
     module.xFindFunction = FindFunction(_find_abs)
 
     var conn = Connection.open_in_memory()
-    var name = String("m")
+    var name = "m"
     var rc = sqlite3_create_module_v2(
         conn.db.db, name.as_c_string_span().ptr(), Pointer(to=module), _NULL_PTR, DestructorHint.static.destructor()
     )
