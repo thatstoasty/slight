@@ -844,6 +844,57 @@ def test_one_row_typed_destroys_row_once() raises:
     assert_equal(live[0], 0)
 
 
+struct _Celsius(Copyable, FromSQL):
+    """Implements `FromSQL` itself, so it is read as one value rather than by field."""
+
+    var degrees: Float64
+
+    def __init__(out self, value: ValueRef) raises FromSQLError:
+        self.degrees = Float64(value) / 10
+
+
+def test_query_single_column() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE t (n INTEGER, s TEXT); INSERT INTO t VALUES (1, 'a'), (2, NULL), (3, 'c')")
+    var stmt = db.prepare("SELECT n FROM t WHERE n >= ?1 ORDER BY n")
+    assert_equal(stmt.query[Int]([2]).collect(), [2, 3])
+    var total = 0
+    for n in stmt.query[Int]([1]):
+        total += n
+    assert_equal(total, 6)
+    assert_equal(stmt.query([1]).as_type[Int]().collect(), [1, 2, 3])
+    assert_equal(len(stmt.query[Int]([9]).collect()), 0)
+
+    stmt = db.prepare("SELECT s FROM t ORDER BY n")
+    var names = stmt.query[Optional[String]]().collect()
+    assert_equal(len(names), 3)
+    assert_equal(names[0].value(), "a")
+    assert_false(Bool(names[1]))
+    assert_equal(names[2].value(), "c")
+
+    # A struct that implements `FromSQL` is converted as a whole, whatever the column's name.
+    stmt = db.prepare("SELECT 215.0 AS reading")
+    assert_equal(stmt.query[_Celsius]().collect()[0].degrees, 21.5)
+
+
+def test_query_single_column_errors() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 1, 2")
+    with assert_raises(contains="but the query returned 2"):
+        _ = stmt.query[Int]().collect()
+    stmt = db.prepare("SELECT 1 UNION ALL SELECT 'a'")
+    with assert_raises(contains="FromSQLError.invalid_type"):
+        _ = stmt.query[Int]().collect()
+    # A `for` loop stops at the error and keeps it.
+    var rows = stmt.query[Int]()
+    var count = 0
+    for _ in rows:
+        count += 1
+    assert_equal(count, 1)
+    with assert_raises(contains="FromSQLError.invalid_type"):
+        rows.raise_if_error()
+
+
 def test_typed_rows_column_mismatch_raises() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 'Ada' AS first, 'Lovelace' AS surname")

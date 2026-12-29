@@ -587,20 +587,31 @@ struct Statement[conn: MutOrigin](Movable):
         //,
         T: MoveDestructible,
     ](mut self, params: P = ()) raises BindError -> TypedRows[Self.conn, origin_of(self), T]:
-        """Executes the query and returns a mapped iterator that transforms each row.
+        """Executes the query and returns an iterator that converts each row to `T`.
 
-        This method applies a transformation function to each row returned by the query,
-        allowing you to convert database rows into custom types.
+        If `T` implements `FromSQL`, the query must return one column, which is converted to `T`. Otherwise `T` must be
+        a struct, and each field is read from the column with the same name, ignoring case. If the columns don't match
+        `T`, reading the first row raises a `RowTransformError`.
+
+        ```mojo
+        from slight import Connection
+
+        def main() raises:
+            var db = Connection.open_in_memory()
+            var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2")
+            var numbers = stmt.query[Int]().collect()
+            print(len(numbers))  # 2
+        ```
 
         Parameters:
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-            T: The type that each row will be transformed into.
+            T: The type to convert each row into: a type that implements `FromSQL`, or a struct whose fields do.
 
         Args:
             params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
-            A MappedRows iterator that yields transformed values of type T.
+            A TypedRows iterator that yields values of type `T`.
 
         Raises:
             SqliteError: If any other error occurs during sqlite execution.
@@ -720,11 +731,13 @@ struct Statement[conn: MutOrigin](Movable):
             var rows = self.query(params)
             guard case .some(row) = rows.next() else:
                 raise QueryReturnedNoRowsError()
+
             var column_count = Int(rows.stmt[].column_count())
             if column_count != 1:
                 raise RowTransformError(
                     t"Expected one column to convert to '{reflect[T].name()}', but the query returned {column_count}."
                 )
+
             var value = row.get[T](0)
             if rows._step():
                 raise QueryReturnedMoreThanOneRowError()
@@ -733,9 +746,11 @@ struct Statement[conn: MutOrigin](Movable):
             var rows = self.query[T](params)
             if not rows._advance():
                 raise QueryReturnedNoRowsError()
+
             var value = rows._current()
             if rows._advance():
                 raise QueryReturnedMoreThanOneRowError()
+
             return value^
 
     def maybe_one_row[

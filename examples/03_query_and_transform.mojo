@@ -66,6 +66,12 @@ def main() raises:
     for employee in stmt.query[Employee]():
         print(employee)
 
+    # If the query returns one column, its values can be read directly.
+    var names = db.prepare("SELECT NAME FROM COMPANY;")
+    print("\nAll names:")
+    for name in names.query[String]():
+        print(name)
+
     # Same as with `query`, we can also call `as_type` on the `Rows` iterator returned by `query`.
     stmt.reset()
     for employee in stmt.query().as_type[Employee]():

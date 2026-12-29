@@ -58,6 +58,8 @@ Requires Mojo 1.3.0.
 - **`query[T]()` and `as_type[T]()` fill each field from the column with the same name**, ignoring case, instead of
   by position. Columns in a different order than the fields used to be swapped silently. A field without a column
   of its name now raises `RowTransformError`: rename the column with `AS`, e.g. `SELECT count(*) AS total`.
+- `query[T]()` and `as_type[T]()` read a struct that implements `FromSQL` itself from the query's only column, instead
+  of filling its fields.
 - **A `Dict` of parameters must have a value for every parameter of the statement.** One that was left out used to be
   NULL, or keep its value from an earlier execution; now it raises `BindIndexError`, which names it. To bind NULL,
   use an empty `Optional`.
@@ -195,6 +197,8 @@ Requires Mojo 1.3.0.
   the new `AggregateState` trait, e.g. `db.create_aggregate_function[Average.step]("average")` or
   `db.create_window_function[Sum.step, Sum.inverse]("my_sum")`. Arguments work as in typed scalar functions, and a row
   with a NULL argument is skipped. The existing functions that take a `Context` still work.
+- `query[T]()` and `as_type[T]()` accept a type that implements `FromSQL`, e.g. `stmt.query[Int]()`, if the query
+  returns one column.
 - `one_row[T](sql, params)` on `Connection`, `Transaction` and `Savepoint`, and `Statement.one_row[T](params)`, convert
   the row to a struct by column name, or to a type that implements `FromSQL`, without a transform function.
 - `params` can be any `Iterable`, or `Copyable` `IterableOwned`, whose elements conform to `ToSQL`, e.g. a `Set`, a
