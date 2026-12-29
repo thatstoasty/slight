@@ -357,5 +357,5 @@ Requires Mojo 1.3.0.
 - Requires Mojo `>=1.1.0,<1.2.0`, and updated for the Mojo 1.1.0 standard library
   (`CStringSpan` is now `CStringSpan`).
 
-[0.7.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD
+[0.8.0]: https://github.com/thatstoasty/slight/compare/v0.7.0...HEAD
 [0.3.1]: https://github.com/thatstoasty/slight/compare/v0.3.0...v0.3.1
