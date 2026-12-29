@@ -159,7 +159,7 @@ Requires Mojo 1.3.0.
 - `ValueRef` is now an `enum` with the cases `null`, `integer(Int64)`, `real(Float64)`,
   `text(StringSpan)` and `blob(Span[Byte])`. The `Null`, `Integer`, `Real`, `Text` and `Blob` wrapper
   structs, the `SQLRefType` trait, `isa[T]()` and `value[T]` access are removed, and `slight.types` no
-  longer exports the wrapper structs. Inspect a value with `match`, `is_null()` or the existing
+  longer exports the wrapper structs. Inspect a value with `match` or the existing
   `as_int64()`, `as_float64()` and `unsafe_as_*()` accessors, and build one with e.g.
   `ValueRef[origin].integer(42)`.
 - `Value` is now an `enum` with the same five cases, owning a `String` / `List[Byte]`
@@ -222,7 +222,7 @@ Requires Mojo 1.3.0.
   `IOERR_READ`, `BUSY_TIMEOUT`), plus `SqliteResult.name()` and `SqliteResult.primary()`.
 - `Rows.next()`, `Rows.raise_if_error()` and `Rows.reset()`, with matching methods on `MappedRows` and
   `TypedRows`.
-- `ValueRef.type_name()`, `ValueRef.data_type()`, `ValueRef.is_null()` and `ValueRef.unsafe_origin_cast()`.
+- `ValueRef.type_name()`, `ValueRef.data_type()` and `ValueRef.unsafe_origin_cast()`.
 - `DataType.code()`, `TextEncoding.code()`, `CheckpointMode.code()`, `UpdateOperation.code()` and
   `Limit.code()`.
 - `Statement` has a readable representation, e.g. `Statement(SELECT 1)`.
