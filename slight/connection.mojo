@@ -804,6 +804,48 @@ struct Connection(Movable):
         var stmt = self.prepare(sql)
         return stmt.one_row(transform^, params)
 
+    def one_row[P: AnyType, //, T: MoveDestructible](mut self, var sql: String, params: P = ()) raises SlightError -> T:
+        """Executes a SQL query and returns its single row, converted to `T`.
+
+        If `T` implements `FromSQL`, the query must return one column, which is converted to `T`. Otherwise `T` must be
+        a struct, and each field is read from the column with the same name, ignoring case. The query must return
+        exactly one column per field.
+
+        ```mojo
+        from slight import Connection
+
+        struct User(Movable):
+            var id: Int
+            var name: String
+
+        def main() raises:
+            var db = Connection.open_in_memory()
+            var user = db.one_row[User]("SELECT 1 AS id, ?1 AS name", ["Alice"])
+            print(user.id, user.name)  # 1 Alice
+        ```
+
+        Parameters:
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+            T: The type to convert the row into: a type that implements `FromSQL`, or a struct whose fields do.
+
+        Args:
+            sql: The SQL query to execute.
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+
+        Returns:
+            The single row returned by the query.
+
+        Raises:
+            PrepareError: If the SQL can't be compiled, or isn't exactly one statement.
+            QueryReturnedNoRowsError: If the query returned no rows.
+            QueryReturnedMoreThanOneRowError: If the query returned more than one row.
+            RowTransformError: If the columns don't match `T`.
+            ColumnConversionError: If a column's value can't be converted.
+        """
+        _assert_params[P]()
+        var stmt = self.prepare(sql)
+        return stmt.one_row[T](params)
+
     def _first_row[
         T: Movable, F: RowTransformFn[T], //
     ](mut self, var sql: String, var transform: F) raises SlightError -> T:

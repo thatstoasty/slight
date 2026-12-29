@@ -287,7 +287,11 @@ def main() raises:
         print(user)
 
     # Get exactly one row: no rows or more than one raises a `QueryError`
-    var user = db.one_row("SELECT * FROM users WHERE id = ?1", to_user, [1])
+    var user = db.one_row[User]("SELECT * FROM users WHERE id = ?1", [1])
+    print("Found:", user)
+
+    # The same, with a transform function
+    user = db.one_row("SELECT * FROM users WHERE id = ?1", to_user, [2])
     print("Found:", user)
 
     # Get a single column from a single row, without a transform function
@@ -302,7 +306,7 @@ def main() raises:
         print("No user with that id")
 ```
 
-Note: `query[T]()` fills each field of the struct from the column with the same name, ignoring case, whatever order the columns are in. The query must return exactly one column per field, so name expressions with `AS`, e.g. `count(*) AS total`. A field without a column raises a `RowTransformError`. Every field must implement `FromSQL`, and the struct doesn't need a default constructor.
+Note: `query[T]()` and `one_row[T]()` fill each field of the struct from the column with the same name, ignoring case, whatever order the columns are in. The query must return exactly one column per field, so name expressions with `AS`, e.g. `count(*) AS total`. A field without a column raises a `RowTransformError`. Every field must implement `FromSQL`, and the struct doesn't need a default constructor. `one_row[T]()` also accepts a type that implements `FromSQL` itself, such as `Int`, if the query returns one column.
 
 ### Cursors (experimental)
 

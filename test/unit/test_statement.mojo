@@ -784,6 +784,66 @@ def test_typed_rows_match_columns_by_name() raises:
     assert_equal(names[1].last, "Hopper")
 
 
+def test_one_row_typed() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE p (LAST TEXT, First TEXT); INSERT INTO p VALUES ('Lovelace', 'Ada'), ('Hopper', 'Grace')")
+    # A struct is filled by column name, ignoring case.
+    var name = db.one_row[_Name]("SELECT * FROM p WHERE first = ?1", ["Ada"])
+    assert_equal(name.first, "Ada")
+    assert_equal(name.last, "Lovelace")
+    # A type that implements `FromSQL` is read from the only column.
+    assert_equal(db.one_row[Int]("SELECT count(*) FROM p"), 2)
+    assert_equal(db.one_row[String]("SELECT last FROM p WHERE first = 'Grace'"), "Hopper")
+    assert_false(Bool(db.one_row[Optional[Int]]("SELECT NULL")))
+    # The statement can be used again, also after an error.
+    var stmt = db.prepare("SELECT * FROM p WHERE first >= ?1")
+    assert_equal(stmt.one_row[_Name](["Grace"]).last, "Hopper")
+    with assert_raises(contains="more_than_one_row"):
+        _ = stmt.one_row[_Name](["Ada"])
+    assert_equal(stmt.one_row[_Name](["Grace"]).last, "Hopper")
+    # Through a transaction.
+    var tx = db.transaction()
+    assert_equal(tx.one_row[_Name]("SELECT * FROM p WHERE last = ?1", ["Hopper"]).first, "Grace")
+    tx.commit()
+
+
+def test_one_row_typed_errors() raises:
+    var db = Connection.open_in_memory()
+    with assert_raises(contains="no_rows"):
+        _ = db.one_row[_Name]("SELECT 'a' AS first, 'b' AS last WHERE 0")
+    with assert_raises(contains="no_rows"):
+        _ = db.one_row[Int]("SELECT 1 WHERE 0")
+    with assert_raises(contains="more_than_one_row"):
+        _ = db.one_row[Int]("SELECT 1 UNION ALL SELECT 2")
+    with assert_raises(contains="No column named 'last'"):
+        _ = db.one_row[_Name]("SELECT 'a' AS first, 'b' AS surname")
+    with assert_raises(contains="but the query returned 2"):
+        _ = db.one_row[Int]("SELECT 1, 2")
+    with assert_raises(contains="FromSQLError.invalid_type"):
+        _ = db.one_row[Int]("SELECT 'a'")
+    # The second row fails to step, rather than being ignored.
+    with assert_raises(contains="integer overflow"):
+        _ = db.one_row[Int]("SELECT abs(value) FROM (SELECT 1 AS value UNION ALL SELECT -9223372036854775808)")
+
+
+def test_one_row_typed_destroys_row_once() raises:
+    var live = List[Int](length=1, fill=0)
+    var address = Int(live.unsafe_ptr())
+    var db = Connection.open_in_memory()
+    var sql = "SELECT ?1 AS a, 'a name too long to be stored inline' AS name, ?1 AS b, 1 AS n, ?1 AS c"
+    var row = db.one_row[_TrackedRow](sql, [address])
+    assert_equal(row.name, "a name too long to be stored inline")
+    assert_equal(live[0], 3)
+    _ = row^
+    assert_equal(live[0], 0)
+    # The first row is destroyed when a second one is an error.
+    with assert_raises(contains="more_than_one_row"):
+        _ = db.one_row[_TrackedRow](String(sql, " UNION ALL ", sql), [address])
+    with assert_raises(contains="more_than_one_row"):
+        _ = db.one_row[_Tracked]("SELECT ?1 UNION ALL SELECT ?1", [address])
+    assert_equal(live[0], 0)
+
+
 def test_typed_rows_column_mismatch_raises() raises:
     var db = Connection.open_in_memory()
     var stmt = db.prepare("SELECT 'Ada' AS first, 'Lovelace' AS surname")

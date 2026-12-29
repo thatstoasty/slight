@@ -45,6 +45,9 @@ def main() raises:
     var stmt = db.prepare("SELECT * FROM COMPANY LIMIT 1;")
     print("Employee:", db.one_row("SELECT * FROM COMPANY LIMIT 1;", transform_row))
 
+    # A struct can also be filled by column name, without a transform function.
+    print("Employee:", db.one_row[Employee]("SELECT * FROM COMPANY WHERE ID = ?1;", [2]))
+
     # query returns an iterator which transforms rows into Employee structs.
     stmt = db.prepare("SELECT * FROM COMPANY;")
     print("\nAll employees mapped by transform function:")

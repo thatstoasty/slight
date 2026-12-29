@@ -15,7 +15,7 @@ from slight.error import (
 from slight.params import List, _assert_params, _bind_params
 from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
-from slight.row import MappedRows, Rows, RowTransformFn, TypedRows
+from slight.row import MappedRows, Rows, RowTransformError, RowTransformFn, TypedRows
 from slight.sqlite3.types import FunctionUnavailableError
 from slight.sqlite_buffer import _sqlite_str_to_string
 from slight.trace import StatementStatus
@@ -690,6 +690,53 @@ struct Statement[conn: MutOrigin](Movable):
         if rows._advance():
             raise QueryReturnedMoreThanOneRowError()
         return row^
+
+    def one_row[P: AnyType, //, T: MoveDestructible](mut self, params: P = ()) raises SlightError -> T:
+        """Executes a SQL query and returns its single row, converted to `T`.
+
+        If `T` implements `FromSQL`, the query must return one column, which is converted to `T`. Otherwise `T` must be
+        a struct, and each field is read from the column with the same name, as `query[T]()` does.
+
+        Parameters:
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+            T: The type to convert the row into: a type that implements `FromSQL`, or a struct whose fields do.
+
+        Args:
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+
+        Returns:
+            The single row returned by the query.
+
+        Raises:
+            QueryReturnedNoRowsError: Query returned no rows.
+            QueryReturnedMoreThanOneRowError: Query returned more than one row.
+            RowTransformError: If the columns don't match `T`.
+            ColumnConversionError: If a column's value can't be converted.
+            SqliteError: If any other error occurs during sqlite execution.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
+        """
+        _assert_params[P]()
+        comptime if conforms_to(T, FromSQL):
+            var rows = self.query(params)
+            guard case .some(row) = rows.next() else:
+                raise QueryReturnedNoRowsError()
+            var column_count = Int(rows.stmt[].column_count())
+            if column_count != 1:
+                raise RowTransformError(
+                    t"Expected one column to convert to '{reflect[T].name()}', but the query returned {column_count}."
+                )
+            var value = row.get[T](0)
+            if rows._step():
+                raise QueryReturnedMoreThanOneRowError()
+            return value^
+        else:
+            var rows = self.query[T](params)
+            if not rows._advance():
+                raise QueryReturnedNoRowsError()
+            var value = rows._current()
+            if rows._advance():
+                raise QueryReturnedMoreThanOneRowError()
+            return value^
 
     def maybe_one_row[
         T: Movable, F: RowTransformFn[T], P: AnyType, //

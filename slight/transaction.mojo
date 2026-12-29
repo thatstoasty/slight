@@ -3,6 +3,7 @@ from slight.connection import Connection
 from slight.error import SlightError, SqliteError
 from slight.pragma import Sql
 from slight.row import RowTransformFn
+from slight.util import MoveDestructible
 
 
 enum TransactionBehavior(Equatable, ImplicitlyCopyable):
@@ -136,6 +137,28 @@ trait ConnectionMethods:
                 (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`).
         """
         return self._connection()[].one_row(sql^, transform^, params)
+
+    def one_row[P: AnyType, //, T: MoveDestructible](self, var sql: String, params: P = ()) raises -> T:
+        """Executes a SQL query and returns its single row, converted to `T`, using the underlying connection.
+
+        Thin forwarding method to `Connection.one_row`.
+
+        Parameters:
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+            T: The type to convert the row into: a type that implements `FromSQL`, or a struct whose fields do.
+
+        Args:
+            sql: The SQL query to execute.
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+
+        Returns:
+            The single row returned by the query.
+
+        Raises:
+            SlightError: If the query fails, returns no rows or more than one
+                (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`), or its columns don't match `T`.
+        """
+        return self._connection()[].one_row[T](sql^, params)
 
     def maybe_one_row[
         T: Movable,
