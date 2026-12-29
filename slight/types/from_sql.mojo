@@ -94,6 +94,12 @@ trait _WrapsFromSQL:
         ...
 
 
+trait _ReadsNull:
+    """Implemented by types that have a value for NULL, so a typed SQL function is called with it."""
+
+    pass
+
+
 def _reads_json_text[T: AnyType]() -> Bool:
     """Returns whether `T` reads JSON text, so an element of a JSON array must be passed to it unparsed.
 
@@ -111,7 +117,7 @@ def _reads_json_text[T: AnyType]() -> Bool:
         return False
 
 
-__extension Optional(FromSQL, _WrapsFromSQL):
+__extension Optional(FromSQL, _ReadsNull, _WrapsFromSQL):
     @staticmethod
     def _inner_reads_json_text() -> Bool:
         """Returns whether the wrapped type reads JSON text.
@@ -172,7 +178,7 @@ __extension Bool(FromSQL):
         self = value.as_int64() != 0
 
 
-__extension NoneType(FromSQL):
+__extension NoneType(FromSQL, _ReadsNull):
     def __init__(out self, value: ValueRef):
         """Initializes the type from a SQL value.
 

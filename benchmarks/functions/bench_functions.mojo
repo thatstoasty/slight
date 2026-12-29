@@ -2,7 +2,7 @@
 
 Measures the cost of:
 - Registration   — opening a connection and calling `create_scalar_function[...]`, no invocation.
-- Scalar UDF     — register + call a scalar function over 200 rows.
+- Scalar UDF     — register + call a scalar function over 200 rows, taking a `Context` or typed arguments.
 - Aggregate UDF  — register + `SELECT my_sum(value) FROM t` over 200 rows.
 - Window UDF     — register + a windowed `OVER (...)` query over 200 rows.
 
@@ -30,6 +30,10 @@ from std.benchmark import Bencher
 
 def halve(ctx: Context) raises -> Float64:
     return ctx.get_double(0) / 2.0
+
+
+def halve_typed(x: Float64) -> Float64:
+    return x / 2.0
 
 
 def sum_init(mut ctx: Context) raises -> Int64:
@@ -73,6 +77,18 @@ def bench_scalar_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) raise
     def do() raises {imm conn}:
         conn[].create_scalar_function[halve]("halve", n_arg=1)
         var stmt = conn[].prepare("SELECT halve(value) FROM t", PrepFlag.NONE)
+        for _ in stmt.query():
+            pass
+
+    b.iter(do)
+
+
+def bench_typed_scalar_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
+    """Like `bench_scalar_udf`, with a plain Mojo function instead of one that takes a `Context`."""
+
+    def do() raises {imm conn}:
+        conn[].create_scalar_function[halve_typed]("halve_typed")
+        var stmt = conn[].prepare("SELECT halve_typed(value) FROM t", PrepFlag.NONE)
         for _ in stmt.query():
             pass
 

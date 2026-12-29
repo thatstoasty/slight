@@ -478,29 +478,49 @@ def main() raises:
 
 ### Scalar Functions
 
-Register custom SQL functions that operate on a single row:
+Register a Mojo function as an SQL function that operates on a single row. The number of arguments and their types come from the function:
 
 ```mojo
-from slight.connection import Connection
-from slight.functions import Context, FunctionFlags
-from slight.row import Row
+from slight import Connection
 
-def halve(ctx: Context) raises -> Float64:
-    return ctx.get_double(0) / 2.0
+def repeat(text: String, count: Int) -> String:
+    return text * count
+
+# An `Optional` argument receives NULL as an empty `Optional`.
+def or_zero(x: Optional[Int]) -> Int:
+    return x.or_else(0)
 
 def main() raises:
     var db = Connection.open_in_memory()
+    db.create_scalar_function[repeat]("repeat")
+    db.create_scalar_function[or_zero]("or_zero")
 
-    # Register a scalar function named "halve" that takes 1 argument
-    db.create_scalar_function[halve](
-        "halve",
-        n_arg=1,
-    )
+    print(db.one_column[String]("SELECT repeat('ab', 3)"))  # ababab
+    print(db.one_column[Int]("SELECT or_zero(NULL)"))  # 0
+```
 
-    def get_result(row: Row) raises -> Float64:
-        return row.get[Float64](0)
+- Arguments can be any type that implements `FromSQL` and the result any type that implements `ToSQL`; see [Supported Types](#supported-types). Up to 8 arguments are supported.
+- If an argument is NULL, the result is NULL and the function isn't called, unless that argument is an `Optional` or a `Value`. To return NULL, return an empty `Optional`.
+- If the function raises, or an argument has the wrong type, the query fails with that error.
+- Registering the same name with a different number of arguments adds an overload.
+- The function can't capture variables or declare its arguments `var`. A generic function, such as `math.sqrt`, needs a small wrapper with concrete types.
+- By default SQLite may assume that the same arguments always give the same result. If they don't, pass `flags=FunctionFlags.UTF8`.
 
-    print(db.one_row("SELECT halve(10.0)", get_result))  # 5.0
+For a variable number of arguments, user data, or direct access to SQLite's values, write a function that takes a `Context`, and pass the number of arguments as `n_arg` (-1 for any number):
+
+```mojo
+from slight import Connection, Context
+
+def add_all(ctx: Context) raises -> Float64:
+    var total = 0.0
+    for i in range(len(ctx)):
+        total += ctx.get_double(i)
+    return total
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.create_scalar_function[add_all]("add_all", n_arg=-1)
+    print(db.one_column[Float64]("SELECT add_all(1, 2, 3.5)"))  # 6.5
 ```
 
 ### Aggregate Functions

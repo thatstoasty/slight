@@ -6,7 +6,13 @@ from functions.bench_csvtab import (
     bench_csvtab_full_scan,
 )
 from functions.bench_execute import bench_connect_overhead, bench_execute_batch, bench_execute_single_insert
-from functions.bench_functions import bench_aggregate_udf, bench_scalar_udf, bench_udf_registration, bench_window_udf
+from functions.bench_functions import (
+    bench_aggregate_udf,
+    bench_scalar_udf,
+    bench_typed_scalar_udf,
+    bench_udf_registration,
+    bench_window_udf,
+)
 from functions.bench_query import bench_one_row, bench_query_mapped, bench_query_raw_rows, bench_query_typed_reflection
 from functions.bench_statement import (
     bench_bind_named,
@@ -401,6 +407,7 @@ def main() raises:
         conn.execute_batch(sql)
         run(bench, bench_udf_registration, "udf_registration")
         run(bench, bench_scalar_udf, "scalar_udf", conn)
+        run(bench, bench_typed_scalar_udf, "typed_scalar_udf", conn)
         run(bench, bench_aggregate_udf, "aggregate_udf", conn)
         run(bench, bench_window_udf, "window_udf", conn)
 

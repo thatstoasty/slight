@@ -187,6 +187,10 @@ Requires Mojo 1.3.0.
 
 ### Added
 
+- `Connection.create_scalar_function` accepts a plain Mojo function, e.g.
+  `db.create_scalar_function[repeat]("repeat")` for `def repeat(text: String, count: Int) -> String`. The argument
+  count (up to 8) and types come from the function. A NULL argument gives a NULL result without calling it, unless
+  the argument is an `Optional` or a `Value`. Functions that take a `Context` are registered with `n_arg`, as before.
 - `params` can be any `Iterable`, or `Copyable` `IterableOwned`, whose elements conform to `ToSQL`, e.g. a `Set`, a
   `Span`, `range(3)` or `dict.values()`. Elements are bound by position, and yielding too many or too few raises
   `InvalidParameterCountError`. A type that implements `Params` is still bound with that.

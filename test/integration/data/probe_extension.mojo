@@ -14,6 +14,10 @@ def slight_version(ctx: Context) raises -> String:
     return version()
 
 
+def repeat(text: String, count: Int) -> String:
+    return text * count
+
+
 def fail(ctx: Context) raises -> Int64:
     raise Error("failed on purpose")
 
@@ -65,6 +69,7 @@ def register(mut db: Connection) raises:
     db.create_scalar_function[slight_version](name + "_user_data", n_arg=0, user_data=name.copy())
     comptime if is_defined["FAIL_TO_REGISTER"]():
         raise Error("can't register ", name)
+    db.create_scalar_function[repeat](name + "_repeat")
     db.create_scalar_function[fail](name + "_fail", n_arg=0)
     db.create_scalar_function[query_length](name + "_count", n_arg=0)
     db.create_scalar_function[unavailable](name + "_unavailable", n_arg=0)

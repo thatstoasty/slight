@@ -4,6 +4,15 @@ from std.math import sqrt
 from slight import Connection, Row
 
 
+def initials(first: String, last: Optional[String]) -> String:
+    """A plain Mojo function. Only `last` can be NULL: if `first` is, the result is NULL."""
+    var result = String(first[byte=:1])
+    if last:
+        result += last.value()[byte=:1]
+    return result
+
+
+# Functions that take a `Context` read the arguments themselves, and can use user data.
 def halve(ctx: Context) raises -> Float64:
     return ctx.get_double(0) / 2.0
 
@@ -19,6 +28,12 @@ def mojo_sqrt(ctx: Context) raises -> Float64:
 
 def main() raises:
     var conn = Connection.open_in_memory()
+
+    # The number of arguments and their types come from the function.
+    conn.create_scalar_function[initials]("initials")
+    print("Result:", conn.one_column[String]("SELECT initials('Ada', 'Lovelace')"))
+    print("Result:", conn.one_column[String]("SELECT initials('Ada', NULL)"))
+
     conn.create_scalar_function[halve](
         "halve",
         n_arg=1,
