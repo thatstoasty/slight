@@ -31,14 +31,14 @@ def example_basic_transaction() raises:
     print_account_balances(db)
 
     # Use a transaction to transfer money atomically. It commits when the block ends.
-    with db.transaction() as tx:
+    with db.transaction():
         # Deduct from Alice
-        _ = tx.execute(
+        _ = db.execute(
             "UPDATE accounts SET balance = balance - ?1 WHERE name = ?2",
             (200.0, "Alice")
         )
         # Add to Bob
-        _ = tx.execute(
+        _ = db.execute(
             "UPDATE accounts SET balance = balance + ?1 WHERE name = ?2",
             (200.0, "Bob")
         )
@@ -61,12 +61,12 @@ def example_transaction_rollback() raises:
 
     # Nothing is committed if the block is rolled back
     with db.transaction() as tx:
-        _ = tx.execute(
+        _ = db.execute(
             "UPDATE accounts SET balance = balance + ?1 WHERE name = ?2",
             (9999.0, "Alice")
         )
         print("Inside transaction (before rollback):")
-        print_account_balances(tx.conn[])
+        print_account_balances(db)
         tx.rollback()
 
     print("After rolled back transaction (changes discarded):")
@@ -92,23 +92,23 @@ def example_savepoints() raises:
 
     with db.transaction() as tx:
         # First operation: Add oranges
-        _ = tx.execute("INSERT INTO inventory VALUES (?1, ?2)", ("Oranges", 50))
+        _ = db.execute("INSERT INTO inventory VALUES (?1, ?2)", ("Oranges", 50))
         print("\nAfter adding Oranges:")
-        print_inventory(tx.conn[])
+        print_inventory(db)
 
         # Savepoint for a risky operation
         with tx.savepoint() as sp:
-            _ = sp.execute("UPDATE inventory SET quantity = ?1 WHERE item = ?2", (0, "Apples"))
+            _ = db.execute("UPDATE inventory SET quantity = ?1 WHERE item = ?2", (0, "Apples"))
             print("\nInside savepoint (set Apples to 0):")
-            print_inventory(sp.conn[])
+            print_inventory(db)
             # Oops! We don't want to zero out apples, rollback this savepoint
             sp.rollback()
 
             # Try again with a smaller reduction
-            _ = sp.execute("UPDATE inventory SET quantity = quantity - ?1 WHERE item = ?2", (10, "Apples"))
+            _ = db.execute("UPDATE inventory SET quantity = quantity - ?1 WHERE item = ?2", (10, "Apples"))
 
         print("\nAfter savepoint (Apples reduced by 10 instead of zeroed):")
-        print_inventory(tx.conn[])
+        print_inventory(db)
 
 
     print("\nFinal inventory after transaction:")
@@ -122,19 +122,19 @@ def example_nested_savepoints() raises:
     db.execute_batch("CREATE TABLE log (level INTEGER, message TEXT)")
 
     with db.transaction() as tx:
-        _ = tx.execute("INSERT INTO log VALUES (?1, ?2)", (1, "Transaction started"))
+        _ = db.execute("INSERT INTO log VALUES (?1, ?2)", (1, "Transaction started"))
 
         with tx.savepoint() as sp1:
-            _ = sp1.conn[].execute("INSERT INTO log VALUES (?1, ?2)", (2, "Savepoint 1"))
+            _ = db.execute("INSERT INTO log VALUES (?1, ?2)", (2, "Savepoint 1"))
 
             with sp1.savepoint() as sp2:
-                _ = sp2.conn[].execute("INSERT INTO log VALUES (?1, ?2)", (3, "Savepoint 2"))
+                _ = db.execute("INSERT INTO log VALUES (?1, ?2)", (3, "Savepoint 2"))
 
                 with sp2.savepoint() as sp3:
-                    _ = sp3.conn[].execute("INSERT INTO log VALUES (?1, ?2)", (4, "Savepoint 3 - will rollback"))
+                    _ = db.execute("INSERT INTO log VALUES (?1, ?2)", (4, "Savepoint 3 - will rollback"))
                     # Rollback sp3 only
                     sp3.rollback()
-                    _ = sp3.conn[].execute("INSERT INTO log VALUES (?1, ?2)", (4, "Savepoint 3 - after rollback"))
+                    _ = db.execute("INSERT INTO log VALUES (?1, ?2)", (4, "Savepoint 3 - after rollback"))
 
 
     print("Log entries (notice level 4 'will rollback' is gone):")
@@ -151,20 +151,20 @@ def example_transaction_behaviors() raises:
 
     # DEFERRED: Locks are acquired lazily (default)
     print("DEFERRED transaction (default - acquires locks lazily):")
-    with db.transaction(TransactionBehavior.deferred) as tx:
-        _ = tx.execute("INSERT INTO data VALUES (?1)", [1])
+    with db.transaction(TransactionBehavior.deferred):
+        _ = db.execute("INSERT INTO data VALUES (?1)", [1])
     print("  Inserted value 1")
 
     # IMMEDIATE: Acquires a write lock immediately
     print("IMMEDIATE transaction (acquires write lock immediately):")
-    with db.transaction(TransactionBehavior.immediate) as tx:
-        _ = tx.execute("INSERT INTO data VALUES (?1)", [2])
+    with db.transaction(TransactionBehavior.immediate):
+        _ = db.execute("INSERT INTO data VALUES (?1)", [2])
     print("  Inserted value 2")
 
     # EXCLUSIVE: Prevents other connections from reading
     print("EXCLUSIVE transaction (exclusive access):")
-    with db.transaction(TransactionBehavior.exclusive) as tx:
-        _ = tx.execute("INSERT INTO data VALUES (?1)", [3])
+    with db.transaction(TransactionBehavior.exclusive):
+        _ = db.execute("INSERT INTO data VALUES (?1)", [3])
     print("  Inserted value 3")
 
     def get_sum(r: Row) raises -> Int:
@@ -176,8 +176,8 @@ def example_transaction_behaviors() raises:
 
 def add_item_then_fail(mut db: Connection) raises:
     """Adds an item in a transaction, then raises."""
-    with db.transaction() as tx:
-        _ = tx.execute("INSERT INTO items VALUES (?1)", ["never saved"])
+    with db.transaction():
+        _ = db.execute("INSERT INTO items VALUES (?1)", ["never saved"])
         raise Error("something went wrong")
 
 
@@ -195,7 +195,7 @@ def example_error_handling() raises:
 
     # Without `with`, a transaction is rolled back when dropped unless you commit it.
     var tx = db.transaction()
-    _ = tx.execute("INSERT INTO items VALUES (?1)", ["saved"])
+    _ = db.execute("INSERT INTO items VALUES (?1)", ["saved"])
     tx.commit()
     print("Items after an explicit commit:", db.one_column[Int]("SELECT count(*) FROM items"))
 

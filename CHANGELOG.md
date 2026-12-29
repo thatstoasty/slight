@@ -70,16 +70,18 @@ Requires Mojo 1.3.0.
   `tx.rollback()` where it should save nothing. A block that raises is still rolled back, and a commit that
   fails when the block ends is rolled back and raises its error. Transactions used without `with` still roll
   back when dropped.
-- In a `with` block, `tx` and `sp` are now an `OpenTransaction` or `OpenSavepoint`, a handle with the same
-  methods. Mojo now also requires a `return` after such a block in a function that returns a value, even if the
+- In a `with` block, `tx` and `sp` are now an `OpenTransaction` or `OpenSavepoint`, a handle with `commit()`,
+  `rollback()` and `savepoint()`. Mojo now also requires a `return` after such a block in a function that returns a value, even if the
   block always returns.
 - `DeleteBehavior`, the `delete_behavior` field, and `Transaction.finish()`/`Savepoint.finish()` are removed. Use
   a `with` block instead of `COMMIT`, `rollback()` or `commit()` instead of `finish()`, and
   `execute_batch("BEGIN")` instead of `IGNORE`. `COMMIT` saved partial work when a block raised and hid a commit
   that failed.
-- `one_row` on `Connection`, `Statement`, `Transaction` and `Savepoint` now raises
-  `QueryReturnedMoreThanOneRowError` (`SlightError.query(.more_than_one_row)`) when the query returns more
-  than one row, like rusqlite's `query_one`, instead of returning the first. `T` must also be `Deinitable`.
+- `Transaction`, `Savepoint` and their `with` block handles no longer have `execute`, `execute_batch`, `one_row`,
+  `maybe_one_row`, `one_column`, `last_insert_row_id` and `changes`. Call them on the connection instead, e.g.
+  `db.execute(...)` for `tx.execute(...)`: everything a connection runs while a transaction is open is part of it.
+- `one_row` on `Connection` and `Statement` now raises `QueryReturnedMoreThanOneRowError`
+  (`SlightError.query(.more_than_one_row)`) when the query returns more than one row, like rusqlite's `query_one`, instead of returning the first. `T` must also be `Deinitable`.
   The pragma helpers still take the first row.
 - Requires Mojo `>=1.2.0,<1.3.0`, up from `>=1.1.0,<1.2.0`.
 - Errors are typed. Most functions now raise `SlightError` instead of a plain `Error`. It groups
@@ -136,7 +138,7 @@ Requires Mojo 1.3.0.
     a nested closure that captures state, e.g. `def f(row: Row) raises {mut seen} -> T`.
   - The transform goes before the optional `params`: `stmt.query(f)`, `stmt.one_row(f, params)`,
     `rows.map(f)`, `db.one_row(sql, f, params)` and `db.maybe_one_row(sql, f, params)` (likewise on
-    `Statement`, `Transaction` and `Savepoint`), `db.pragma_query_value(pragma, f, schema)` and
+    `Statement`), `db.pragma_query_value(pragma, f, schema)` and
     `db.pragma_update_and_check(pragma, value, f, schema)`. These used to be written
     `db.one_row[f](sql, params)`.
   - `pragma_query(schema, pragma, callback)` and `pragma(pragma, value, callback, schema)` take a
@@ -199,8 +201,8 @@ Requires Mojo 1.3.0.
   with a NULL argument is skipped. The existing functions that take a `Context` still work.
 - `query[T]()` and `as_type[T]()` accept a type that implements `FromSQL`, e.g. `stmt.query[Int]()`, if the query
   returns one column.
-- `one_row[T](sql, params)` on `Connection`, `Transaction` and `Savepoint`, and `Statement.one_row[T](params)`, convert
-  the row to a struct by column name, or to a type that implements `FromSQL`, without a transform function.
+- `one_row[T](sql, params)` on `Connection`, and `Statement.one_row[T](params)`, convert the row to a struct by
+  column name, or to a type that implements `FromSQL`, without a transform function.
 - `params` can be any `Iterable`, or `Copyable` `IterableOwned`, whose elements conform to `ToSQL`, e.g. a `Set`, a
   `Span`, `range(3)` or `dict.values()`. Elements are bound by position, and yielding too many or too few raises
   `InvalidParameterCountError`. A type that implements `Params` is still bound with that.

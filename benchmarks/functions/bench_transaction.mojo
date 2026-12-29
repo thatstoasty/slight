@@ -36,9 +36,9 @@ def bench_transaction_commit(mut b: Bencher, conn: MutExternalPointer[Connection
     """50 inserts wrapped in a transaction, committed at the end."""
 
     def do() raises {imm conn}:
-        with conn[].transaction() as tx:
+        with conn[].transaction():
             for i in range(INSERT_COUNT):
-                _ = tx.execute("INSERT INTO t (id) VALUES (?1)", (i,))
+                _ = conn[].execute("INSERT INTO t (id) VALUES (?1)", (i,))
 
     b.iter(do)
 
@@ -49,7 +49,7 @@ def bench_transaction_rollback(mut b: Bencher, conn: MutExternalPointer[Connecti
     def do() raises {imm conn}:
         with conn[].transaction() as tx:
             for i in range(INSERT_COUNT):
-                _ = tx.execute("INSERT INTO t (id) VALUES (?1)", (i,))
+                _ = conn[].execute("INSERT INTO t (id) VALUES (?1)", (i,))
             tx.rollback()
 
     b.iter(do)
@@ -60,7 +60,7 @@ def bench_savepoint_nested(mut b: Bencher, conn: MutExternalPointer[Connection])
 
     def do() raises {imm conn}:
         with conn[].transaction() as tx:
-            with tx.savepoint() as sp:
-                _ = sp.execute("INSERT INTO t (id) VALUES (?1)", (1,))
+            with tx.savepoint():
+                _ = conn[].execute("INSERT INTO t (id) VALUES (?1)", (1,))
 
     b.iter(do)

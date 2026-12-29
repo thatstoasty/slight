@@ -801,10 +801,6 @@ def test_one_row_typed() raises:
     with assert_raises(contains="more_than_one_row"):
         _ = stmt.one_row[_Name](["Ada"])
     assert_equal(stmt.one_row[_Name](["Grace"]).last, "Hopper")
-    # Through a transaction.
-    var tx = db.transaction()
-    assert_equal(tx.one_row[_Name]("SELECT * FROM p WHERE last = ?1", ["Hopper"]).first, "Grace")
-    tx.commit()
 
 
 def test_one_row_typed_errors() raises:

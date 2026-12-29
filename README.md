@@ -426,29 +426,30 @@ def main() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE accounts (name TEXT, balance REAL)")
 
-    # Basic transaction with context manager
-    # `Transaction`/`Savepoint` forward common Connection methods
-    # (execute, execute_batch, one_row, maybe_one_row, one_column,
-    # last_insert_row_id, changes) directly, so `tx` is optional here.
+    # Everything `db` runs in the block is part of the transaction.
     # The block commits when it ends, and rolls back if it raises.
-    with db.transaction() as tx:
-        _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Alice", 1000.0))
-        _ = tx.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Bob", 500.0))
+    with db.transaction():
+        _ = db.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Alice", 1000.0))
+        _ = db.execute("INSERT INTO accounts VALUES (?1, ?2)", ("Bob", 500.0))
 
     # Transaction with specific behavior
-    with db.transaction(TransactionBehavior.immediate) as tx:
-        _ = tx.execute("UPDATE accounts SET balance = balance - 100 WHERE name = 'Alice'")
-        _ = tx.execute("UPDATE accounts SET balance = balance + 100 WHERE name = 'Bob'")
+    with db.transaction(TransactionBehavior.immediate):
+        _ = db.execute("UPDATE accounts SET balance = balance - 100 WHERE name = 'Alice'")
+        _ = db.execute("UPDATE accounts SET balance = balance + 100 WHERE name = 'Bob'")
 
     # Call `tx.rollback()` to end a transaction without saving anything
     with db.transaction() as tx:
-        _ = tx.execute("DELETE FROM accounts")
+        _ = db.execute("DELETE FROM accounts")
         tx.rollback()
 ```
 
 A `with` block also commits when it ends by `return` or `break`. If it raises, the transaction is rolled
 back and the error carries on. If the commit itself fails, the transaction is rolled back and the commit's
-error is raised. Without `with`, a transaction is rolled back when dropped unless you call `commit()`.
+error is raised.
+
+Without `with`, a transaction is rolled back when dropped unless you call `commit()`. Mojo drops `tx` after its
+last use, so a transaction that is never committed or rolled back can end before the statements that follow it,
+which then take effect at once. Prefer a `with` block, which keeps it open to the end.
 
 In a function that returns a value, Mojo requires a `return` after the `with` block even if the block always
 returns, because it assumes a `with` block can swallow errors. This one never does.
@@ -463,15 +464,15 @@ def main() raises:
     db.execute_batch("CREATE TABLE log (message TEXT)")
 
     with db.transaction() as tx:
-        _ = tx.execute("INSERT INTO log VALUES (?1)", ["Step 1"])
+        _ = db.execute("INSERT INTO log VALUES (?1)", ["Step 1"])
 
         # Create a savepoint for a risky operation
         with tx.savepoint() as sp:
-            _ = sp.execute("INSERT INTO log VALUES (?1)", ["Risky step"])
+            _ = db.execute("INSERT INTO log VALUES (?1)", ["Risky step"])
             # Rollback just this savepoint if something goes wrong
             sp.rollback()
             # Try again
-            _ = sp.execute("INSERT INTO log VALUES (?1)", ["Safe step"])
+            _ = db.execute("INSERT INTO log VALUES (?1)", ["Safe step"])
 ```
 
 Savepoints follow the same rules, but `sp.rollback()` leaves the savepoint open: changes made after it are
@@ -1202,7 +1203,7 @@ def main() raises:
 
     # db1 acquires a write lock via an IMMEDIATE transaction
     var tx = db1.transaction(TransactionBehavior.immediate)
-    tx.execute_batch("INSERT INTO items VALUES (42)")
+    db1.execute_batch("INSERT INTO items VALUES (42)")
 
     # db2 can check if it's locked and wait for the notification
     var rc = db2.wait_for_unlock_notify()
@@ -1914,5 +1915,4 @@ And took notes from:
 - Improve CSV Reader logic.
 - Avoid looking up the loaded library on every C call. With dynamic loading, `sqlite()` finds the process-global function table each time, which costs about 8ns per call: roughly a third of the time to scan a row, or half with `OpenFlag.NO_MUTEX`. Keeping a pointer to the table in each statement and connection and passing it to every `sqlite3_*` wrapper removes that cost, but it was too clunky. Revisit if Mojo gains cheap global variables, or another way to make `sqlite()` itself fast. Static linking doesn't have this cost.
 - Replace `CFunctionPointer` (`slight/sqlite3/types.mojo`) once Mojo has a nullable function type the size of a C function pointer. `Optional` of a plain function type is wider, so every callback that may be NULL is wrapped in it, both in `sqlite3_module` and as an argument to the `sqlite3_*` functions. The wrapper relies on `std.utils._nicheable`, a private module that a Mojo release could rename or change. Modular is planning C FFI improvements for 2027; revisit then.
-- `Transaction.prepare`/`Savepoint.prepare` are intentionally not forwarded to the underlying `Connection.prepare` (unlike `execute`, `execute_batch`, `one_row`, `maybe_one_row`, `one_column`, `last_insert_row_id`, `changes`, which are). `Connection.prepare`'s return type is `Statement[origin_of(self)]`, and when called through `self.conn[]` inside a thin wrapper, the compiler treats the resulting origin as a distinct derived origin (`origin_of(conn_origin)`) rather than `Self.conn_origin` itself, so no return-type annotation I tried satisfied the borrow checker. Use `tx.conn[].prepare(...)` / `sp.conn[].prepare(...)` for now.
 - `Connection` and `Statement` now take `mut self` for anything that mutates the underlying handle (preparing, binding, stepping, registering callbacks) and plain `self` for read-only queries. This is why `prepare`, `execute`, and `query` need a `var db`/`var stmt` binding rather than a temporary.

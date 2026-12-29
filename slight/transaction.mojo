@@ -2,8 +2,6 @@
 from slight.connection import Connection
 from slight.error import SlightError, SqliteError
 from slight.pragma import Sql
-from slight.row import RowTransformFn
-from slight.util import MoveDestructible
 
 
 enum TransactionBehavior(Equatable, ImplicitlyCopyable):
@@ -48,197 +46,17 @@ enum TransactionState(ImplicitlyCopyable, Writable):
     """A write transaction is active. Equivalent to `SQLITE_TXN_WRITE`."""
 
 
-trait ConnectionMethods:
-    """The `Connection` methods that transactions, savepoints and their `with` block handles all offer.
-
-    Each one runs on the underlying connection, so it makes no difference whether a statement goes
-    through `tx`, through a savepoint inside it, or through the connection itself.
-    """
-
-    def _connection(self) -> Pointer[Connection, MutUntrackedOrigin]:
-        """Returns the underlying connection.
-
-        The origin is untracked because a trait can't name the implementing struct's connection
-        origin. The methods below only use the pointer while `self` keeps the connection borrowed,
-        and return nothing that refers to it.
-
-        Returns:
-            A pointer to the connection.
-        """
-        ...
-
-    def execute[P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> Int64:
-        """Executes a SQL statement with the given parameters on the underlying connection.
-
-        Thin forwarding method to `Connection.execute`.
-
-        Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Args:
-            sql: The SQL statement to execute.
-            params: The parameters to bind to the SQL statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Returns:
-            The number of rows affected by the statement.
-
-        Raises:
-            Error: If parameter binding fails or the underlying SQLite call fails.
-        """
-        return self._connection()[].execute(sql^, params)
-
-    def execute_batch(self, sql: Some[Writable]) raises SqliteError:
-        """Executes a batch of SQL statements on the underlying connection.
-
-        Thin forwarding method to `Connection.execute_batch`.
-
-        Args:
-            sql: The batch of SQL statements to execute.
-
-        Raises:
-            Error: If the underlying SQLite call fails while preparing the statement.
-        """
-        self._connection()[].execute_batch(sql)
-
-    # NOTE: `prepare` is intentionally NOT forwarded here. `Connection.prepare`
-    # computes its return origin from an implicit `self` borrow, which the
-    # compiler treats as a distinct derived origin (`origin_of(conn_origin)`)
-    # from `Self.conn_origin` itself. Every attempted signature for a thin
-    # forwarding wrapper hit:
-    #   "cannot implicitly convert 'Statement[origin_of(conn_origin)]' value
-    #    to 'Statement[conn_origin]'"
-    # Use `tx.conn[].prepare(...)` / `sp.conn[].prepare(...)` instead.
-
-    def one_row[
-        T: Movable & Deinitable,
-        F: RowTransformFn[T],
-        P: AnyType,
-        //,
-    ](self, var sql: String, var transform: F, params: P = ()) raises -> T:
-        """Executes a SQL query and returns a single row, using the underlying connection.
-
-        Thin forwarding method to `Connection.one_row`.
-
-        Parameters:
-            T: The type to transform the row into.
-            F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Args:
-            sql: The SQL query to execute.
-            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Returns:
-            The single row returned by the query.
-
-        Raises:
-            SlightError: If the query fails, or returns no rows or more than one
-                (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`).
-        """
-        return self._connection()[].one_row(sql^, transform^, params)
-
-    def one_row[P: AnyType, //, T: MoveDestructible](self, var sql: String, params: P = ()) raises -> T:
-        """Executes a SQL query and returns its single row, converted to `T`, using the underlying connection.
-
-        Thin forwarding method to `Connection.one_row`.
-
-        Parameters:
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-            T: The type to convert the row into: a type that implements `FromSQL`, or a struct whose fields do.
-
-        Args:
-            sql: The SQL query to execute.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Returns:
-            The single row returned by the query.
-
-        Raises:
-            SlightError: If the query fails, returns no rows or more than one
-                (`QueryReturnedNoRowsError`, `QueryReturnedMoreThanOneRowError`), or its columns don't match `T`.
-        """
-        return self._connection()[].one_row[T](sql^, params)
-
-    def maybe_one_row[
-        T: Movable,
-        F: RowTransformFn[T],
-        P: AnyType,
-        //,
-    ](self, var sql: String, var transform: F, params: P = ()) raises SlightError -> Optional[T]:
-        """Executes a SQL query and returns a single row, or None if no rows are returned.
-
-        Thin forwarding method to `Connection.maybe_one_row`.
-
-        Parameters:
-            T: The type to transform the row into.
-            F: The type of the transform function.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Args:
-            sql: The SQL query to execute.
-            transform: A function (or capturing closure) that takes a `Row` and returns the desired type.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Returns:
-            The single row returned by the query, or None if the query returned no rows.
-
-        Raises:
-            Error: If the query fails.
-        """
-        return self._connection()[].maybe_one_row(sql^, transform^, params)
-
-    def one_column[T: Movable, P: AnyType](self, var sql: String, params: P = ()) raises SlightError -> T:
-        """Fetches a single column from the first row of the result set, using the underlying connection.
-
-        Thin forwarding method to `Connection.one_column`.
-
-        Parameters:
-            T: The type to retrieve the value as. Must conform to `FromSQL`.
-            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Args:
-            sql: The SQL query to execute.
-            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-
-        Returns:
-            The value of the first column in the first row of the result set.
-
-        Raises:
-            Error: If the query fails or no rows are returned.
-        """
-        return self._connection()[].one_column[T](sql^, params)
-
-    def last_insert_row_id(self) -> Int64:
-        """Returns the row ID of the last inserted row, using the underlying connection.
-
-        Thin forwarding method to `Connection.last_insert_row_id`.
-
-        Returns:
-            The row ID of the last inserted row.
-        """
-        return self._connection()[].last_insert_row_id()
-
-    def changes(self) -> Int64:
-        """Returns the number of rows changed, inserted, or deleted by the most
-        recent SQL statement on the underlying connection.
-
-        Thin forwarding method to `Connection.changes`.
-
-        Returns:
-            The number of rows changed by the last operation.
-        """
-        return self._connection()[].changes()
-
-
-struct Transaction[conn_origin: MutOrigin](ConnectionMethods, Movable):
+struct Transaction[conn_origin: MutOrigin](Movable):
     """A transaction on a database connection.
 
     In a `with` block, the transaction is committed when the block ends normally, including by
     `return` or `break`. If the block raises, its changes are rolled back and the error carries on. If
     the commit itself fails, the changes are rolled back and the commit's error is raised.
 
-    Without `with`, the transaction is rolled back when dropped unless you call `commit()`.
+    Run statements on the connection as usual: SQLite makes everything it runs part of the open transaction.
+
+    Without `with`, the transaction is rolled back when dropped unless you call `commit()`. Mojo drops it after its last
+    use, so if you never call `commit()` or `rollback()` it can end before the statements that follow it.
 
     Parameters:
         conn_origin: The origin of the database connection.
@@ -249,9 +67,9 @@ struct Transaction[conn_origin: MutOrigin](ConnectionMethods, Movable):
     from slight import Connection
 
     def add_users(mut conn: Connection) raises:
-        with conn.transaction() as tx:
-            _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-            _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
+        with conn.transaction():
+            _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+            _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
     ```
     """
 
@@ -324,14 +142,6 @@ struct Transaction[conn_origin: MutOrigin](ConnectionMethods, Movable):
         self._abandon()
         return False
 
-    def _connection(self) -> Pointer[Connection, MutUntrackedOrigin]:
-        """Returns the underlying connection.
-
-        Returns:
-            A pointer to the connection.
-        """
-        return self.conn.unsafe_origin_cast[MutUntrackedOrigin]()
-
     def savepoint(self, name: Optional[String] = None) raises SlightError -> Savepoint[Self.conn_origin]:
         """Create a new savepoint within this transaction.
 
@@ -376,7 +186,7 @@ struct Transaction[conn_origin: MutOrigin](ConnectionMethods, Movable):
             pass
 
 
-struct OpenTransaction[conn_origin: MutOrigin, transaction_origin: MutOrigin](ConnectionMethods, Movable):
+struct OpenTransaction[conn_origin: MutOrigin, transaction_origin: MutOrigin](Movable):
     """The `tx` in `with conn.transaction() as tx`: a handle to a `Transaction` that the `with` block owns.
 
     Parameters:
@@ -397,14 +207,6 @@ struct OpenTransaction[conn_origin: MutOrigin, transaction_origin: MutOrigin](Co
         """
         self.conn = transaction[].conn
         self._transaction = transaction
-
-    def _connection(self) -> Pointer[Connection, MutUntrackedOrigin]:
-        """Returns the underlying connection.
-
-        Returns:
-            A pointer to the connection.
-        """
-        return self.conn.unsafe_origin_cast[MutUntrackedOrigin]()
 
     def savepoint(self, name: Optional[String] = None) raises SlightError -> Savepoint[Self.conn_origin]:
         """Create a new savepoint within this transaction.
@@ -479,14 +281,17 @@ def _nested_savepoint[
     return Savepoint(conn, savepoint_name)
 
 
-struct Savepoint[conn_origin: MutOrigin](ConnectionMethods, Movable):
+struct Savepoint[conn_origin: MutOrigin](Movable):
     """A savepoint on a database connection.
 
     In a `with` block, the savepoint is released, which keeps its changes, when the block ends normally, including by
     `return` or `break`. If the block raises, its changes are rolled back and the error carries on. If
     the commit itself fails, the changes are rolled back and the commit's error is raised.
 
-    Without `with`, the savepoint is rolled back when dropped unless you call `commit()`.
+    Run statements on the connection as usual: SQLite makes everything it runs part of the open savepoint.
+
+    Without `with`, the savepoint is rolled back when dropped unless you call `commit()`. Mojo drops it after its last
+    use, so if you never call `commit()` or `rollback()` it can end before the statements that follow it.
 
     Parameters:
         conn_origin: The origin of the database connection.
@@ -497,9 +302,9 @@ struct Savepoint[conn_origin: MutOrigin](ConnectionMethods, Movable):
     from slight import Connection
 
     def add_users(mut conn: Connection) raises:
-        with conn.savepoint() as sp:
-            _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-            _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
+        with conn.savepoint():
+            _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+            _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
     ```
     """
 
@@ -575,14 +380,6 @@ struct Savepoint[conn_origin: MutOrigin](ConnectionMethods, Movable):
         self._abandon()
         return False
 
-    def _connection(self) -> Pointer[Connection, MutUntrackedOrigin]:
-        """Returns the underlying connection.
-
-        Returns:
-            A pointer to the connection.
-        """
-        return self.conn.unsafe_origin_cast[MutUntrackedOrigin]()
-
     def savepoint(self, name: Optional[String] = None) raises SlightError -> Savepoint[Self.conn_origin]:
         """Create a new savepoint within this savepoint.
 
@@ -630,7 +427,7 @@ struct Savepoint[conn_origin: MutOrigin](ConnectionMethods, Movable):
             pass
 
 
-struct OpenSavepoint[conn_origin: MutOrigin, savepoint_origin: MutOrigin](ConnectionMethods, Movable):
+struct OpenSavepoint[conn_origin: MutOrigin, savepoint_origin: MutOrigin](Movable):
     """The `sp` in `with conn.savepoint() as sp`: a handle to a `Savepoint` that the `with` block owns.
 
     Parameters:
@@ -651,14 +448,6 @@ struct OpenSavepoint[conn_origin: MutOrigin, savepoint_origin: MutOrigin](Connec
         """
         self.conn = savepoint[].conn
         self._savepoint = savepoint
-
-    def _connection(self) -> Pointer[Connection, MutUntrackedOrigin]:
-        """Returns the underlying connection.
-
-        Returns:
-            A pointer to the connection.
-        """
-        return self.conn.unsafe_origin_cast[MutUntrackedOrigin]()
 
     def savepoint(self, name: Optional[String] = None) raises SlightError -> Savepoint[Self.conn_origin]:
         """Create a new savepoint within this savepoint.

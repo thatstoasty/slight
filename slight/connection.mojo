@@ -1070,9 +1070,9 @@ struct Connection(Movable):
         from slight import Connection
 
         def perform_queries(mut conn: Connection) raises:
-            with conn.transaction() as tx:
-                _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-                _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
+            with conn.transaction():
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
         ```
         """
         return Transaction(Pointer(to=self), behavior.or_else(self._transaction_behavior))
@@ -1196,9 +1196,9 @@ struct Connection(Movable):
         from slight import Connection
 
         def perform_queries(mut conn: Connection) raises:
-            with conn.savepoint() as sp:
-                _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-                _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
+            with conn.savepoint():
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
         ```
         """
         if name:

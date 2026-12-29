@@ -107,8 +107,7 @@ def test_every_method() raises:
 
     db.execute_batch("CREATE TABLE t (a INTEGER, b INTEGER)")
     assert_equal(db.execute("INSERT INTO t VALUES (?1, ?2)", range(1, 3)), 1)
-    with db.transaction() as tx:
-        assert_equal(tx.execute("INSERT INTO t VALUES (?1, ?2)", range(3, 5)), 1)
+    assert_equal(db.execute("INSERT INTO t VALUES (?1, ?2)", range(3, 5)), 1)
     assert_equal(db.one_row(TWO_DIGITS, get, range(1, 3)), 12)
     assert_equal(db.maybe_one_row(TWO_DIGITS, get, range(1, 3)).value(), 12)
     var cursor = db.cursor(TWO_DIGITS, range(1, 3))
