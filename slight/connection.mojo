@@ -111,7 +111,7 @@ from slight.vtab import (
 )
 
 
-struct Connection(Movable):
+struct Connection:
     """A connection to a SQLite database."""
 
     var db: InnerConnection
@@ -814,7 +814,7 @@ struct Connection(Movable):
         ```mojo
         from slight import Connection
 
-        struct User(Movable):
+        struct User:
             var id: Int
             var name: String
 
@@ -1246,7 +1246,7 @@ struct Connection(Movable):
 
         def main() raises:
             var db = Connection.open_in_memory()
-            var user_version = db.pragma_query_value[get_int]("user_version")
+            var user_version = db.pragma_query_value("user_version", get_int)
             print(user_version)
         ```
         """
@@ -1446,9 +1446,7 @@ struct Connection(Movable):
 
         def main() raises:
             var db = Connection.open_in_memory()
-            var mode = db.pragma_update_and_check[get_string](
-                "journal_mode", "OFF"
-            )
+            var mode = db.pragma_update_and_check("journal_mode", "OFF", get_string)
             print(mode)
         ```
         """

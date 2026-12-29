@@ -96,7 +96,7 @@ Requires Mojo 1.3.0.
   - `pragma(PragmaError)`: `invalid_keyword`, `invalid_value`.
 
   Match through the levels, e.g. `case .prepare(.sql_input(e)):`. Methods that can only fail one way
-  raise their group directly: `prepare()` raises `PrepareError`; `Row.get`, `Row.get_ref`,
+  raise their group directly: `prepare()` raises `PrepareError`; `Row.get`, `Row.unsafe_get_ref`,
   `RowIndex.idx`, `Statement.column_index`, `column_decltype` and `column_source` raise `ColumnError`;
   `Params.bind`, `Statement.query`, `bind_parameter` and `bind_pointer` raise `BindError`;
   `Connection.prepare_cached` raises `PrepareError`. Methods that wrap a single SQLite function raise
@@ -171,19 +171,22 @@ Requires Mojo 1.3.0.
   etc., and `Value()` for NULL (`Value.null` is a compile-time value and can't be used at runtime because
   `Value` is not implicitly copyable).
 - `DataType`, `TextEncoding`, `CheckpointMode`, `DestructorHint`, `UpdateOperation`, `Limit`,
-  `TransactionBehavior` and `TransactionState` are now `enum`s with lowercase case names, e.g. `DataType.integer`,
-  `Limit.sql_length`, `CheckpointMode.full`, `TransactionBehavior.immediate`, `UpdateOperation.insert`.
+  `DbConfig`, `StatementStatus`, `TransactionBehavior` and `TransactionState` are now `enum`s with lowercase
+  case names, e.g. `DataType.integer`, `Limit.sql_length`, `CheckpointMode.full`,
+  `TransactionBehavior.immediate`, `UpdateOperation.insert`.
   - The raw SQLite code moved from the `.value` field to a `code()` method.
   - `DataType(code)` and `UpdateOperation(code)` convert a raw code and abort on a value SQLite never
-    produces. `Limit` can no longer be built from an arbitrary integer.
+    produces. `Limit`, `DbConfig` and `StatementStatus` can no longer be built from an arbitrary integer.
+  - `StatementStatus.FULLSCAN_STEP`, `AUTOINDEX` and `MEMUSED` are now `full_scan_step`, `auto_index` and
+    `mem_used`.
   - `DestructorHint.static_destructor()` / `transient_destructor()` are now
     `DestructorHint.static.destructor()` / `DestructorHint.transient.destructor()`.
   - These types are no longer `TrivialRegisterPassable` (enums can't be); they are `ImplicitlyCopyable`.
-- The constants of `ApplyFlags`, `AuthAction`, `AuthResult`, `DbConfig`, `DeserializationFlag`, `FunctionFlags`,
-  `OpenFlag`, `PrepFlag`, `SerializationFlag`, `SqliteResult`, `StatementStatus`, `TraceEventCodes` and
-  `VTabConfig` are now lowercase, e.g. `OpenFlag.read_only`, `SqliteResult.constraint_unique` and
-  `AuthResult.deny`. The names are otherwise unchanged, except that `FunctionFlags.DIRECTONLY` is now
-  `FunctionFlags.direct_only` and `FunctionFlags.SELFORDER1` is now `FunctionFlags.self_order`.
+- The constants of `ApplyFlags`, `AuthAction`, `AuthResult`, `DeserializationFlag`, `FunctionFlags`, `OpenFlag`,
+  `PrepFlag`, `SerializationFlag`, `SqliteResult`, `TraceEventCodes` and `VTabConfig` are now lowercase, e.g.
+  `OpenFlag.read_only`, `SqliteResult.constraint_unique` and `AuthResult.deny`. The names are otherwise unchanged,
+  except that `FunctionFlags.DIRECTONLY` is now `FunctionFlags.direct_only` and `FunctionFlags.SELFORDER1` is now
+  `FunctionFlags.self_order`.
 - Reworked row iteration so errors raised while stepping are no longer lost:
   - `Rows` is no longer an `Iterator` itself. Use the raising `next()`, which returns `Optional[Row]`, or a
     `for` loop. Because a `for` loop can't raise, a stepping error ends the loop and is stored; call
@@ -230,6 +233,8 @@ Requires Mojo 1.3.0.
 - `Int128` and `UInt128` can be read: from the 16-byte BLOB they're stored as, or from an INTEGER
   (`UInt128` rejects negative values).
 - `InvalidBlobSizeError` can now be constructed (`@fieldwise_init`), for `FromSQL` implementations.
+- `Limit.parser_depth`, `Limit.schema`, `Limit.trigger_steps` and `Limit.ctes`, which need a recent SQLite; an older
+  one makes `Connection.limit()` and `set_limit()` raise.
 - `Connection.error_code()` and `Connection.extended_error_code()` for the most recent failure.
 - Constants for every SQLite extended result code on `SqliteResult` (e.g. `constraint_unique`,
   `ioerr_read`, `busy_timeout`), plus `SqliteResult.name()` and `SqliteResult.primary()`.

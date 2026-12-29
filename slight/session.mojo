@@ -312,7 +312,7 @@ def _check(rc: SqliteResult, what: StaticString) raises SqliteError:
 
 
 @fieldwise_init
-struct ChangeSet(Iterable, Movable, Sized):
+struct ChangeSet(Iterable, Sized):
     """A set of changes to a database, in SQLite's changeset (or patchset) binary format.
 
     Produced by `Session.changeset()`, `Session.patchset()`, `ChangeGroup.output()`, `invert()`,
@@ -556,7 +556,7 @@ enum _ChangeValueKind(ImplicitlyCopyable):
     """The conflicting row's value (`sqlite3changeset_conflict`)."""
 
 
-struct ChangeSetItem[origin: ImmOrigin = ImmUntrackedOrigin](Movable):
+struct ChangeSetItem[origin: ImmOrigin = ImmUntrackedOrigin]:
     """The change a changeset iterator is positioned on.
 
     Obtained from `ChangeSetIter.item()`, or passed to a `ConflictHandlerFn`. Values read from it
@@ -775,7 +775,7 @@ struct ChangeSetItem[origin: ImmOrigin = ImmUntrackedOrigin](Movable):
         return Int(n)
 
 
-struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
+struct ChangeSetIter[origin: ImmOrigin](FallibleIterator):
     """An iterator over the changes in a `ChangeSet`, from `ChangeSet.iter()`.
 
     Call `next()` to advance to each change and `item()` to read it in place, or loop with `for`
@@ -960,7 +960,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
 # ── ChangeGroup ─────────────────────────────────────────────────────────
 
 
-struct ChangeGroup(Movable):
+struct ChangeGroup:
     """Combines several changesets into one.
 
     Unlike `ChangeSet.concat()`, a changegroup merges any number of changesets and consolidates
@@ -1061,7 +1061,7 @@ def _fn_ctx(callback: TableFilterFn) -> MutExternalPointer[NoneType]:
     return Pointer(to=fn_val).unsafe_bitcast[MutExternalPointer[NoneType]]()[]
 
 
-struct Session[conn: MutOrigin](Movable):
+struct Session[conn: MutOrigin]:
     """Records changes made to a connection's tables; created with `Connection.session()`.
 
     Nothing is recorded until tables are attached with `attach()`. Only tables with a declared

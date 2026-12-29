@@ -35,7 +35,6 @@ from std.ffi import CStringSpan, c_char, c_int
 @fieldwise_init
 struct TraceEventCodes(
     Equatable,
-    ImplicitlyCopyable,
     TrivialRegisterPassable,
     Writable,
 ):
@@ -154,54 +153,66 @@ struct TraceEventCodes(
 # ── Statement status counters ──────────────────────────────────────────
 
 
-@fieldwise_init
-struct StatementStatus(Equatable, ImplicitlyCopyable, TrivialRegisterPassable, Writable):
+enum StatementStatus(Equatable, ImplicitlyCopyable, Writable):
     """Status counters for prepared statements.
 
     Used with `TraceEvent.get_status()` and `Statement.get_status()`.
+    Each case corresponds to a `SQLITE_STMTSTATUS_*` constant; see `code()`.
     """
 
-    var value: Int32
-    """The raw counter identifier."""
-
-    comptime fullscan_step = Self(1)
+    case full_scan_step
     """Number of full-scan steps taken by the virtual machine."""
 
-    comptime sort = Self(2)
+    case sort
     """Number of sort operations performed."""
 
-    comptime autoindex = Self(3)
+    case auto_index
     """Number of automatic indexes created."""
 
-    comptime vm_step = Self(4)
+    case vm_step
     """Number of virtual machine operations executed."""
 
-    comptime reprepare = Self(5)
+    case reprepare
     """Number of times the prepared statement has been automatically
     re-prepared."""
 
-    comptime run = Self(6)
+    case run
     """Number of times the prepared statement has been run."""
 
-    comptime filter_miss = Self(7)
+    case filter_miss
     """Number of Bloom filter misses."""
 
-    comptime filter_hit = Self(8)
+    case filter_hit
     """Number of Bloom filter hits."""
 
-    comptime memused = Self(99)
+    case mem_used
     """Approximate heap memory used by the prepared statement (bytes)."""
 
-    def __eq__(self, other: Self) -> Bool:
-        """Test equality.
-
-        Args:
-            other: The other status code.
+    def code(self) -> Int32:
+        """Returns the raw `SQLITE_STMTSTATUS_*` code.
 
         Returns:
-            True if both have the same value.
+            The integer code SQLite uses for this counter.
         """
-        return self.value == other.value
+        match self:
+            case .full_scan_step:
+                return 1
+            case .sort:
+                return 2
+            case .auto_index:
+                return 3
+            case .vm_step:
+                return 4
+            case .reprepare:
+                return 5
+            case .run:
+                return 6
+            case .filter_miss:
+                return 7
+            case .filter_hit:
+                return 8
+            case .mem_used:
+                return 99
 
     def write_to(self, mut writer: Some[Writer]):
         """Write a human-readable representation.
@@ -209,26 +220,25 @@ struct StatementStatus(Equatable, ImplicitlyCopyable, TrivialRegisterPassable, W
         Args:
             writer: The writer to write to.
         """
-        if self.value == Self.fullscan_step.value:
-            writer.write("SQLITE_STMTSTATUS_FULLSCAN_STEP")
-        elif self.value == Self.sort.value:
-            writer.write("SQLITE_STMTSTATUS_SORT")
-        elif self.value == Self.autoindex.value:
-            writer.write("SQLITE_STMTSTATUS_AUTOINDEX")
-        elif self.value == Self.vm_step.value:
-            writer.write("SQLITE_STMTSTATUS_VM_STEP")
-        elif self.value == Self.reprepare.value:
-            writer.write("SQLITE_STMTSTATUS_REPREPARE")
-        elif self.value == Self.run.value:
-            writer.write("SQLITE_STMTSTATUS_RUN")
-        elif self.value == Self.filter_miss.value:
-            writer.write("SQLITE_STMTSTATUS_FILTER_MISS")
-        elif self.value == Self.filter_hit.value:
-            writer.write("SQLITE_STMTSTATUS_FILTER_HIT")
-        elif self.value == Self.memused.value:
-            writer.write("SQLITE_STMTSTATUS_MEMUSED")
-        else:
-            writer.write("SQLITE_STMTSTATUS_UNKNOWN(", self.value, ")")
+        match self:
+            case .full_scan_step:
+                writer.write("SQLITE_STMTSTATUS_FULLSCAN_STEP")
+            case .sort:
+                writer.write("SQLITE_STMTSTATUS_SORT")
+            case .auto_index:
+                writer.write("SQLITE_STMTSTATUS_AUTOINDEX")
+            case .vm_step:
+                writer.write("SQLITE_STMTSTATUS_VM_STEP")
+            case .reprepare:
+                writer.write("SQLITE_STMTSTATUS_REPREPARE")
+            case .run:
+                writer.write("SQLITE_STMTSTATUS_RUN")
+            case .filter_miss:
+                writer.write("SQLITE_STMTSTATUS_FILTER_MISS")
+            case .filter_hit:
+                writer.write("SQLITE_STMTSTATUS_FILTER_HIT")
+            case .mem_used:
+                writer.write("SQLITE_STMTSTATUS_MEMUSED")
 
 
 # ── Trace event ────────────────────────────────────────────────────────
@@ -364,7 +374,7 @@ struct TraceEvent:
             The current value of the counter.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        return sqlite3_stmt_status(stmt, status.value, 0)
+        return sqlite3_stmt_status(stmt, status.code(), 0)
 
     def is_autocommit(self) -> Bool:
         """Test whether the connection is in auto-commit mode.

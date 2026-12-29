@@ -84,12 +84,12 @@ def check_clear_config_log_stops_logging() raises:
 
 
 @fieldwise_init
-struct ConfigVTab(Movable):
+struct ConfigVTab:
     var placeholder: Int
 
 
 @fieldwise_init
-struct ConfigCursor(Movable):
+struct ConfigCursor:
     var row: Int
 
 

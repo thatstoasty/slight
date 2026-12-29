@@ -10,7 +10,7 @@ from slight.vtab.vtab import VTabConnection, VTabConnectResult
 
 
 @fieldwise_init
-struct FakeState(Movable):
+struct FakeState:
     var filename: String
     var has_headers: Bool
     var delimiter: UInt8
@@ -20,7 +20,7 @@ struct FakeState(Movable):
 
 
 @fieldwise_init
-struct FakeCursor(Movable):
+struct FakeCursor:
     var rows: List[List[String]]
     var row_idx: Int
     var eof: Bool

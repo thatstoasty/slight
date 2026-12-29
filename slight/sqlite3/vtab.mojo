@@ -70,7 +70,7 @@ comptime SQLITE_REPLACE: c_int = 5
 
 
 @fieldwise_init
-struct sqlite3_vtab(Movable):
+struct sqlite3_vtab:
     """Structures used by the virtual table interface."""
 
     var pModule: Optional[MutExternalPointer[sqlite3_module]]
@@ -82,7 +82,7 @@ struct sqlite3_vtab(Movable):
 
 
 @fieldwise_init
-struct sqlite3_vtab_cursor(Movable):
+struct sqlite3_vtab_cursor:
     """Cursor Object for Virtual Tables."""
 
     var pVtab: Optional[MutExternalPointer[sqlite3_vtab]]
@@ -188,24 +188,24 @@ comptime VtabIntegrityCallbackFn = def(
 """Called to check the integrity of a virtual table. It should perform the integrity check and return SQLITE_OK on success or an appropriate error code on failure."""
 
 
-struct _sqlite3_index_info_sqlite3_index_constraint_usage(Movable):
+struct _sqlite3_index_info_sqlite3_index_constraint_usage:
     var argvIndex: c_int
     var omit: c_uchar
 
 
-struct _sqlite3_index_info_sqlite3_index_orderby(Movable):
+struct _sqlite3_index_info_sqlite3_index_orderby:
     var iColumn: c_int
     var desc: c_uchar
 
 
-struct _sqlite3_index_info_sqlite3_index_constraint(Movable):
+struct _sqlite3_index_info_sqlite3_index_constraint:
     var iColumn: c_int
     var op: c_uchar
     var usable: c_uchar
     var iTermOffset: c_int
 
 
-struct sqlite3_index_info(Movable):
+struct sqlite3_index_info:
     """Information about query constraints passed to the xBestIndex method of a virtual table module."""
 
     var nConstraint: c_int

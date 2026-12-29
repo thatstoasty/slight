@@ -34,7 +34,7 @@ from std.memory.alloc import unsafe_alloc
 
 
 @fieldwise_init
-struct VTabBox[T: MoveDestructible](Movable):
+struct VTabBox[T: MoveDestructible]:
     """Extends sqlite3_vtab with user-provided virtual table state.
 
     The `_base` field MUST be the first field so that a `*sqlite3_vtab` can be
@@ -53,7 +53,7 @@ struct VTabBox[T: MoveDestructible](Movable):
 
 
 @fieldwise_init
-struct VTabCursorBox[C: MoveDestructible](Movable):
+struct VTabCursorBox[C: MoveDestructible]:
     """Extends sqlite3_vtab_cursor with user-provided cursor state.
 
     The `_base` field MUST be the first field so that a `*sqlite3_vtab_cursor`
@@ -77,7 +77,7 @@ struct VTabCursorBox[C: MoveDestructible](Movable):
 # TODO: We use this for now because we can't move a value out of a Tuple return.
 # So this is a workaround so we don't need to copy the vtab state when returning it from the connect callback.
 @fieldwise_init
-struct VTabConnectResult[T: MoveDestructible](Movable):
+struct VTabConnectResult[T: MoveDestructible]:
     """Return value of a VTabConnectFn callback.
 
     Parameters:
@@ -132,7 +132,7 @@ struct VTabConfig(Copyable, Equatable, TrivialRegisterPassable, Writable):
 
 
 @fieldwise_init
-struct VTabConnection(Movable):
+struct VTabConnection:
     """Encapsulates the sqlite3_connection pointer passed to xConnect/xCreate."""
 
     var db: MutExternalPointer[sqlite3_connection]

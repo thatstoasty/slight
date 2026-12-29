@@ -44,7 +44,7 @@ comptime _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 """Column `i` of row `r` reads as `_LETTERS[i]` followed by `r`."""
 
 
-struct VTabLog(Movable):
+struct VTabLog:
     """State of one `vtablog` table."""
 
     var name: String
@@ -70,7 +70,7 @@ struct VTabLog(Movable):
         print(t"VTabLog::disconnect(tab={self.name})")
 
 
-struct VTabLogCursor(Movable):
+struct VTabLogCursor:
     """A scan over a `vtablog` table."""
 
     var tab: MutExternalPointer[VTabLog]
@@ -368,7 +368,7 @@ def _format_args(args: UpdateArgs, with_no_change: Bool) -> String:
         if with_no_change and i >= 2 and args.no_change(i):
             out.write("<no change>")
         else:
-            out.write(args.get_ref(i))
+            out.write(args.unsafe_get_ref(i))
     out.write("]")
     return out^
 

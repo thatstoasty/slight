@@ -18,7 +18,7 @@ pixi run all_tests              # tests + readme_example_tests + cabi_tests
 pixi run download_sqlite 3.55.0  # downloads the SQLite amalgamation to build/sqlite-amalgamation-3550000/
 pixi run build_static build/sqlite-amalgamation-3550000/sqlite3.c  # -> build/sqlite-static/libsqlite3.a
 pixi run static_tests           # runs every test with sqlite linked statically, from that archive or `pixi run static_tests path/to/lib.a`
-pixi run readme_example_tests   # builds and runs the Mojo code blocks in README.md with mojo-pytest (```mojo no_run: build only; ```mojo snippet: skipped)
+pixi run readme_example_tests   # builds and runs the Mojo code blocks in README.md and docs/ with mojo-pytest (```mojo no_run: build only; ```mojo snippet: skipped)
 pixi run precompile_check       # precompiles slight with -Werror
 pixi run cabi_tests             # test/cabi: checks constants and struct layouts against the installed sqlite3.h (not part of `tests`)
 pixi run examples               # runs examples/*.mojo plus the examples/csvtab and examples/load_extension projects
@@ -43,6 +43,8 @@ mojo -D ASSERT=all -I . -I test test/unit/test_connection.mojo
 mojo-pytest builds each test file with `mojo build` and runs each test in its own process, so a crash fails one test. `mojo run` can hide bugs that `mojo build` exposes (for example a value destroyed before a raw pointer derived from it is used). A test file's `main` calls `run_suite(TestSuite.discover_tests[__functions_in_module()]())` from `test/harness.mojo`, which just calls `.run()` unless `scripts/run_tests.mojo`, a runner that doesn't need pytest, passes it `--report <path>`. A file without tests (the plain-script vtab tests) passes by exiting 0.
 
 `test/unit/test_property_round_trip.mojo` uses `mozz`, which must stay out of slight's own dependencies and the default environment; the `tests` environment has it.
+
+User documentation: `README.md` covers installation and everyday use, and `docs/*.md` holds one guide per topic. Links from the README to `docs/` are full GitHub URLs, because relative ones break where the README is shown elsewhere. Links inside `docs/` are relative. When adding a section to a guide, add it to the contents list at the top of the guide and to the README's Guides table.
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run `format`, `lint_docs` and `check_imports`; CI does not auto-fix formatting.
 
@@ -77,9 +79,20 @@ To add a SQLite C API: write the wrapper in the matching `slight/sqlite3/<area>.
 - `slight/types/to_sql.mojo` — `ToSQL` trait, Mojo → SQLite type mapping for binding parameters.
 - `slight/types/from_sql.mojo` — `FromSQL` trait, SQLite → Mojo type mapping for reading columns.
 - `slight/types/value_ref.mojo` — borrowed reference to a SQLite value (used in scalar/aggregate function args).
-- `slight/params.mojo` — `Params` trait; `Tuple` supports heterogeneous positional params, `List`/`Dict` require homogeneous types (no trait objects yet — see README TODO section for the long-term plan here). Methods that take `params` check them with `_assert_params` and bind them with `_bind_params`, which falls back to iterating over an `Iterable`/`IterableOwned` of `ToSQL` elements when the type isn't `Params`.
+- `slight/params.mojo` — `Params` trait; `Tuple` supports heterogeneous positional params, `List`/`Dict` require homogeneous types (no trait objects yet — see docs/design-notes.md for the long-term plan here). Methods that take `params` check them with `_assert_params` and bind them with `_bind_params`, which falls back to iterating over an `Iterable`/`IterableOwned` of `ToSQL` elements when the type isn't `Params`.
 
-Both `ToSQL`/`FromSQL` and `Params`/`RowIndex` conformance are currently checked with comptime asserts inside functions that accept `AnyType`, rather than enforced in the signature itself — a known limitation tracked in the README TODO list, not a bug to "fix" casually.
+Both `ToSQL`/`FromSQL` and `Params`/`RowIndex` conformance are currently checked with comptime asserts inside functions that accept `AnyType`, rather than enforced in the signature itself — a known limitation tracked in docs/design-notes.md, not a bug to "fix" casually.
+
+### Structs or enums for SQLite codes
+
+When wrapping a set of SQLite integer codes, choose by where the values come from:
+
+- **Combined with `|`** (`OpenFlag`, `PrepFlag`, `FunctionFlags`, `TraceEventCodes`, `ApplyFlags`): a struct around the integer. A combination isn't any single case.
+- **Returned by SQLite, and the set can grow** (`SqliteResult`): a struct, so a code slight doesn't name survives instead of aborting.
+- **Returned by SQLite, and the set is fixed** (`DataType`, `UpdateOperation`, `ConflictType`): an `enum` with `code()` and an `__init__` from the raw code that aborts on anything else.
+- **Only passed to SQLite** (`Limit`, `DbConfig`, `StatementStatus`): an `enum` with `code()` and no conversion from an integer. An option newer than slight can't be used until a case is added, so compare the cases with `sqlite3.h` when SQLite is updated: `cabi_tests` checks the values slight declares, not whether any are missing.
+
+Mojo enum cases can't be given integer values, so `code()` matches each case to its code. Enums can't be `TrivialRegisterPassable`; make them `ImplicitlyCopyable`.
 
 ### UDFs (`slight/functions.mojo`, `slight/context.mojo`)
 
@@ -114,4 +127,4 @@ Variadic C functions (`sqlite3_config`, `sqlite3_db_config`, `sqlite3_log`, `sql
 
 ## Known, accepted limitations
 
-The README's TODO section documents intentional API limitations: loose `AnyType` + comptime-assert trait checking for `Params`/`Row.get` (`RowIndex`)/`ToSQL`/`FromSQL`, column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) whose results are only bounded by the statement even though SQLite invalidates them on the next `step`/`reset`, and `RowTransformFn` not being parameterized on connection/statement origins. These are deliberate trade-offs given current Mojo trait/origin limitations, not oversights. Read that section before "fixing" any of them.
+`docs/design-notes.md` documents intentional API limitations, and the README's Known Limitations section summarizes the ones users meet: loose `AnyType` + comptime-assert trait checking for `Params`/`Row.get` (`RowIndex`)/`ToSQL`/`FromSQL`, column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.unsafe_get_ref`) whose results are only bounded by the statement even though SQLite invalidates them on the next `step`/`reset`, and `RowTransformFn` not being parameterized on connection/statement origins. These are deliberate trade-offs given current Mojo trait/origin limitations, not oversights. Read that section before "fixing" any of them.

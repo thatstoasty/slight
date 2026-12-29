@@ -537,4 +537,4 @@ struct RawStatement(
         Returns:
             The current value of the requested counter.
         """
-        return sqlite3_stmt_status(self.unsafe_ptr(), status.value, c_int(1 if reset else 0))
+        return sqlite3_stmt_status(self.unsafe_ptr(), status.code(), c_int(1 if reset else 0))

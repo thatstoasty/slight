@@ -35,7 +35,7 @@ Raising stops the backup, which `run_to_completion` then re-raises.
 
 
 struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
-    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed.", Movable
+    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed."
 ):
     """A handle to an in-progress online backup operation, copying the
     contents of one database connection into another.

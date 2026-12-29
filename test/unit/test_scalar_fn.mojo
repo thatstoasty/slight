@@ -43,7 +43,7 @@ def user_data_adder(mut ctx: Context) raises -> Int64:
     return ctx.get_int64(0) + offset
 
 
-struct MoveOnlyPrefix(Movable):
+struct MoveOnlyPrefix:
     """User data that is movable but not copyable, and owns heap memory."""
 
     var prefix: String

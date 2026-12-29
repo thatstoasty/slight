@@ -48,7 +48,7 @@ def _find_sqlite3_library() raises -> String:
         )
 
 
-struct _FunctionSource(Movable):
+struct _FunctionSource:
     """Where the C functions come from: a loaded library, or the table SQLite gave an extension."""
 
     var lib: Optional[OwnedDLHandle]
@@ -133,7 +133,7 @@ def _try_resolve[
         return None
 
 
-struct sqlite3_handle(Movable):
+struct sqlite3_handle:
     """SQLite3 C API binding struct.
 
     This struct provides a high-level interface to the SQLite3 C library

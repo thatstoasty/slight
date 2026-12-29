@@ -25,7 +25,7 @@ struct Settings(Copyable, Defaultable):
 
 
 @fieldwise_init
-struct MoveOnly(Movable):
+struct MoveOnly:
     var x: Int
 
 

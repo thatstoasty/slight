@@ -47,7 +47,7 @@ from slight.types import value, value_ref
 
 
 @fieldwise_init
-struct Context(Boolable, Movable, Sized):
+struct Context(Boolable, Sized):
     """A wrapper for the SQLite function evaluation context.
 
     Provides convenient access to function arguments and methods to set

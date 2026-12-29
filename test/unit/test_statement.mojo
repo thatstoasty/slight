@@ -602,13 +602,13 @@ def test_status_reflects_query_plan() raises:
     while sorted_stmt.step():
         pass
     assert_true(sorted_stmt.get_status(StatementStatus.sort) > 0)
-    assert_true(sorted_stmt.get_status(StatementStatus.fullscan_step) > 0)
+    assert_true(sorted_stmt.get_status(StatementStatus.full_scan_step) > 0)
 
     # A constant SELECT touches no table and needs no sort.
     var trivial = db.prepare("SELECT 1")
     _ = trivial.step()
     assert_equal(trivial.get_status(StatementStatus.sort), 0)
-    assert_equal(trivial.get_status(StatementStatus.fullscan_step), 0)
+    assert_equal(trivial.get_status(StatementStatus.full_scan_step), 0)
 
 
 # ===----------------------------------------------------------------------=== #
@@ -718,7 +718,7 @@ struct _Tracked(FromSQL):
         self.live[] -= 1
 
 
-struct _TrackedRow(Movable):
+struct _TrackedRow:
     var a: _Tracked
     var name: String
     var b: _Tracked
@@ -767,7 +767,7 @@ struct _Name(Copyable):
     var last: String
 
 
-struct _CaseClash(Movable):
+struct _CaseClash:
     var x: Int
     var X: Int
 
@@ -1130,7 +1130,7 @@ def test_invalid_column_index_error() raises:
     with assert_raises(contains="InvalidColumnIndexError: column index 5 is out of range for a result with 1 column(s)."):
         _ = row.get[Int](5)
     with assert_raises(contains="InvalidColumnIndexError: column index 3 is out of range"):
-        _ = row.get_ref(3)
+        _ = row.unsafe_get_ref(3)
     with assert_raises(contains="InvalidColumnIndexError: column index 9 is out of range"):
         _ = stmt.column_name(9)
 

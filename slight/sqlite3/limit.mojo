@@ -29,6 +29,14 @@ comptime SQLITE_LIMIT_TRIGGER_DEPTH: c_int = 10
 """SQLITE Run-Time Limit: The maximum depth of recursion for triggers."""
 comptime SQLITE_LIMIT_WORKER_THREADS: c_int = 11
 """SQLITE Run-Time Limit: The maximum number of auxiliary worker threads a prepared statement may start."""
+comptime SQLITE_LIMIT_PARSER_DEPTH: c_int = 12
+"""SQLITE Run-Time Limit: The maximum depth of the parser stack."""
+comptime SQLITE_LIMIT_SCHEMA: c_int = 13
+"""SQLITE Run-Time Limit: The maximum number of objects in the schema."""
+comptime SQLITE_LIMIT_TRIGGER_STEPS: c_int = 14
+"""SQLITE Run-Time Limit: The maximum number of statements in a trigger."""
+comptime SQLITE_LIMIT_CTES: c_int = 15
+"""SQLITE Run-Time Limit: The maximum number of CTEs in a statement."""
 
 
 def sqlite3_limit(db: ImmPointer[sqlite3_connection, _], id: c_int, newVal: c_int) -> c_int:
@@ -51,6 +59,10 @@ def sqlite3_limit(db: ImmPointer[sqlite3_connection, _], id: c_int, newVal: c_in
     - SQLITE_LIMIT_VARIABLE_NUMBER: maximum parameter index
     - SQLITE_LIMIT_TRIGGER_DEPTH: maximum trigger recursion depth
     - SQLITE_LIMIT_WORKER_THREADS: maximum number of worker threads
+    - SQLITE_LIMIT_PARSER_DEPTH: maximum depth of the parser stack
+    - SQLITE_LIMIT_SCHEMA: maximum number of objects in the schema
+    - SQLITE_LIMIT_TRIGGER_STEPS: maximum number of statements in a trigger
+    - SQLITE_LIMIT_CTES: maximum number of CTEs in a statement
 
     Args:
         db: Database connection handle.

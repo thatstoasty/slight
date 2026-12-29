@@ -18,7 +18,7 @@ comptime SQLITE3_TEXT: c_int = 3
 """SQLITE Fundamental Datatype: String. Same value as SQLITE_TEXT, kept for compatibility with SQLite version 2."""
 
 
-struct sqlite3_value(Movable):
+struct sqlite3_value:
     """Dynamically Typed Value Object.
 
     SQLite uses the `sqlite3_value` object to represent all values

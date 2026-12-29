@@ -25,7 +25,7 @@ comptime _ONE = 2
 """idx_num: argument 0 is a single value."""
 
 
-struct InTab(Movable):
+struct InTab:
     var whole_lists: Bool
     var filters: Int
     var rhs: String
@@ -38,7 +38,7 @@ struct InTab(Movable):
         self.distinct = ""
 
 
-struct InCursor(Movable):
+struct InCursor:
     var tab: MutExternalPointer[InTab]
     var values: List[Int64]
     var i: Int

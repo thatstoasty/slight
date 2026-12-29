@@ -12,7 +12,7 @@ from slight.sqlite3.value import ResultDestructorFn
 from std.ffi import c_char, c_int, external_call
 
 
-struct sqlite3_connection(Movable):
+struct sqlite3_connection:
     """Database Connection Handle.
 
     Each open SQLite database is represented by a pointer to an instance of

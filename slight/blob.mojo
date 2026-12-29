@@ -42,7 +42,6 @@ def _blob_c_int(value: Int) raises SqliteError -> c_int:
 @fieldwise_init
 struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
     not Deinitable else "You must call `.close()` to close the BLOB before the `Blob` is destroyed.",
-    Movable,
     SizedRaising,
 ):
     """A handle for incremental BLOB I/O, allowing a BLOB value to be read

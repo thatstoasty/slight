@@ -37,7 +37,7 @@ comptime _COLUMN_POINTER = 1
 
 
 @fieldwise_init
-struct ArrayTab(Movable):
+struct ArrayTab:
     """The `rarray` virtual table. It has no state of its own."""
 
     var _unused: Int
@@ -45,7 +45,7 @@ struct ArrayTab(Movable):
 
 
 @fieldwise_init
-struct ArrayCursor(Movable):
+struct ArrayCursor:
     """A scan over one bound `ValueArray`."""
 
     var array: Optional[ValueArray]

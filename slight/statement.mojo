@@ -165,7 +165,7 @@ def eq_ignore_ascii_case(a: ImmSpan[Byte, ...], b: ImmSpan[Byte, ...]) -> Bool:
     return i == n or _eq_chunk_ignore_ascii_case[16](a, b, n - 16)
 
 
-struct Statement[conn: MutOrigin](Movable):
+struct Statement[conn: MutOrigin]:
     """A prepared SQL statement that can be executed multiple times with different parameters.
 
     This struct wraps a SQLite prepared statement and provides methods for binding parameters,

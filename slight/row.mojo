@@ -118,7 +118,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
     `get[Optional[Int64]]()` for nullable columns — which copies out of
     SQLite's buffers and stays valid for as long as you hold it.
 
-    `get_ref()` is the zero-copy escape hatch: it returns a `ValueRef`
+    `unsafe_get_ref()` is the zero-copy escape hatch: it returns a `ValueRef`
     borrowing SQLite memory, valid only while the statement stays on this row.
     The compiler does not enforce that bound, which is why its accessors are
     `unsafe_`-prefixed.
@@ -188,7 +188,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
                 writer.write("<error: ", e, ">")
         writer.write_string(")")
 
-    def get_ref(self, idx: Some[RowIndex]) raises ColumnError -> type_of(self.stmt[].value_ref(0)):
+    def unsafe_get_ref(self, idx: Some[RowIndex]) raises ColumnError -> type_of(self.stmt[].value_ref(0)):
         """Gets a borrowed `ValueRef` view of the specified column.
 
         This is the zero-copy escape hatch. The returned `ValueRef` borrows
@@ -308,7 +308,7 @@ trait FallibleIterator(Deinitable, Movable):
         ...
 
 
-struct BorrowedIterator[I: FallibleIterator, origin: MutOrigin](Iterator, Movable):
+struct BorrowedIterator[I: FallibleIterator, origin: MutOrigin](Iterator):
     """A `for`-loop iterator over a `FallibleIterator` that is borrowed, not consumed.
 
     Returned by `__iter__` when looping over a named variable, so the variable
@@ -396,7 +396,7 @@ struct OwnedIterator[I: FallibleIterator](Iterator, Movable):
         raise StopIteration()
 
 
-struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
+struct Rows[conn: MutOrigin, statement: MutOrigin]:
     """The rows produced by executing a query.
 
     Use the raising `next()` to step through rows one at a time, or iterate

@@ -1,6 +1,6 @@
 [workspace]
 name = "slight"
-version = "0.7.0"
+version = "0.8.0"
 description = "Mojo SQLite3 Bindings."
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
 channels = [
@@ -120,8 +120,9 @@ unit_tests = "pytest -m mojo -n 4 test/unit"
 integration_tests = "pytest -m mojo -n 4 test/integration"
 # Checks constants and struct layouts against the installed sqlite3.h. `tests` leaves it out.
 cabi_tests = "pytest -m mojo test/cabi"
-# Builds and runs the ```mojo blocks in README.md: `no_run` ones are only built, `snippet` ones are skipped.
-readme_example_tests = "pytest -m mojo -n 4 README.md"
+# Builds and runs the ```mojo blocks in README.md and docs/: `no_run` ones are only built, `snippet` ones are skipped.
+# The guides are given as files because pytest skips Markdown files when it is given a directory.
+readme_example_tests = "pytest -m mojo -n 4 README.md docs/*.md"
 # Runs the tests with SQLite linked statically, from build_static's archive or the one given: `pixi run static_tests lib.a`.
 # SQLITE_LIB_PATH names a missing file so that a call that still goes through `dlopen` aborts instead of using the
 # shared library. The -l flags are the archive's own dependencies on Linux; macOS accepts them too.

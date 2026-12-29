@@ -161,7 +161,7 @@ struct UpdateArgs(Sized):
         """
         return self.argv[unsafe_offset=i]
 
-    def get_ref(self, i: Int) -> ValueRef[origin_of(self)]:
+    def unsafe_get_ref(self, i: Int) -> ValueRef[origin_of(self)]:
         """Returns argument `i` as a `ValueRef`, valid while the callback runs.
 
         Args:
@@ -191,7 +191,7 @@ struct UpdateArgs(Sized):
         comptime assert conforms_to(
             T, FromSQL
         ), t"T must implement `FromSQL`. {reflect[T].name()} does not implement `FromSQL`."
-        return downcast[T, FromSQL](self.get_ref(i))
+        return downcast[T, FromSQL](self.unsafe_get_ref(i))
 
     def data_type(self, i: Int) -> DataType:
         """Returns the type of argument `i`.

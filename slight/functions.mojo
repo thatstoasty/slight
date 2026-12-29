@@ -14,7 +14,7 @@ from std.sys import size_of
 
 
 @fieldwise_init
-struct FunctionFlags(TrivialRegisterPassable, Writable):
+struct FunctionFlags(Equatable, TrivialRegisterPassable, Writable):
     """Function Flags for `sqlite3_create_function`.
 
     See [sqlite3_create_function](https://sqlite.org/c3ref/create_function.html)

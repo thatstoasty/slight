@@ -25,6 +25,10 @@ def test_limit_values() raises:
     assert_equal(Int(Limit.variable_number.code()), 9)
     assert_equal(Int(Limit.trigger_depth.code()), 10)
     assert_equal(Int(Limit.worker_threads.code()), 11)
+    assert_equal(Int(Limit.parser_depth.code()), 12)
+    assert_equal(Int(Limit.schema.code()), 13)
+    assert_equal(Int(Limit.trigger_steps.code()), 14)
+    assert_equal(Int(Limit.ctes.code()), 15)
 
 
 # ===----------------------------------------------------------------------=== #
@@ -68,6 +72,18 @@ def test_limit() raises:
 
     _ = db.set_limit(Limit.worker_threads, 2)
     assert_equal(db.limit(Limit.worker_threads), 2)
+
+    _ = db.set_limit(Limit.parser_depth, 100)
+    assert_equal(db.limit(Limit.parser_depth), 100)
+
+    _ = db.set_limit(Limit.schema, 50)
+    assert_equal(db.limit(Limit.schema), 50)
+
+    _ = db.set_limit(Limit.trigger_steps, 10)
+    assert_equal(db.limit(Limit.trigger_steps), 10)
+
+    _ = db.set_limit(Limit.ctes, 5)
+    assert_equal(db.limit(Limit.ctes), 5)
 
     # Error: negative new_val
     with assert_raises():

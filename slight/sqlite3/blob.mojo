@@ -5,7 +5,7 @@ from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError
 from std.ffi import c_char, c_int, external_call
 
 
-struct sqlite3_blob(Movable):
+struct sqlite3_blob:
     """A Handle To An Open BLOB.
 
     An instance of this object represents an open BLOB on which

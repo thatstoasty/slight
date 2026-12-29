@@ -163,7 +163,7 @@ from slight.vtab import (
 
 @fieldwise_init
 struct InnerConnection(
-    not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy.", Movable
+    not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy."
 ):
     """A connection to a SQLite3 database."""
 
@@ -383,7 +383,7 @@ struct InnerConnection(
             The result code, and whether the option is on after the call.
         """
         var out = c_int(0)
-        var result = sqlite3_db_config_int(self.unsafe_ptr(), option.value, value, Pointer(to=out))
+        var result = sqlite3_db_config_int(self.unsafe_ptr(), option.code(), value, Pointer(to=out))
         return (SqliteResult(result), out != 0)
 
     def transaction_state(

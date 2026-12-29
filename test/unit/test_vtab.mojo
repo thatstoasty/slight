@@ -37,14 +37,14 @@ from slight.vtab.vtab import VTabConnection, VTabConnectResult, make_read_only_m
 
 
 @fieldwise_init
-struct GenerateSeriesVTab(Movable):
+struct GenerateSeriesVTab:
     var start: Int64
     var stop: Int64
     var step: Int64
 
 
 @fieldwise_init
-struct GenerateSeriesCursor(Movable):
+struct GenerateSeriesCursor:
     var current: Int64
     var start: Int64
     var stop: Int64

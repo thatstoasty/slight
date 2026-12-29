@@ -41,7 +41,7 @@ comptime _READ_BUF_SIZE: Int = 4096
 
 
 @fieldwise_init
-struct CsvState(Movable):
+struct CsvState:
     """State shared across all cursors for a given CSV virtual table instance.
 
     Unlike the previous in-memory design, ``CsvState`` no longer stores any
@@ -74,7 +74,7 @@ struct CsvState(Movable):
 
 
 @fieldwise_init
-struct CsvCursor(Movable):
+struct CsvCursor:
     """Streaming cursor state for a CSV virtual table scan.
 
     Each cursor holds an open ``FILE *`` handle (represented as ``Int``).

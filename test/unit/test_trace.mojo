@@ -57,15 +57,15 @@ def test_trace_event_codes_ops() raises:
 # Verifies each StatementStatus variant has the expected integer value.
 # ===----------------------------------------------------------------------=== #
 def test_statement_status_values() raises:
-    assert_equal(Int(StatementStatus.fullscan_step.value), 1)
-    assert_equal(Int(StatementStatus.sort.value), 2)
-    assert_equal(Int(StatementStatus.autoindex.value), 3)
-    assert_equal(Int(StatementStatus.vm_step.value), 4)
-    assert_equal(Int(StatementStatus.reprepare.value), 5)
-    assert_equal(Int(StatementStatus.run.value), 6)
-    assert_equal(Int(StatementStatus.filter_miss.value), 7)
-    assert_equal(Int(StatementStatus.filter_hit.value), 8)
-    assert_equal(Int(StatementStatus.memused.value), 99)
+    assert_equal(Int(StatementStatus.full_scan_step.code()), 1)
+    assert_equal(Int(StatementStatus.sort.code()), 2)
+    assert_equal(Int(StatementStatus.auto_index.code()), 3)
+    assert_equal(Int(StatementStatus.vm_step.code()), 4)
+    assert_equal(Int(StatementStatus.reprepare.code()), 5)
+    assert_equal(Int(StatementStatus.run.code()), 6)
+    assert_equal(Int(StatementStatus.filter_miss.code()), 7)
+    assert_equal(Int(StatementStatus.filter_hit.code()), 8)
+    assert_equal(Int(StatementStatus.mem_used.code()), 99)
 
 
 # ===----------------------------------------------------------------------=== #

@@ -5,7 +5,7 @@ from slight.sqlite3.types import SQLITE_LINK_STATIC, FunctionUnavailableError, I
 from std.ffi import c_char, c_int, external_call
 
 
-struct sqlite3_api_routines(Movable):
+struct sqlite3_api_routines:
     """SQLite API Routines.
 
     This struct contains function pointers for all the SQLite C API routines.

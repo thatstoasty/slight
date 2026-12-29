@@ -24,7 +24,7 @@ struct _Row(Copyable):
     var score: Int64
 
 
-struct Mem(Movable):
+struct Mem:
     var rows: List[_Row]
     var next_id: Int64
     var snapshot: Optional[List[_Row]]
@@ -51,7 +51,7 @@ struct Mem(Movable):
         return None
 
 
-struct MemCursor(Movable):
+struct MemCursor:
     var tab: MutExternalPointer[Mem]
     var i: Int
 
@@ -149,7 +149,7 @@ def _update(vtab: MutExternalPointer[Mem], args: UpdateArgs) raises:
     vtab[].rows[i].id = args.int64(1)
     # An unchanged column arrives as NULL with `no_change` set: keep the stored value.
     if not args.no_change(2):
-        vtab[].rows[i].name = String(args.get_ref(2).unsafe_as_string_span())
+        vtab[].rows[i].name = String(args.unsafe_get_ref(2).unsafe_as_string_span())
     if not args.no_change(3):
         vtab[].rows[i].score = args.int64(3)
 

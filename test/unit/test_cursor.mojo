@@ -47,7 +47,7 @@ def test_cursor_row_views_borrow_the_cursor() raises:
     var db = _db()
     var cursor = db.cursor("SELECT name FROM users WHERE id = 2")
     var row = cursor.row()
-    assert_equal(row.get_ref(0).unsafe_as_string_span(), "grace")
+    assert_equal(row.unsafe_get_ref(0).unsafe_as_string_span(), "grace")
 
 
 def test_empty_result_has_no_row() raises:

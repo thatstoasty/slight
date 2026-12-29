@@ -57,7 +57,7 @@ comptime _DEFAULT_STOP: Int64 = 0xFFFF_FFFF
 
 
 @fieldwise_init
-struct SeriesTab(Movable):
+struct SeriesTab:
     """The `generate_series` virtual table. It has no state of its own."""
 
     var _unused: Int
@@ -65,7 +65,7 @@ struct SeriesTab(Movable):
 
 
 @fieldwise_init
-struct SeriesCursor(Movable):
+struct SeriesCursor:
     """A scan over one `generate_series(...)` call."""
 
     var start: Int64

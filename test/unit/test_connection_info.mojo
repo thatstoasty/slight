@@ -74,12 +74,6 @@ def test_db_config_defensive() raises:
     assert_false(db.set_db_config(DbConfig.defensive, False))
 
 
-def test_db_config_unknown_option_raises() raises:
-    var db = _db()
-    with assert_raises():
-        _ = db.db_config(DbConfig(9999))
-
-
 def test_transaction_state() raises:
     var db = _db()
     assert_equal(db.transaction_state(), TransactionState.none)
@@ -172,7 +166,7 @@ def test_set_errmsg() raises:
     assert_equal(db.error_msg(SqliteResult.busy).value(), "custom message")
 
 
-struct _Tracked(Movable):
+struct _Tracked:
     var value: Int
     var drops: MutExternalPointer[Int]
 

@@ -585,7 +585,7 @@ def test_get_raw() raises:
     for i in range(len(vals)):
         assert_equal(insert_stmt.execute((i, vals[i])), 1)
 
-    # TODO: Add tests for get_ref and as_str methods when implemented
+    # TODO: Add tests for unsafe_get_ref and as_str methods when implemented
     var query = db.prepare("SELECT i, x FROM foo")
     for row in query.query():
         var i = row.get[Int](0)

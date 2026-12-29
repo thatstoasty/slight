@@ -46,7 +46,7 @@ enum TransactionState(ImplicitlyCopyable, Writable):
     """A write transaction is active. Equivalent to `SQLITE_TXN_WRITE`."""
 
 
-struct Transaction[conn_origin: MutOrigin](Movable):
+struct Transaction[conn_origin: MutOrigin]:
     """A transaction on a database connection.
 
     In a `with` block, the transaction is committed when the block ends normally, including by
@@ -186,7 +186,7 @@ struct Transaction[conn_origin: MutOrigin](Movable):
             pass
 
 
-struct OpenTransaction[conn_origin: MutOrigin, transaction_origin: MutOrigin](Movable):
+struct OpenTransaction[conn_origin: MutOrigin, transaction_origin: MutOrigin]:
     """The `tx` in `with conn.transaction() as tx`: a handle to a `Transaction` that the `with` block owns.
 
     Parameters:
@@ -281,7 +281,7 @@ def _nested_savepoint[
     return Savepoint(conn, savepoint_name)
 
 
-struct Savepoint[conn_origin: MutOrigin](Movable):
+struct Savepoint[conn_origin: MutOrigin]:
     """A savepoint on a database connection.
 
     In a `with` block, the savepoint is released, which keeps its changes, when the block ends normally, including by
@@ -427,7 +427,7 @@ struct Savepoint[conn_origin: MutOrigin](Movable):
             pass
 
 
-struct OpenSavepoint[conn_origin: MutOrigin, savepoint_origin: MutOrigin](Movable):
+struct OpenSavepoint[conn_origin: MutOrigin, savepoint_origin: MutOrigin]:
     """The `sp` in `with conn.savepoint() as sp`: a handle to a `Savepoint` that the `with` block owns.
 
     Parameters:
