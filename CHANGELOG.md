@@ -198,6 +198,9 @@ Requires Mojo 1.3.0.
 - Collections can be bound and read back as JSON in a TEXT column: `List`, `Array`, `Deque`, `LinkedList`, `Set`
   and `Tuple` as an array, `Dict` and `Counter` as an object. Each element is converted by its own `ToSQL` or
   `FromSQL`. A `List[Byte]` is still a BLOB, and `Array[Byte, N]` is a BLOB of exactly `N` bytes.
+- SIMD vectors with more than one lane can be bound and read back. As `params`, each lane is bound to its own
+  parameter. As a single value, `uint8` lanes are a BLOB and other dtypes a JSON array in TEXT. Vectors of `Int128`
+  and `UInt128` can't be stored as a single value.
 - `AsJSON[T]` stores a value as JSON text and reads it back, including structs that don't implement `ToSQL` or
   `FromSQL`.
 - `Codepoint`, `OwnedPointer[T]` and `ArcPointer[T]` can be bound and read, and `Variant` can be bound.

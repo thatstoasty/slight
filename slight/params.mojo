@@ -219,6 +219,28 @@ __extension Array(Params):
                 raise InvalidParameterCountError(given=0, expected=expected)
 
 
+__extension SIMD(Params):
+    def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
+        """Binds each lane of a vector to one parameter. Inside a tuple or list, a vector is a single value instead.
+
+        A scalar is rejected at compile time, since `(x,)` says more clearly that there is one parameter.
+
+        Args:
+            self: Temporary docstring due to extension bug.
+            stmt: The statement to bind the parameters to.
+
+        Raises:
+            InvalidParameterCountError: If the number of lanes doesn't match the statement.
+        """
+        comptime assert Self.length > 1, "A scalar can't be used as `params`. Put it in a tuple: `(x,)`."
+
+        var expected = Int(stmt.bind_parameter_count())
+        if Self.length != expected:
+            raise InvalidParameterCountError(given=Self.length, expected=expected)
+        for i in range(Self.length):
+            stmt.bind_parameter(self[i], UInt(i + 1))
+
+
 __extension Dict(Params):
     def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
         """Binds each value to the parameter its key names. Every parameter needs a value; use None for NULL.

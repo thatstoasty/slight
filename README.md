@@ -1617,9 +1617,9 @@ for what each one measures.
 | TEXT | `String` |
 | INTEGER (0/1) | `Bool` |
 | BLOB | `List[Byte]` |
-| TEXT holding a JSON array | `List[T]` and `Array[T, N]` for any other `T` in this table; `Set`, `Deque`, `LinkedList` and `Tuple` |
+| TEXT holding a JSON array | `List[T]` and `Array[T, N]` for any other `T` in this table; `Set`, `Deque`, `LinkedList` and `Tuple`; `SIMD[dtype, N]` for `N > 1` and any `dtype` but `uint8` and the 128-bit integers |
 | TEXT holding a JSON object | `Dict`, `Counter` |
-| BLOB of exactly `N` bytes | `Array[Byte, N]` |
+| BLOB of exactly `N` bytes | `Array[Byte, N]`, `SIMD[DType.uint8, N]` for `N > 1` |
 | 16-byte BLOB or INTEGER | `Int128`, `UInt128` |
 | Any | `Value`, an owned copy that keeps the column's storage class |
 | Whatever `T` reads | `OwnedPointer[T]`, `ArcPointer[T]` |
@@ -1637,6 +1637,8 @@ for what each one measures.
 | `Bool` | INTEGER (0/1) |
 | `List[Byte]`, `Span[Byte]` | BLOB |
 | `Int128`, `UInt128` | BLOB (16 bytes) |
+| `SIMD[DType.uint8, N]` for `N > 1` | BLOB (`N` bytes) |
+| `SIMD[dtype, N]` for `N > 1` and any other `dtype` but the 128-bit integers | TEXT holding a JSON array |
 | `None` | NULL |
 | `Optional[T]` | NULLABLE COLUMN refers to the sqlite to mojo type mappings above |
 
@@ -1659,6 +1661,32 @@ def main() raises:
     var stmt = db.prepare("SELECT amount FROM balances ORDER BY amount")
     for row in stmt.query():
         print(row.get[Int128](0))
+```
+
+#### SIMD vectors
+
+A SIMD vector with more than one lane works like an `Array`. Passed as `params` itself, each lane is
+bound to its own parameter. Inside a tuple or list it is a single value, in the format shown in the
+table above, and reads back as the same type. NaN is written as `null`, which can't be read back into
+a lane.
+
+```mojo
+from slight import Connection
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    var point = SIMD[DType.float32, 2](0.5, 1.5)
+
+    # One lane per parameter.
+    db.execute_batch("CREATE TABLE points (x REAL, y REAL)")
+    _ = db.execute("INSERT INTO points VALUES (?, ?)", point)
+
+    # One value, stored as the JSON array [0.5,1.5].
+    db.execute_batch("CREATE TABLE shapes (id INTEGER, center TEXT)")
+    _ = db.execute("INSERT INTO shapes VALUES (?, ?)", (1, point))
+    var stmt = db.prepare("SELECT center FROM shapes")
+    for row in stmt.query():
+        print(row.get[SIMD[DType.float32, 2]](0))
 ```
 
 #### Implementing `ToSQL` for your own types
