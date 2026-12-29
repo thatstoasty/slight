@@ -1774,7 +1774,9 @@ For more detailed examples, see the `examples/` directory:
 - `08_serialize.mojo` - Serializing and deserializing databases
 - `09_error_log.mojo` - Receiving and writing SQLite's error log
 - `10_cursor.mojo` - Stepping through a query with the experimental `Cursor`
+- `11_json.mojo` - Storing lists, dicts and structs as JSON, and querying them with SQLite's JSON functions
 - `load_extension/` - Building, loading, using, and releasing small extensions written in C and Mojo (a pixi project: `pixi run run` from that directory)
+- `libsql/` - Running slight on [libSQL](https://github.com/tursodatabase/libsql), Turso's fork of SQLite, and using its vector search (a pixi project: `pixi run run` from that directory)
 
 ## Attributions
 

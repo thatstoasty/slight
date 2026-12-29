@@ -1,0 +1,8 @@
+# Builds recipe.yaml into a conda package that ../pixi.toml depends on by path. No channel has a libSQL package:
+# conda-forge's `turso` is Turso's rewrite of SQLite in Rust, and contains only a command-line program.
+[package]
+name = "libsql"
+version = "0.2.3"
+
+[package.build]
+backend = { name = "pixi-build-rattler-build", version = "0.4.*", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }

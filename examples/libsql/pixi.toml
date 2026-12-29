@@ -1,0 +1,14 @@
+[workspace]
+channels = ["https://conda.modular.com/max-nightly", "https://forge.mojolang.org", "conda-forge"]
+name = "libsql-example"
+platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
+version = "0.1.0"
+preview = ["pixi-build"]
+
+[tasks]
+run = "mojo main.mojo"
+
+[dependencies]
+slight = { path = "../../" }
+# Built from source the first time the environment is installed; see recipe/recipe.yaml.
+libsql = { path = "recipe" }

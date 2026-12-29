@@ -471,8 +471,7 @@ struct Statement[conn: MutOrigin](Movable):
         comptime assert conforms_to(
             T, ToSQL
         ), t"`parameter` must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
-        var output = parameter.to_sql()
-        match output:
+        match parameter.to_sql():
             case .owned(owned):
                 # The value was computed by `to_sql` and owns its buffers. Binding
                 # is transient, so SQLite copies before `owned` is dropped here.
