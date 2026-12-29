@@ -263,19 +263,35 @@ from slight.connection import Connection
 
 def main() raises:
     var db = Connection.open_in_memory()
-    db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    db.execute_batch("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE points (x REAL, y REAL);
+    """)
 
     # Positional parameters with a list
     _ = db.execute("INSERT INTO users (name) VALUES (?1)", ["Alice"])
 
-    # Named parameters with a dictionary
-    _ = db.execute("INSERT INTO users (name) VALUES (:name)", {":name": "Bob"})
+    # A tuple, for values of different types
+    _ = db.execute("INSERT INTO users (id, name) VALUES (?1, ?2)", (2, "Bob"))
 
-    # Query with parameters
-    var stmt = db.prepare("SELECT * FROM users WHERE name = ?1")
-    for row in stmt.query(["Alice"]):
-        print("Found:", row.get[String](1))
+    # Named parameters with a dictionary
+    _ = db.execute("INSERT INTO users (name) VALUES (:name)", {":name": "Carol"})
+
+    # A fixed-size array
+    var names: Array[String, 2] = ["Dan", "Erin"]
+    _ = db.execute("INSERT INTO users (name) VALUES (?1), (?2)", names)
+
+    # A SIMD vector: each lane is one parameter
+    var point = SIMD[DType.float64, 2](0.5, 1.5)
+    _ = db.execute("INSERT INTO points VALUES (?1, ?2)", point)
+
+    # An iterator, or anything you can iterate over: each element is one parameter
+    var stmt = db.prepare("SELECT name FROM users WHERE id IN (?1, ?2, ?3)")
+    for row in stmt.query(range(1, 4)):
+        print("Found:", row.get[String](0))  # Alice, Bob, Carol
 ```
+
+The number of values must match the number of parameters. See [Parameter Binding](#parameter-binding-params) for everything `params` accepts.
 
 ### Transforming Rows
 
