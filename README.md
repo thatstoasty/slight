@@ -7,6 +7,29 @@
 ![Test Status](https://github.com/thatstoasty/slight/actions/workflows/test.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+```mojo
+from slight import Connection
+
+struct User(Movable):
+    var id: Int
+    var name: String
+    var age: Int
+
+def main() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")
+    _ = db.execute("INSERT INTO users (name, age) VALUES (?1, ?2)", ("Alice", 30))
+    _ = db.execute("INSERT INTO users (name, age) VALUES (?1, ?2)", ("Bob", 25))
+
+    # Read each row into a struct, matching columns to fields by name.
+    var stmt = db.prepare("SELECT * FROM users WHERE age > ?1 ORDER BY name")
+    for user in stmt.query[User]([18]):
+        print(user.id, user.name, user.age)
+
+    # Or read a single value.
+    print("Users:", db.one_row[Int]("SELECT count(*) FROM users"))
+```
+
 ## Features
 
 - **Connection Management**: Open in-memory or file-based SQLite databases
@@ -1819,7 +1842,6 @@ A type that doesn't implement `Params` can still be passed if it conforms to `It
 
 ```mojo
 from slight import Connection
-
 
 def main() raises:
     var db = Connection.open_in_memory()
