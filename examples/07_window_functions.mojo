@@ -1,8 +1,31 @@
 from slight.functions import Context, FunctionFlags
 
-from slight import Connection, Row
+from slight import AggregateState, Connection, Row
 
 
+struct Sum(AggregateState, Copyable):
+    """The state of a window function, which must be `Copyable`."""
+
+    comptime Result = Int
+    var total: Int
+
+    def __init__(out self):
+        self.total = 0
+
+    def step(mut self, x: Int):
+        """Adds a row that enters the frame."""
+        self.total += x
+
+    def inverse(mut self, x: Int):
+        """Removes a row that leaves the frame."""
+        self.total -= x
+
+    def finalize(self) -> Int:
+        """Returns the result for the rows in the frame. Called for every row."""
+        return self.total
+
+
+# Functions that take a `Context` read the arguments themselves, and can use user data.
 # TODO: Show what happens if an error is raised in one of the funcs.
 def sum_init(mut ctx: Context) raises -> Int64:
     """Initialize the accumulator to 0."""
@@ -44,11 +67,17 @@ def main() raises:
         """
     )
 
+    # The number of arguments and their types come from `step`.
+    conn.create_window_function[Sum.step, Sum.inverse]("typed_sum")
+    var sums = conn.prepare("SELECT typed_sum(value) OVER (ORDER BY value ROWS 1 PRECEDING) FROM numbers")
+    for row in sums.query():
+        print("Sum:", row.get[Int](0))  # Expected: 1, 3, 5, 7, 9
+
     # Register the custom aggregate function.
     conn.create_window_function[sum_init, sum_step, sum_finalize, sum_value, sum_inverse](
         "my_sum",
         n_arg=1,
-        flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags=FunctionFlags.utf8 | FunctionFlags.deterministic,
     )
 
     def get_row(row: Row) raises -> String:

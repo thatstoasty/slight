@@ -118,7 +118,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
     `get[Optional[Int64]]()` for nullable columns — which copies out of
     SQLite's buffers and stays valid for as long as you hold it.
 
-    `get_ref()` is the zero-copy escape hatch: it returns a `ValueRef`
+    `unsafe_get_ref()` is the zero-copy escape hatch: it returns a `ValueRef`
     borrowing SQLite memory, valid only while the statement stays on this row.
     The compiler does not enforce that bound, which is why its accessors are
     `unsafe_`-prefixed.
@@ -188,7 +188,7 @@ struct Row[conn: MutOrigin, statement: MutOrigin](ImplicitlyCopyable, Writable):
                 writer.write("<error: ", e, ">")
         writer.write_string(")")
 
-    def get_ref(self, idx: Some[RowIndex]) raises ColumnError -> type_of(self.stmt[].value_ref(0)):
+    def unsafe_get_ref(self, idx: Some[RowIndex]) raises ColumnError -> type_of(self.stmt[].value_ref(0)):
         """Gets a borrowed `ValueRef` view of the specified column.
 
         This is the zero-copy escape hatch. The returned `ValueRef` borrows
@@ -308,7 +308,7 @@ trait FallibleIterator(Deinitable, Movable):
         ...
 
 
-struct BorrowedIterator[I: FallibleIterator, origin: MutOrigin](Iterator, Movable):
+struct BorrowedIterator[I: FallibleIterator, origin: MutOrigin](Iterator):
     """A `for`-loop iterator over a `FallibleIterator` that is borrowed, not consumed.
 
     Returned by `__iter__` when looping over a named variable, so the variable
@@ -396,7 +396,7 @@ struct OwnedIterator[I: FallibleIterator](Iterator, Movable):
         raise StopIteration()
 
 
-struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
+struct Rows[conn: MutOrigin, statement: MutOrigin]:
     """The rows produced by executing a query.
 
     Use the raising `next()` to step through rows one at a time, or iterate
@@ -562,10 +562,11 @@ struct Rows[conn: MutOrigin, statement: MutOrigin](Movable):
         return MappedRows(self^, transform^)
 
     def as_type[T: MoveDestructible](var self) -> TypedRows[Self.conn, Self.statement, T]:
-        """Returns an iterator that converts each row into the struct `T`.
+        """Returns an iterator that converts each row into a `T`.
 
         Parameters:
-            T: The target struct type to map each row to.
+            T: The type to convert each row into: a type that implements `FromSQL`, which is read from the query's only
+                column, or a struct whose fields do, which are read from the columns with the same names.
 
         Returns:
             An iterator that yields transformed rows.
@@ -820,7 +821,11 @@ def _deinit_leading_fields[T: AnyType](mut target: T, count: Int):
 
 
 struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](FallibleIterator):
-    """An iterator that converts each row into the struct `T`, field by field.
+    """An iterator that converts each row into a `T`.
+
+    If `T` implements `FromSQL`, the query must return one column, which is converted to `T`. Otherwise `T` must be a
+    struct, and each field is read from the column with the same name, ignoring ASCII case, in whatever order the
+    query returns them. The query must then return exactly one column per field.
 
     Errors from stepping the statement or converting a column are raised by
     `next()` and `collect()`. A `for` loop stops on the first error instead;
@@ -829,7 +834,7 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
     Parameters:
         conn: The connection that produced these rows.
         statement: The statement that produces these rows.
-        T: The target struct type to map each row to. Must be a struct type where each field implements FromSQL.
+        T: The type to convert each row into: a type that implements `FromSQL`, or a struct whose fields do.
     """
 
     comptime Element = Self.T
@@ -837,6 +842,9 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
 
     var rows: Rows[Self.conn, Self.statement]
     """The underlying rows."""
+    var _columns: List[Int]
+    """The column each field of `T` is read from, in field order, or the only column if `T` implements `FromSQL`.
+    Empty until the first row is converted."""
 
     def __init__(out self, var rows: Rows[Self.conn, Self.statement]):
         """Initializes a new TypedRows iterator.
@@ -845,38 +853,90 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
             rows: The underlying rows to convert.
         """
         self.rows = rows^
+        self._columns = []
 
     @staticmethod
-    def _transform(row: Row[Self.conn, Self.statement]) raises SlightError -> Self.T:
+    def _match_columns(stmt: Statement[Self.conn]) raises SlightError -> List[Int]:
+        """Finds the column each field of `T` is read from, by name, or the only column if `T` implements `FromSQL`.
+
+        Args:
+            stmt: The statement whose columns to match.
+
+        Returns:
+            The column indexes, in field order.
+
+        Raises:
+            RowTransformError: If the columns and the fields don't match one to one, or `T` implements `FromSQL` and
+                there isn't exactly one column.
+        """
+        comptime r = reflect[Self.T]
+        comptime if conforms_to(Self.T, FromSQL):
+            var count = Int(stmt.column_count())
+            if count != 1:
+                raise RowTransformError(
+                    t"Expected one column to convert to '{r.name()}', but the query returned {count}."
+                )
+            return [0]
+
+        comptime assert r.is_struct(), "TypedRows can only transform to struct types."
+
+        comptime field_count = r.field_count()
+        comptime field_names = r.field_names()
+
+        var column_count = Int(stmt.column_count())
+        if field_count != column_count:
+            raise RowTransformError(
+                (
+                    t"Field count mismatch: struct '{r.name()}' has {Int(field_count)} fields, but query"
+                    t" returned {column_count} columns."
+                ),
+            )
+
+        var columns = List[Int](capacity=field_count)
+        comptime for i in range(field_count):
+            comptime field_name = field_names[i]
+            var column: Int
+            try:
+                column = Int(stmt.column_index(field_name))
+            except:
+                raise RowTransformError(
+                    (
+                        t"No column named '{field_name}' for that field of struct '{r.name()}'. The query returned:"
+                        t" {', '.join(stmt.column_names())}. Rename a column with `AS`."
+                    ),
+                )
+            # Only possible if two field names differ by case alone. As the counts are equal, every column is
+            # used exactly once if none is used twice.
+            if column in columns:
+                raise RowTransformError(
+                    t"Column '{field_name}' matches more than one field of struct '{r.name()}'.",
+                )
+            columns.append(column)
+        return columns^
+
+    @staticmethod
+    def _transform(row: Row[Self.conn, Self.statement], columns: List[Int]) raises SlightError -> Self.T:
         """Transforms a Row into the target type T.
 
         Args:
             row: The Row to transform.
+            columns: The column to read each field from, in field order.
 
         Returns:
             The transformed value of type T.
 
         Raises:
-            RowTransformError: If the transformation fails.
             InvalidColumnIndexError: If the column index is out of bounds.
             SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
             ColumnConversionError: If the column value cannot be converted to type `S`.
         """
-        comptime r = reflect[Self.T]
-        comptime assert r.is_struct(), "TypedRows can only transform to struct types."
+        comptime if conforms_to(Self.T, FromSQL):
+            return row.get[Self.T](columns[0])
 
+        comptime r = reflect[Self.T]
         comptime field_count = r.field_count()
         comptime field_names = r.field_names()
         comptime field_types = r.field_types()
-
-        var column_count = row.stmt[].column_count()
-        if field_count != Int(column_count):
-            raise RowTransformError(
-                (
-                    t"Field count mismatch: struct '{r.name()}' has {Int(field_count)} fields, but query"
-                    t" returned {Int(column_count)} columns."
-                ),
-            )
 
         # Write each field straight into uninitialized storage, so `T` needs no default constructor.
         # If a column fails, only the fields already written may be destroyed.
@@ -895,7 +955,7 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
 
                 comptime FieldType = downcast[field_type, MoveDestructible]
                 ref field = __struct_field_ref(i, slot.unsafe_assume_init())
-                Pointer(to=field).unsafe_bitcast[FieldType]().unsafe_write(row.get[FieldType](i))
+                Pointer(to=field).unsafe_bitcast[FieldType]().unsafe_write(row.get[FieldType](columns[i]))
                 initialized = i + 1
         except e:
             _deinit_leading_fields(slot.unsafe_assume_init(), initialized)
@@ -941,7 +1001,11 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
             SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
             ColumnConversionError: If the column value cannot be converted to type `S`.
         """
-        return Self._transform(Row[Self.conn, Self.statement](self.rows.stmt))
+        # SQLite can recompile the statement on its first step, which can change its columns, so they are matched
+        # after that step rather than when these rows are created.
+        if not self._columns:
+            self._columns = Self._match_columns(self.rows.stmt[])
+        return Self._transform(Row[Self.conn, Self.statement](self.rows.stmt), self._columns)
 
     def _set_error(mut self, var error: SlightError):
         """Stores the error that ended a `for` loop.
@@ -962,6 +1026,7 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
     def reset(mut self):
         """Resets the statement so iteration starts again from the first row."""
         self.rows.reset()
+        self._columns.clear()
 
     def __iter__(mut self) -> BorrowedIterator[Self, origin_of(self)]:
         """Returns an iterator that borrows these rows.

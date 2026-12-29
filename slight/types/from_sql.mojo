@@ -94,6 +94,12 @@ trait _WrapsFromSQL:
         ...
 
 
+trait _ReadsNull:
+    """Implemented by types that have a value for NULL, so a typed SQL function is called with it."""
+
+    pass
+
+
 def _reads_json_text[T: AnyType]() -> Bool:
     """Returns whether `T` reads JSON text, so an element of a JSON array must be passed to it unparsed.
 
@@ -111,7 +117,7 @@ def _reads_json_text[T: AnyType]() -> Bool:
         return False
 
 
-__extension Optional(FromSQL, _WrapsFromSQL):
+__extension Optional(FromSQL, _ReadsNull, _WrapsFromSQL):
     @staticmethod
     def _inner_reads_json_text() -> Bool:
         """Returns whether the wrapped type reads JSON text.
@@ -172,7 +178,7 @@ __extension Bool(FromSQL):
         self = value.as_int64() != 0
 
 
-__extension NoneType(FromSQL):
+__extension NoneType(FromSQL, _ReadsNull):
     def __init__(out self, value: ValueRef):
         """Initializes the type from a SQL value.
 
@@ -182,7 +188,16 @@ __extension NoneType(FromSQL):
         self = None
 
 
-__extension SIMD(FromSQL):
+__extension SIMD(FromSQL, _WrapsFromSQL):
+    @staticmethod
+    def _inner_reads_json_text() -> Bool:
+        """Returns whether this is a vector read from a JSON array, rather than a scalar or a BLOB.
+
+        Returns:
+            True if it is.
+        """
+        return Self.length > 1 and Self.dtype != DType.uint8
+
     def __init__(out self, value: ValueRef) raises FromSQLError:
         """Initializes the type from a SQL value.
 
@@ -192,13 +207,35 @@ __extension SIMD(FromSQL):
         `Int128` and `UInt128` read the 16-byte BLOB they're stored as (see `slight.types.int128`),
         or widen an INTEGER. `Int256` and `UInt256` widen an INTEGER.
 
+        A vector reads what `ToSQL` writes for it: a BLOB of `length` bytes for `uint8`, and a JSON array
+        of `length` elements in TEXT for any other dtype.
+
         Raises:
             FromSQLError.invalid_type: If the value cannot be converted to the type.
             FromSQLError.out_of_range: If the value cannot be stored in the provided type.
             FromSQLError.other: If a number is too large for the float type, or an 8-bit float type can't hold it.
-            FromSQLError.invalid_blob_size: If an `Int128` or `UInt128` BLOB isn't 16 bytes.
+            FromSQLError.invalid_blob_size: If an `Int128` or `UInt128` BLOB isn't 16 bytes, or a `uint8` vector's
+                BLOB isn't `length` bytes.
         """
-        comptime assert Self.length == 1, "Only SIMD vectors of size 1 can be constructed from SQL parameters"
+        comptime if Self.length > 1:
+            self = Self(0)
+            comptime if Self.dtype == DType.uint8:
+                var bytes = value.unsafe_as_blob()
+                if len(bytes) != Self.length:
+                    raise FromSQLError.invalid_blob_size(
+                        InvalidBlobSizeError(expected_size=UInt(Self.length), blob_size=UInt(len(bytes)))
+                    )
+                for i in range(Self.length):
+                    self[i] = Scalar[Self.dtype](bytes[i])
+            else:
+                comptime assert (
+                    Self.dtype != DType.int128 and Self.dtype != DType.uint128
+                ), "A SIMD vector of 128-bit integers can't be read from SQL: they are BLOBs, which JSON can't hold."
+                var tokens = _json_array_tokens(value.unsafe_as_string_span(), length=Self.length)
+                for i in range(Self.length):
+                    self[i] = _from_json_token[Scalar[Self.dtype]](StringSpan(unsafe_from_utf8=tokens[i]._data))
+            return
+
         comptime float_types = [DType.float16, DType.bfloat16, DType.float32, DType.float64]
         comptime small_float_types = [
             DType.float8_e4m3fn,

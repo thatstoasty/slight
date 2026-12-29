@@ -5,7 +5,7 @@ from slight.sqlite3.types import SQLITE_LINK_STATIC, MutExternalPointer
 from std.ffi import c_char, c_int, external_call
 
 
-struct sqlite3_backup(Movable):
+struct sqlite3_backup:
     """Online Backup Object.
 
     The sqlite3_backup object records state information about an ongoing

@@ -21,7 +21,7 @@ def farewell(ctx: Context) raises -> Optional[String]:
 
 def register(mut db: Connection) raises:
     db.create_scalar_function[farewell](
-        "farewell", n_arg=1, flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC | FunctionFlags.INNOCUOUS
+        "farewell", n_arg=1, flags=FunctionFlags.utf8 | FunctionFlags.deterministic | FunctionFlags.innocuous
     )
 
 

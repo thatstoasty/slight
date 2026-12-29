@@ -51,7 +51,7 @@ def check_log_passes_message_verbatim() raises:
     """`log` must not let SQLite read `%` sequences in the message as directives."""
     # With the message used as the format, `%s` and `%n` would read arguments
     # that were never passed, and `%%` would collapse to `%`.
-    var msg = String("100%% done: %s %d %n")
+    var msg = "100%% done: %s %d %n"
     log(Int32(1), msg)
     assert_equal(len(_logged()[]), 1)
     assert_equal(_logged()[][0], "1: 100%% done: %s %d %n")
@@ -73,7 +73,7 @@ def check_clear_config_log_stops_logging() raises:
     """`clear_config_log` turns the log off; since SQLite 3.42 that works after initialization too."""
     clear_config_log()
     var before = len(_logged()[])
-    var msg = String("not delivered")
+    var msg = "not delivered"
     log(Int32(1), msg)
     assert_equal(len(_logged()[]), before)
 
@@ -84,12 +84,12 @@ def check_clear_config_log_stops_logging() raises:
 
 
 @fieldwise_init
-struct ConfigVTab(Movable):
+struct ConfigVTab:
     var placeholder: Int
 
 
 @fieldwise_init
-struct ConfigCursor(Movable):
+struct ConfigCursor:
     var row: Int
 
 
@@ -105,8 +105,8 @@ def config_connect[origin: ImmOrigin, //](
     var conn = VTabConnection(db.db)
     conn.set_constraint_support(False)
     conn.set_constraint_support(True)
-    conn.config(VTabConfig.CONSTRAINT_SUPPORT)
-    conn.config(VTabConfig.INNOCUOUS)
+    conn.config(VTabConfig.constraint_support)
+    conn.config(VTabConfig.innocuous)
     return VTabConnectResult[ConfigVTab](schema="CREATE TABLE x(value INTEGER)", vtab=ConfigVTab(0))
 
 

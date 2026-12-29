@@ -16,7 +16,7 @@ def test_codepoint() raises:
     var db = Connection.open_in_memory()
     for text in ["a", "é", "😀"]:
         # `unicode()` is SQLite's own conversion, so this doesn't only compare slight with itself.
-        assert_equal(String(db.one_column[Codepoint]("SELECT unicode(?1)", (String(text),))), String(text))
+        assert_equal(String(db.one_column[Codepoint]("SELECT unicode(?1)", (text,))), text)
     var codepoint = Codepoint("é")
     assert_true(db.one_column[Codepoint]("SELECT ?1", (codepoint,)) == codepoint)
 
@@ -26,7 +26,7 @@ def test_codepoint_rejects_invalid_numbers() raises:
     var db = Connection.open_in_memory()
     for sql in ["SELECT -1", "SELECT 0x110000", "SELECT 0xD800", "SELECT 0x100000061"]:
         with assert_raises(contains="out_of_range"):
-            _ = db.one_column[Codepoint](String(sql))
+            _ = db.one_column[Codepoint](sql)
     with assert_raises(contains="value is TEXT"):
         _ = db.one_column[Codepoint]("SELECT 'a'")
 
@@ -75,7 +75,7 @@ def test_pointers() raises:
     var db = Connection.open_in_memory()
     assert_equal(db.one_column[OwnedPointer[Int]]("SELECT 5")[], 5)
     assert_equal(db.one_column[ArcPointer[Int]]("SELECT 5")[], 5)
-    var text = String("long enough that it has to be heap allocated")
+    var text = "long enough that it has to be heap allocated"
     assert_equal(db.one_column[OwnedPointer[String]]("SELECT ?1", (OwnedPointer(text),))[], text)
     assert_equal(db.one_column[ArcPointer[String]]("SELECT ?1", (ArcPointer(text),))[], text)
 
@@ -103,7 +103,7 @@ def test_byte_array_needs_the_exact_size() raises:
     var db = Connection.open_in_memory()
     for sql in ["SELECT x'000102'", "SELECT x'0001020304'", "SELECT x''"]:
         with assert_raises(contains="invalid_blob_size"):
-            _ = db.one_column[Array[Byte, 4]](String(sql))
+            _ = db.one_column[Array[Byte, 4]](sql)
     with assert_raises(contains="value is TEXT"):
         _ = db.one_column[Array[Byte, 4]]("SELECT 'abcd'")
 

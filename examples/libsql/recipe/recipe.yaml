@@ -1,0 +1,62 @@
+# libSQL (https://github.com/tursodatabase/libsql) is Turso's fork of SQLite. Its repository contains a generated
+# sqlite3.c, so a C compiler is all that's needed.
+#
+# To update: change `commit`, both checksums, and `version` here and in pixi.toml (LIBSQL_VERSION in libSQL's sqlite3.h).
+context:
+  version: "0.2.3"
+  commit: ebdb7b6ddaf29d2d4d4a1dbcb8ac9a690a7c115e
+
+package:
+  name: libsql
+  version: ${{ version }}
+
+source:
+  - url: https://raw.githubusercontent.com/tursodatabase/libsql/${{ commit }}/libsql-ffi/bundled/src/sqlite3.c
+    sha256: 0eb52e017a09ddb955a7fbaa5c2e5c39ed238f7480ec485e45f64fbb624ee7fb
+  - url: https://raw.githubusercontent.com/tursodatabase/libsql/${{ commit }}/LICENSE.md
+    sha256: cecf589818a56c2da8a0a6cc82c8a215c9770988c033b6016c2b74bf79f38152
+
+build:
+  number: 0
+  script:
+    env:
+      # Same as DEFAULT_OPTIONS in scripts/build_static_sqlite.py: the options slight's tests run with.
+      OPTIONS: >-
+        -DSQLITE_THREADSAFE=1
+        -DSQLITE_USE_URI=1
+        -DSQLITE_ENABLE_COLUMN_METADATA
+        -DSQLITE_ENABLE_DBSTAT_VTAB
+        -DSQLITE_ENABLE_EXPLAIN_COMMENTS
+        -DSQLITE_ENABLE_FTS3
+        -DSQLITE_ENABLE_FTS3_PARENTHESIS
+        -DSQLITE_ENABLE_FTS3_TOKENIZER
+        -DSQLITE_ENABLE_FTS4
+        -DSQLITE_ENABLE_FTS5
+        -DSQLITE_ENABLE_GEOPOLY
+        -DSQLITE_ENABLE_MATH_FUNCTIONS
+        -DSQLITE_ENABLE_PERCENTILE
+        -DSQLITE_ENABLE_PREUPDATE_HOOK
+        -DSQLITE_ENABLE_RTREE
+        -DSQLITE_ENABLE_SESSION
+        -DSQLITE_ENABLE_STAT4
+        -DSQLITE_ENABLE_STMTVTAB
+        -DSQLITE_ENABLE_UNLOCK_NOTIFY
+        -DSQLITE_LIKE_DOESNT_MATCH_BLOBS
+        -DSQLITE_MAX_EXPR_DEPTH=10000
+        -DSQLITE_SOUNDEX
+    content:
+      # Named liblibsql, not libsqlite3, so that it can be installed next to SQLite.
+      - mkdir -p $PREFIX/lib
+      - if: osx
+        then: $CC $CFLAGS -O2 -w -fPIC -shared $OPTIONS sqlite3.c -o $PREFIX/lib/liblibsql.dylib $LDFLAGS -Wl,-install_name,@rpath/liblibsql.dylib
+        else: $CC $CFLAGS -O2 -w -fPIC -shared $OPTIONS sqlite3.c -o $PREFIX/lib/liblibsql.so $LDFLAGS -Wl,-soname,liblibsql.so -lm -lpthread -ldl
+
+requirements:
+  build:
+    - ${{ compiler("c") }}
+
+about:
+  homepage: https://github.com/tursodatabase/libsql
+  summary: Turso's fork of SQLite, as a shared library with SQLite's C API
+  license: MIT
+  license_file: LICENSE.md

@@ -312,9 +312,9 @@ struct PreupdateCase:
                 rc = sqlite3_preupdate_old(self.db, Int32(col), Pointer(to=value))
         except:
             # Unreachable in practice: both functions ship with `sqlite3_preupdate_hook`.
-            raise SqliteError(SqliteResult.MISUSE, String(name, " is unavailable"))
+            raise SqliteError(SqliteResult.misuse, String(name, " is unavailable"))
 
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(
                 rc, String(name, " is only valid for ", "inserts and updates" if new else "updates and deletes")
             )
@@ -477,7 +477,7 @@ struct Wal:
             Pointer(to=log_frames),
             Pointer(to=checkpointed),
         )
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("wal checkpoint of ", self.db_name, " failed"))
         return (Int(log_frames), Int(checkpointed))
 
@@ -511,6 +511,6 @@ def _wal_hook_callback(
     var wal = Wal(db, String(CStringSpan(unsafe_from_ptr=db_name.unsafe_mut_cast[False]())), Int(pages))
     try:
         callback(wal)
-        return SqliteResult.OK.value
+        return SqliteResult.ok.value
     except:
-        return SqliteResult.ERROR.value
+        return SqliteResult.error.value

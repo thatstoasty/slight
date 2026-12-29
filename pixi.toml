@@ -1,6 +1,6 @@
 [workspace]
 name = "slight"
-version = "0.7.0"
+version = "0.8.0"
 description = "Mojo SQLite3 Bindings."
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
 channels = [
@@ -53,7 +53,7 @@ emberjson = ">=0.6.0,<0.7"
 
 [tasks]
 benchmarks = "mojo -D ASSERT=all -I . benchmarks/run.mojo --print-relative"
-examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension"] }
+examples = { depends-on = ["examples_top_level", "examples_csvtab", "examples_load_extension", "examples_libsql"] }
 # Runs every example even if one fails, then exits 1 and names the ones that did.
 examples_top_level = """sh -c '
 failed=""
@@ -70,6 +70,9 @@ fi
 # The subfolders are their own pixi projects that read files next to main.mojo, so run them from there.
 examples_csvtab = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/csvtab" }
 examples_load_extension = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/load_extension" }
+# This environment has no libSQL, so this only checks that the example compiles. It skips itself when run.
+# To run it for real, use `pixi run run` in examples/libsql.
+examples_libsql = { cmd = "mojo -D ASSERT=all -I ../.. main.mojo", cwd = "examples/libsql" }
 
 # Fails if compiling the package gives any warning. emberjson is installed as source, so its own warnings would fail
 # this too; it is precompiled first, and the import path (which takes priority over -I) finds that copy.
@@ -117,8 +120,9 @@ unit_tests = "pytest -m mojo -n 4 test/unit"
 integration_tests = "pytest -m mojo -n 4 test/integration"
 # Checks constants and struct layouts against the installed sqlite3.h. `tests` leaves it out.
 cabi_tests = "pytest -m mojo test/cabi"
-# Builds and runs the ```mojo blocks in README.md: `no_run` ones are only built, `snippet` ones are skipped.
-readme_example_tests = "pytest -m mojo -n 4 README.md"
+# Builds and runs the ```mojo blocks in README.md and docs/: `no_run` ones are only built, `snippet` ones are skipped.
+# The guides are given as files because pytest skips Markdown files when it is given a directory.
+readme_example_tests = "pytest -m mojo -n 4 README.md docs/*.md"
 # Runs the tests with SQLite linked statically, from build_static's archive or the one given: `pixi run static_tests lib.a`.
 # SQLITE_LIB_PATH names a missing file so that a call that still goes through `dlopen` aborts instead of using the
 # shared library. The -l flags are the archive's own dependencies on Linux; macOS accepts them too.

@@ -60,7 +60,7 @@ def raise_if_error(db: ImmPointer[sqlite3_connection, _], code: SqliteResult) ra
     Raises:
         SqliteError: If the SQLite error code is not `SQLITE_OK`.
     """
-    if SqliteResult.OK != code:
+    if SqliteResult.ok != code:
         raise SqliteError(code=_get_detailed_error_code(db, code), message=_get_error_msg(db, code))
 
 
@@ -563,7 +563,7 @@ union SlightError(Copyable, Writable):
     implicitly, so a function that raises `SlightError` can raise or propagate any of them.
 
     To check for a particular SQLite failure wherever it happened, use `sqlite_error()` or
-    `code()`: `if e.code() == SqliteResult.CONSTRAINT_UNIQUE:`.
+    `code()`: `if e.code() == SqliteResult.constraint_unique:`.
     """
 
     case sqlite(SqliteError)

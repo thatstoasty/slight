@@ -262,7 +262,7 @@ struct IndexInfo:
             Error: If the loaded libsqlite3 does not provide `sqlite3_vtab_collation`.
         """
         var name = sqlite3_vtab_collation(self.ptr, c_int(i))
-        return String(name.value()) if name else String("BINARY")
+        return String(name.value()) if name else "BINARY"
 
     def order_by_count(self) -> Int:
         """Returns the number of `ORDER BY` terms.
@@ -445,9 +445,9 @@ struct IndexInfo:
         """
         var value: Optional[MutExternalPointer[sqlite3_value]] = None
         var rc = sqlite3_vtab_rhs_value(self.ptr, c_int(i), Pointer(to=value))
-        if rc == SqliteResult.NOT_FOUND or not value:
+        if rc == SqliteResult.not_found or not value:
             return None
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("sqlite3_vtab_rhs_value failed for constraint ", i))
         return ValueRef[origin_of(self)](value.value())
 
@@ -501,7 +501,7 @@ struct FilterArgs(Sized):
         """
         return self.argv[unsafe_offset=i]
 
-    def get_ref(self, i: Int) -> ValueRef[origin_of(self)]:
+    def unsafe_get_ref(self, i: Int) -> ValueRef[origin_of(self)]:
         """Returns argument `i` as a `ValueRef`, valid while the callback runs.
 
         Args:
@@ -531,7 +531,7 @@ struct FilterArgs(Sized):
         comptime assert conforms_to(
             T, FromSQL
         ), t"T must implement `FromSQL`. {reflect[T].name()} does not implement `FromSQL`."
-        return downcast[T, FromSQL](self.get_ref(i))
+        return downcast[T, FromSQL](self.unsafe_get_ref(i))
 
     def data_type(self, i: Int) -> DataType:
         """Returns the type of argument `i`.
@@ -655,10 +655,10 @@ struct InValues[origin: ImmOrigin]:
         else:
             self._started = True
             rc = sqlite3_vtab_in_first(self._list, Pointer(to=value))
-        if rc == SqliteResult.DONE:
+        if rc == SqliteResult.done:
             return None
-        if rc != SqliteResult.OK:
-            raise SqliteError(rc, String("could not read IN list values"))
+        if rc != SqliteResult.ok:
+            raise SqliteError(rc, "could not read IN list values")
         if not value:
             return None
         return ValueRef[Self.origin](value.value())

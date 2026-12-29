@@ -107,8 +107,7 @@ def test_every_method() raises:
 
     db.execute_batch("CREATE TABLE t (a INTEGER, b INTEGER)")
     assert_equal(db.execute("INSERT INTO t VALUES (?1, ?2)", range(1, 3)), 1)
-    with db.transaction() as tx:
-        assert_equal(tx.execute("INSERT INTO t VALUES (?1, ?2)", range(3, 5)), 1)
+    assert_equal(db.execute("INSERT INTO t VALUES (?1, ?2)", range(3, 5)), 1)
     assert_equal(db.one_row(TWO_DIGITS, get, range(1, 3)), 12)
     assert_equal(db.maybe_one_row(TWO_DIGITS, get, range(1, 3)).value(), 12)
     var cursor = db.cursor(TWO_DIGITS, range(1, 3))
@@ -162,7 +161,7 @@ def test_optional_is_one_parameter() raises:
     var db = Connection.open_in_memory()
     var empty = Optional[Int](None)
     assert_equal(db.one_column[Int]("SELECT ?1", Optional(5)), 5)
-    assert_equal(db.one_column[String]("SELECT ?1", Optional(String("text"))), "text")
+    assert_equal(db.one_column[String]("SELECT ?1", Optional("text")), "text")
     assert_true(db.one_column[Bool]("SELECT ?1 IS NULL", empty))
     assert_true(db.one_column[Bool]("SELECT ?1 IS NULL", (empty,)))
 

@@ -10,11 +10,11 @@ See `slight.types.to_sql.ToSQLOutput`, which is the enum a `ToSQL`
 implementation returns to choose between borrowing and owning.
 """
 
-from slight.types.from_sql import FromSQL
+from slight.types.from_sql import FromSQL, _ReadsNull
 from slight.types.value_ref import ValueRef
 
 
-union Value(Copyable, Defaultable, FromSQL, Writable):
+union Value(Copyable, Defaultable, FromSQL, Writable, _ReadsNull):
     """An owning dynamic SQL value.
 
     This mirrors `ValueRef`, but every payload is owned rather than borrowed,

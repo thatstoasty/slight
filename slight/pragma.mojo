@@ -23,7 +23,7 @@ struct InvalidPragmaValueError(Copyable, Writable):
     pass
 
 
-struct Sql(Movable, Writable):
+struct Sql(Writable):
     """A builder for SQL pragma statements.
 
     This struct provides methods to construct properly formatted and escaped

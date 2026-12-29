@@ -31,7 +31,7 @@ def test_backup_incremental_step() raises:
     var src = Connection.open_in_memory()
     src.execute_batch("CREATE TABLE t (value TEXT)")
     for i in range(200):
-        _ = src.execute("INSERT INTO t (value) VALUES (?1)", (String("row-") + String(i),))
+        _ = src.execute("INSERT INTO t (value) VALUES (?1)", ("row-" + String(i),))
 
     var dst = Connection.open_in_memory()
     var backup = src.backup(dst)

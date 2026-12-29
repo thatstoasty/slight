@@ -28,19 +28,19 @@ def test_drop_rolls_back() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     var tx = db.transaction()
-    tx.execute_batch("INSERT INTO foo VALUES(1)")
+    db.execute_batch("INSERT INTO foo VALUES(1)")
     _ = tx^
     assert_true(db.is_autocommit())
     assert_equal(_count(db), 0)
 
     var sp = db.savepoint()
-    sp.execute_batch("INSERT INTO foo VALUES(1)")
+    db.execute_batch("INSERT INTO foo VALUES(1)")
     _ = sp^
     assert_true(db.is_autocommit())
     assert_equal(_count(db), 0)
 
     tx = db.transaction()
-    tx.execute_batch("INSERT INTO foo VALUES(2)")
+    db.execute_batch("INSERT INTO foo VALUES(2)")
     tx.commit()
     assert_equal(_count(db), 1)
 
@@ -50,23 +50,23 @@ def test_with_commits_on_normal_exit() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
-        with tx.savepoint() as sp:
-            sp.execute_batch("INSERT INTO foo VALUES(2)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
+        with tx.savepoint():
+            db.execute_batch("INSERT INTO foo VALUES(2)")
     assert_true(db.is_autocommit())
     assert_current_sum(3, db)
 
-    with db.savepoint() as sp:
-        sp.execute_batch("INSERT INTO foo VALUES(4)")
+    with db.savepoint():
+        db.execute_batch("INSERT INTO foo VALUES(4)")
     assert_true(db.is_autocommit())
     assert_current_sum(7, db)
 
 
 def _insert_and_return(mut db: Connection, early: Bool) raises -> Int:
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
-        with tx.savepoint() as sp:
-            sp.execute_batch("INSERT INTO foo VALUES(2)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
+        with tx.savepoint():
+            db.execute_batch("INSERT INTO foo VALUES(2)")
             if early:
                 return 5
     # Mojo needs a return here even if the block always returns: it assumes `with` can swallow an error.
@@ -82,24 +82,24 @@ def test_with_commits_on_return_and_break() raises:
     assert_current_sum(3, db)
 
     for _ in range(3):
-        with db.transaction() as tx:
-            tx.execute_batch("INSERT INTO foo VALUES(4)")
+        with db.transaction():
+            db.execute_batch("INSERT INTO foo VALUES(4)")
             break
     assert_true(db.is_autocommit())
     assert_current_sum(7, db)
 
 
 def _insert_then_raise(mut db: Connection) raises:
-    with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
+    with db.transaction():
+        db.execute_batch("INSERT INTO foo VALUES(1)")
         raise Error("from the block")
 
 
 def _insert_invalid(mut db: Connection) raises SlightError:
     """Checks that a function with a typed error can use a `with` block."""
-    with db.transaction() as tx:
-        _ = tx.execute("INSERT INTO foo VALUES(?1)", [1])
-        _ = tx.execute("INSERT INTO missing VALUES(?1)", [1])
+    with db.transaction():
+        _ = db.execute("INSERT INTO foo VALUES(?1)", [1])
+        _ = db.execute("INSERT INTO missing VALUES(?1)", [1])
 
 
 def test_with_rolls_back_on_error() raises:
@@ -123,24 +123,24 @@ def test_savepoint_error_keeps_outer_changes() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
         with assert_raises(contains="no such table: missing"):
-            with tx.savepoint() as sp:
-                sp.execute_batch("INSERT INTO foo VALUES(2)")
-                sp.execute_batch("INSERT INTO missing VALUES(2)")
+            with tx.savepoint():
+                db.execute_batch("INSERT INTO foo VALUES(2)")
+                db.execute_batch("INSERT INTO missing VALUES(2)")
         assert_false(db.is_autocommit())
-        tx.execute_batch("INSERT INTO foo VALUES(4)")
+        db.execute_batch("INSERT INTO foo VALUES(4)")
     assert_true(db.is_autocommit())
     assert_current_sum(5, db)
 
 
 def _insert_orphan(mut db: Connection, savepoint: Bool) raises:
     if savepoint:
-        with db.savepoint() as sp:
-            sp.execute_batch("INSERT INTO foo VALUES(1); INSERT INTO child VALUES(99)")
+        with db.savepoint():
+            db.execute_batch("INSERT INTO foo VALUES(1); INSERT INTO child VALUES(99)")
     else:
-        with db.transaction() as tx:
-            tx.execute_batch("INSERT INTO foo VALUES(1); INSERT INTO child VALUES(99)")
+        with db.transaction():
+            db.execute_batch("INSERT INTO foo VALUES(1); INSERT INTO child VALUES(99)")
 
 
 def test_failed_commit_raises_and_rolls_back() raises:
@@ -163,25 +163,25 @@ def test_rollback_in_block() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
         tx.rollback()
     assert_true(db.is_autocommit())
     assert_equal(_count(db), 0)
 
     # A savepoint stays open after a rollback, so later changes are kept.
     with db.savepoint() as sp:
-        sp.execute_batch("INSERT INTO foo VALUES(1)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
         sp.rollback()
-        sp.execute_batch("INSERT INTO foo VALUES(2)")
+        db.execute_batch("INSERT INTO foo VALUES(2)")
     assert_true(db.is_autocommit())
     assert_current_sum(2, db)
 
 
 def _continue_after_sqlite_rollback(mut db: Connection) raises:
-    with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(2)")
+    with db.transaction():
+        db.execute_batch("INSERT INTO foo VALUES(2)")
         with assert_raises(contains="UNIQUE constraint failed"):
-            tx.execute_batch("INSERT OR ROLLBACK INTO foo VALUES(1)")
+            db.execute_batch("INSERT OR ROLLBACK INTO foo VALUES(1)")
 
 
 def test_commit_after_sqlite_rolled_back_raises() raises:
@@ -202,21 +202,21 @@ def test_explicit_rollback_commit() raises:
 
     with db.transaction() as tx:
         with tx.savepoint() as sp:
-            sp.execute_batch("INSERT INTO foo VALUES(1)")
+            db.execute_batch("INSERT INTO foo VALUES(1)")
             sp.rollback()
-            sp.execute_batch("INSERT INTO foo VALUES(2)")
+            db.execute_batch("INSERT INTO foo VALUES(2)")
             sp.commit()
         tx.commit()
 
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(4)")
+        db.execute_batch("INSERT INTO foo VALUES(4)")
         tx.commit()
 
     def get_sum(r: Row) raises -> Int:
         return r.get[Int](0)
 
-    with db.transaction() as tx:
-        var sum = tx.one_row("SELECT SUM(x) FROM foo", get_sum)
+    with db.transaction():
+        var sum = db.one_row("SELECT SUM(x) FROM foo", get_sum)
         assert_equal(sum, 6)
 
 
@@ -226,33 +226,33 @@ def test_savepoint() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
-        assert_current_sum(1, tx.conn[])
+        db.execute_batch("INSERT INTO foo VALUES(1)")
+        assert_current_sum(1, db)
 
         # First savepoint level
         with tx.savepoint() as sp:
-            sp.execute_batch("INSERT INTO foo VALUES(2)")
-            assert_current_sum(3, sp.conn[])
+            db.execute_batch("INSERT INTO foo VALUES(2)")
+            assert_current_sum(3, db)
 
             # Second savepoint level, rolled back when dropped
             var sp2 = sp.savepoint()
-            sp2.conn[].execute_batch("INSERT INTO foo VALUES(4)")
-            assert_current_sum(7, sp2.conn[])
+            db.execute_batch("INSERT INTO foo VALUES(4)")
+            assert_current_sum(7, db)
 
             # Third savepoint level
             var sp3 = sp2.savepoint()
-            sp3.conn[].execute_batch("INSERT INTO foo VALUES(8)")
-            assert_current_sum(15, sp3.conn[])
+            db.execute_batch("INSERT INTO foo VALUES(8)")
+            assert_current_sum(15, db)
             sp3.commit()
             # sp3 committed, but will be erased by sp2 rollback
 
-            assert_current_sum(15, sp2.conn[])
+            assert_current_sum(15, db)
             _ = sp2^
 
-            assert_current_sum(3, sp.conn[])
+            assert_current_sum(3, db)
             sp.rollback()
 
-        assert_current_sum(1, tx.conn[])
+        assert_current_sum(1, db)
 
     assert_current_sum(1, db)
 
@@ -263,21 +263,21 @@ def test_savepoint_names() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.savepoint("my_sp") as sp:
-        _ = sp.execute("INSERT INTO foo VALUES(?1)", [1])
-        assert_current_sum(1, sp.conn[])
+        _ = db.execute("INSERT INTO foo VALUES(?1)", [1])
+        assert_current_sum(1, db)
 
         # Nested savepoint with same name
         with sp.savepoint("my_sp") as sp2:
-            _ = sp2.conn[].execute("INSERT INTO foo VALUES(?1)", [2])
-            assert_current_sum(3, sp2.conn[])
+            _ = db.execute("INSERT INTO foo VALUES(?1)", [2])
+            assert_current_sum(3, db)
             sp2.rollback()
-            assert_current_sum(1, sp2.conn[])
-            _ = sp2.conn[].execute("INSERT INTO foo VALUES(?1)", [4])
+            assert_current_sum(1, db)
+            _ = db.execute("INSERT INTO foo VALUES(?1)", [4])
 
         # The inner savepoint is gone, so this rolls back the outer one.
-        assert_current_sum(5, sp.conn[])
+        assert_current_sum(5, db)
         sp.rollback()
-        _ = sp.execute("INSERT INTO foo VALUES(?1)", [8])
+        _ = db.execute("INSERT INTO foo VALUES(?1)", [8])
 
     assert_true(db.is_autocommit())
     assert_current_sum(8, db)
@@ -290,17 +290,17 @@ def test_transaction_behavior() raises:
 
     # Test DEFERRED transaction (default)
     with db.transaction(TransactionBehavior.deferred) as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
         tx.commit()
 
     # Test IMMEDIATE transaction
     with db.transaction(TransactionBehavior.immediate) as tx2:
-        tx2.conn[].execute_batch("INSERT INTO foo VALUES(2)")
+        db.execute_batch("INSERT INTO foo VALUES(2)")
         tx2.commit()
 
     # Test EXCLUSIVE transaction
     with db.transaction(TransactionBehavior.exclusive) as tx3:
-        tx3.conn[].execute_batch("INSERT INTO foo VALUES(3)")
+        db.execute_batch("INSERT INTO foo VALUES(3)")
         tx3.commit()
 
     def get_sum(r: Row) raises -> Int:
@@ -316,7 +316,7 @@ def test_rollback_after_commit() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
         tx.commit()
 
         # Attempting to rollback after commit should fail
@@ -330,7 +330,7 @@ def test_commit_after_commit() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.transaction() as tx:
-        tx.execute_batch("INSERT INTO foo VALUES(1)")
+        db.execute_batch("INSERT INTO foo VALUES(1)")
         tx.commit()
 
         # Attempting to commit again should fail
@@ -345,7 +345,7 @@ def test_savepoint_rollback_after_commit() raises:
 
     with db.transaction() as tx:
         with tx.savepoint() as sp:
-            sp.execute_batch("INSERT INTO foo VALUES(1)")
+            db.execute_batch("INSERT INTO foo VALUES(1)")
             sp.commit()
 
             # Attempting to rollback after commit should fail
@@ -360,7 +360,7 @@ def test_multiple_inserts_in_transaction() raises:
 
     with db.transaction() as tx:
         comptime for i in range(10):
-            _ = tx.execute("INSERT INTO foo VALUES(?1)", [i])
+            _ = db.execute("INSERT INTO foo VALUES(?1)", [i])
         tx.commit()
 
     def get_sum(r: Row) raises -> Int:
@@ -376,16 +376,16 @@ def test_nested_savepoint_rollback() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     with db.transaction() as tx:
-        _ = tx.execute("INSERT INTO foo VALUES(?1)", [1])
+        _ = db.execute("INSERT INTO foo VALUES(?1)", [1])
 
         with tx.savepoint() as sp:
-            _ = tx.execute("INSERT INTO foo VALUES(?1)", [2])
+            _ = db.execute("INSERT INTO foo VALUES(?1)", [2])
 
             with sp.savepoint() as sp2:
-                _ = tx.execute("INSERT INTO foo VALUES(?1)", [4])
+                _ = db.execute("INSERT INTO foo VALUES(?1)", [4])
                 sp2.rollback()  # Rolls back the insert of 4
 
-            assert_current_sum(3, sp.conn[])
+            assert_current_sum(3, db)
             sp.commit()
 
         tx.commit()
@@ -393,46 +393,22 @@ def test_nested_savepoint_rollback() raises:
     assert_current_sum(3, db)
 
 
-def test_transaction_and_savepoint_forwarding() raises:
-    """Test that Transaction and Savepoint forward Connection-level methods directly."""
+def test_connection_statements_join_transaction() raises:
+    """Everything the connection runs while a transaction or savepoint is open is part of it."""
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
-    def get_int(r: Row) raises -> Int:
-        return r.get[Int](0)
-
     with db.transaction() as tx:
-        # execute forwards directly, without needing tx.
-        _ = tx.execute("INSERT INTO foo VALUES(?1)", [1])
-        tx.execute_batch("INSERT INTO foo VALUES(2)")
-
-        assert_equal(tx.one_row("SELECT SUM(x) FROM foo", get_int), 3)
-        assert_equal(tx.one_column[Int]("SELECT SUM(x) FROM foo"), 3)
-
-        var hit = tx.maybe_one_row("SELECT x FROM foo WHERE x = ?1", get_int, [1])
-        assert_true(hit)
-        assert_equal(hit.value(), 1)
-
-        var miss = tx.maybe_one_row("SELECT x FROM foo WHERE x > 100", get_int)
-        assert_false(Bool(miss))
-
-        # NOTE: `prepare` is not forwarded (see slight/transaction.mojo for why);
-        # use `tx.conn[].prepare(...)`.
-        var stmt = tx.conn[].prepare("SELECT x FROM foo WHERE x = ?1")
-        assert_equal(stmt.one_column[Int]([2]), 2)
-
-        assert_equal(tx.changes(), 1)
-
-        with tx.savepoint() as sp:
-            _ = sp.execute("INSERT INTO foo VALUES(?1)", [4])
-            assert_equal(sp.one_column[Int]("SELECT SUM(x) FROM foo"), 7)
-            assert_equal(sp.last_insert_row_id(), sp.last_insert_row_id())
-            sp.commit()
-
-        assert_equal(tx.one_column[Int]("SELECT SUM(x) FROM foo"), 7)
-        tx.commit()
-
-    assert_equal(db.one_column[Int]("SELECT SUM(x) FROM foo"), 7)
+        _ = db.execute("INSERT INTO foo VALUES(?1)", [1])
+        with db.savepoint() as sp:
+            var stmt = db.prepare("INSERT INTO foo VALUES(?1)")
+            _ = stmt.insert([2])
+            db.execute_batch("INSERT INTO foo VALUES(4)")
+            assert_equal(db.one_column[Int]("SELECT SUM(x) FROM foo"), 7)
+            sp.rollback()
+        assert_equal(db.one_column[Int]("SELECT SUM(x) FROM foo"), 1)
+        tx.rollback()
+    assert_equal(_count(db), 0)
 
 
 def test_failed_nested_transaction_keeps_outer() raises:
@@ -441,13 +417,13 @@ def test_failed_nested_transaction_keeps_outer() raises:
     db.execute_batch("CREATE TABLE foo (x INTEGER)")
 
     var tx = db.transaction()
-    tx.execute_batch("INSERT INTO foo VALUES(1)")
+    db.execute_batch("INSERT INTO foo VALUES(1)")
     with assert_raises(contains="cannot start a transaction within a transaction"):
         _ = db.transaction()
 
     assert_false(db.is_autocommit())
     assert_current_sum(1, db)
-    tx.execute_batch("INSERT INTO foo VALUES(2)")
+    db.execute_batch("INSERT INTO foo VALUES(2)")
     tx.commit()
     assert_true(db.is_autocommit())
     assert_current_sum(3, db)
@@ -462,8 +438,8 @@ def _deny_savepoint_begin(
 ) -> AuthResult:
     # 32 is SQLITE_SAVEPOINT; arg1 is the operation (BEGIN, RELEASE or ROLLBACK).
     if action.value == 32 and arg1 and arg1.value() == "BEGIN":
-        return AuthResult.DENY
-    return AuthResult.OK
+        return AuthResult.deny
+    return AuthResult.ok
 
 
 def test_failed_nested_savepoint_keeps_outer() raises:
@@ -473,7 +449,7 @@ def test_failed_nested_savepoint_keeps_outer() raises:
 
     # Both savepoints use the default name.
     var outer = db.savepoint()
-    outer.execute_batch("INSERT INTO foo VALUES(1)")
+    db.execute_batch("INSERT INTO foo VALUES(1)")
     db.register_authorizer(_deny_savepoint_begin)
     with assert_raises(contains="not authorized"):
         _ = db.savepoint()
@@ -481,7 +457,7 @@ def test_failed_nested_savepoint_keeps_outer() raises:
 
     assert_false(db.is_autocommit())
     assert_current_sum(1, db)
-    outer.execute_batch("INSERT INTO foo VALUES(2)")
+    db.execute_batch("INSERT INTO foo VALUES(2)")
     outer.commit()
     assert_true(db.is_autocommit())
     assert_current_sum(3, db)
@@ -494,18 +470,18 @@ def test_savepoint_names_are_quoted() raises:
 
     for name in ["order", "my sp", 'a"b', "a'b", "", "é", "a; DELETE FROM foo; SAVEPOINT a"]:
         # Commit, after rolling back to the savepoint.
-        var sp = db.savepoint(String(name))
+        var sp = db.savepoint(name)
         assert_current_sum(1, db)
-        sp.execute_batch("INSERT INTO foo VALUES(2)")
+        db.execute_batch("INSERT INTO foo VALUES(2)")
         sp.rollback()
         assert_current_sum(1, db)
         sp.commit()
         assert_true(db.is_autocommit())
 
         # Roll back in a block, nested in a savepoint with the same name.
-        var outer = db.savepoint(String(name))
-        with outer.savepoint(String(name)) as inner:
-            inner.execute_batch("INSERT INTO foo VALUES(4)")
+        var outer = db.savepoint(name)
+        with outer.savepoint(name) as inner:
+            db.execute_batch("INSERT INTO foo VALUES(4)")
             inner.rollback()
         assert_current_sum(1, db)
         outer.commit()

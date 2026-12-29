@@ -23,11 +23,34 @@ from slight.flags import OpenFlag, PrepFlag
 from slight.functions import (
     AggregateFinalUDF,
     AggregateInitUDF,
+    AggregateState,
     AggregateStepUDF,
     FunctionFlags,
     ScalarUDF,
     WindowAggregateInverseUDF,
     WindowAggregateValueUDF,
+    _is_typed_function,
+    _reject_function,
+    _typed_final,
+    _typed_init,
+    _typed_scalar0,
+    _typed_scalar1,
+    _typed_scalar2,
+    _typed_scalar3,
+    _typed_scalar4,
+    _typed_scalar5,
+    _typed_scalar6,
+    _typed_scalar7,
+    _typed_scalar8,
+    _typed_step1,
+    _typed_step2,
+    _typed_step3,
+    _typed_step4,
+    _typed_step5,
+    _typed_step6,
+    _typed_step7,
+    _typed_step8,
+    _typed_value,
 )
 from slight.hooks import CommitHookFn, PreupdateHookFn, RollbackHookFn, UpdateHookFn, WalHookFn
 from slight.inner_connection import InnerConnection
@@ -88,7 +111,7 @@ from slight.vtab import (
 )
 
 
-struct Connection(Movable):
+struct Connection:
     """A connection to a SQLite database."""
 
     var db: InnerConnection
@@ -272,12 +295,12 @@ struct Connection(Movable):
             try:
                 _ = db.execute("INSERT INTO t VALUES (1)")
             except e:
-                if db.error_code() == SqliteResult.CONSTRAINT:
+                if db.error_code() == SqliteResult.constraint:
                     print("duplicate:", db.extended_error_code().name())
         ```
 
         Returns:
-            The primary result code, e.g. `SqliteResult.CONSTRAINT`.
+            The primary result code, e.g. `SqliteResult.constraint`.
         """
         return self.db.error_code()
 
@@ -290,7 +313,7 @@ struct Connection(Movable):
         value is meaningful.
 
         Returns:
-            The extended result code, e.g. `SqliteResult.CONSTRAINT_UNIQUE`.
+            The extended result code, e.g. `SqliteResult.constraint_unique`.
         """
         return self.db.extended_error_code()
 
@@ -325,7 +348,7 @@ struct Connection(Movable):
         A connection from `unsafe_borrow()` isn't closed: only the wrapper is destroyed.
 
         Returns:
-            SQLite's result code: `SqliteResult.OK`, or `SqliteResult.BUSY` if a statement, BLOB
+            SQLite's result code: `SqliteResult.ok`, or `SqliteResult.busy` if a statement, BLOB
             handle or backup on this connection is still open.
         """
         self.cache^.finalize()
@@ -435,7 +458,7 @@ struct Connection(Movable):
         return RawStatement(stmt)
 
     def prepare(
-        mut self, sql: String, flags: PrepFlag = PrepFlag.NONE
+        mut self, sql: String, flags: PrepFlag = PrepFlag.none
     ) raises PrepareError -> Statement[origin_of(self)]:
         """Prepares a SQL statement for execution.
 
@@ -473,7 +496,7 @@ struct Connection(Movable):
                 _ = stmt.execute((i,))
         ```
 
-        Statements are compiled with `PrepFlag.PREPARE_PERSISTENT`, which tells SQLite they will be
+        Statements are compiled with `PrepFlag.prepare_persistent`, which tells SQLite they will be
         kept and reused. Call `Statement.discard()` to finalize a cached statement instead of
         returning it to the cache.
 
@@ -494,7 +517,7 @@ struct Connection(Movable):
             var cached_stmt, cached_key = self.cache.take(index.value())
             return Statement[origin_of(self)](Pointer(to=self), cached_stmt^, cached_key^)
         var key = String(trimmed)
-        var stmt = self._prepare_raw(key, PrepFlag.PREPARE_PERSISTENT)
+        var stmt = self._prepare_raw(key, PrepFlag.prepare_persistent)
         return Statement[origin_of(self)](Pointer(to=self), stmt^, key^)
 
     def set_prepared_statement_cache_capacity(mut self, capacity: Int):
@@ -586,7 +609,7 @@ struct Connection(Movable):
         """
         var current_sql = String(*sql)
         while current_sql.byte_length() > 0:
-            var stmt, tail = self.db.prepare(current_sql, PrepFlag.NONE)
+            var stmt, tail = self.db.prepare(current_sql, PrepFlag.none)
             if stmt:
                 var s = Statement(Pointer(to=self), RawStatement(stmt.take()))
                 if s.step():
@@ -610,7 +633,7 @@ struct Connection(Movable):
         """Returns whether an on/off connection option is enabled.
 
         Args:
-            option: The option, e.g. `DbConfig.DEFENSIVE`.
+            option: The option, e.g. `DbConfig.defensive`.
 
         Returns:
             True if the option is on.
@@ -625,11 +648,11 @@ struct Connection(Movable):
     def set_db_config(mut self, option: DbConfig, enabled: Bool) raises SqliteError -> Bool:
         """Turns an on/off connection option on or off.
 
-        Some options (e.g. `ENABLE_FKEY`) can't change inside a transaction, and some (e.g.
-        `ENABLE_LOAD_EXTENSION`) are best set right after opening; check the return value.
+        Some options (e.g. `enable_fkey`) can't change inside a transaction, and some (e.g.
+        `enable_load_extension`) are best set right after opening; check the return value.
 
         Args:
-            option: The option, e.g. `DbConfig.DEFENSIVE`.
+            option: The option, e.g. `DbConfig.defensive`.
             enabled: Whether to turn it on.
 
         Returns:
@@ -658,7 +681,7 @@ struct Connection(Movable):
         """
         guard case .some(state) = self.db.transaction_state(db_name) else:
             # `sqlite3_txn_state` returns -1 for an unknown schema without setting an error message.
-            raise SqliteError(SqliteResult.ERROR, String("unknown database ", db_name.value()))
+            raise SqliteError(SqliteResult.error, String("unknown database ", db_name.value()))
         return state
 
     def is_read_only(self, var db_name: String = "main") raises -> Bool:
@@ -741,7 +764,7 @@ struct Connection(Movable):
         ), t"`T` must conform to the `FromSQL` trait. {reflect[T].name()} does not implement `FromSQL`."
         _assert_params[P]()
 
-        var stmt = self.prepare(sql, PrepFlag.NONE)
+        var stmt = self.prepare(sql, PrepFlag.none)
         var rows = stmt.query(params)
         guard case .some(row) = rows.next() else:
             raise QueryReturnedNoRowsError()
@@ -780,6 +803,48 @@ struct Connection(Movable):
         _assert_params[P]()
         var stmt = self.prepare(sql)
         return stmt.one_row(transform^, params)
+
+    def one_row[P: AnyType, //, T: MoveDestructible](mut self, var sql: String, params: P = ()) raises SlightError -> T:
+        """Executes a SQL query and returns its single row, converted to `T`.
+
+        If `T` implements `FromSQL`, the query must return one column, which is converted to `T`. Otherwise `T` must be
+        a struct, and each field is read from the column with the same name, ignoring case. The query must return
+        exactly one column per field.
+
+        ```mojo
+        from slight import Connection
+
+        struct User:
+            var id: Int
+            var name: String
+
+        def main() raises:
+            var db = Connection.open_in_memory()
+            var user = db.one_row[User]("SELECT 1 AS id, ?1 AS name", ["Alice"])
+            print(user.id, user.name)  # 1 Alice
+        ```
+
+        Parameters:
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+            T: The type to convert the row into: a type that implements `FromSQL`, or a struct whose fields do.
+
+        Args:
+            sql: The SQL query to execute.
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+
+        Returns:
+            The single row returned by the query.
+
+        Raises:
+            PrepareError: If the SQL can't be compiled, or isn't exactly one statement.
+            QueryReturnedNoRowsError: If the query returned no rows.
+            QueryReturnedMoreThanOneRowError: If the query returned more than one row.
+            RowTransformError: If the columns don't match `T`.
+            ColumnConversionError: If a column's value can't be converted.
+        """
+        _assert_params[P]()
+        var stmt = self.prepare(sql)
+        return stmt.one_row[T](params)
 
     def _first_row[
         T: Movable, F: RowTransformFn[T], //
@@ -975,9 +1040,9 @@ struct Connection(Movable):
             Pointer(to=auto_inc),
         )
 
-        if r == SqliteResult.OK:
+        if r == SqliteResult.ok:
             return True
-        elif r == SqliteResult.ERROR:
+        elif r == SqliteResult.error:
             return False
         else:
             raise self.decode_error(r)
@@ -1005,9 +1070,9 @@ struct Connection(Movable):
         from slight import Connection
 
         def perform_queries(mut conn: Connection) raises:
-            with conn.transaction() as tx:
-                _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-                _ = tx.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
+            with conn.transaction():
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
         ```
         """
         return Transaction(Pointer(to=self), behavior.or_else(self._transaction_behavior))
@@ -1042,8 +1107,8 @@ struct Connection(Movable):
             code.value,
             Optional(message.value().as_c_string_span().ptr().unsafe_mut_cast[False]()) if message else None,
         )
-        if rc != SqliteResult.OK:
-            raise SqliteError(rc, String("sqlite3_set_errmsg failed"))
+        if rc != SqliteResult.ok:
+            raise SqliteError(rc, "sqlite3_set_errmsg failed")
 
     def set_client_data[T: Movable & Deinitable](mut self, var name: String, var value: T) raises SqliteCallError:
         """Stores `value` on the connection under `name` (`sqlite3_set_clientdata`).
@@ -1069,7 +1134,7 @@ struct Connection(Movable):
             _box_value(value^),
             CFunctionPointer[ResultDestructorFn](_free_moved_box[T]),
         )
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("could not store client data ", name))
 
     def remove_client_data(mut self, var name: String) raises SqliteCallError:
@@ -1083,7 +1148,7 @@ struct Connection(Movable):
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
         var rc: SqliteResult = sqlite3_set_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr(), _NULL_PTR, None)
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("could not remove client data ", name))
 
     def unsafe_client_data[
@@ -1131,9 +1196,9 @@ struct Connection(Movable):
         from slight import Connection
 
         def perform_queries(mut conn: Connection) raises:
-            with conn.savepoint() as sp:
-                _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
-                _ = sp.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
+            with conn.savepoint():
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Alice"])
+                _ = conn.execute("INSERT INTO users (name) VALUES (?)", ["Bob"])
         ```
         """
         if name:
@@ -1181,7 +1246,7 @@ struct Connection(Movable):
 
         def main() raises:
             var db = Connection.open_in_memory()
-            var user_version = db.pragma_query_value[get_int]("user_version")
+            var user_version = db.pragma_query_value("user_version", get_int)
             print(user_version)
         ```
         """
@@ -1381,9 +1446,7 @@ struct Connection(Movable):
 
         def main() raises:
             var db = Connection.open_in_memory()
-            var mode = db.pragma_update_and_check[get_string](
-                "journal_mode", "OFF"
-            )
+            var mode = db.pragma_update_and_check("journal_mode", "OFF", get_string)
             print(mode)
         ```
         """
@@ -1406,7 +1469,7 @@ struct Connection(Movable):
         var fn_name: String,
         n_arg: Int,
         var user_data: P,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined scalar function to a database connection.
 
@@ -1443,7 +1506,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         n_arg: Int,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined scalar function to a database connection.
 
@@ -1475,6 +1538,1125 @@ struct Connection(Movable):
         var result = self.db.create_scalar_function[x_func](fn_name, n_arg, flags)
         self.raise_if_error(result)
 
+    # BEGIN GENERATED by scripts/generate_typed_functions.py
+
+    def create_scalar_function[
+        R: MoveDestructible,
+        //,
+        func: def() raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes no arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R]():
+            self.create_scalar_function[_typed_scalar0[func]](fn_name^, 0, flags)
+        else:
+            _reject_function[R]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 1 argument as an SQL function.
+
+        The argument count and types come from `func`. Arguments can be any type that implements `FromSQL`, and the
+        result any type that implements `ToSQL`. Functions with up to 8 arguments are supported.
+
+        If an argument is NULL, the result is NULL and `func` isn't called, unless that argument is an `Optional`
+        or a `Value`, which receive the NULL. Return an empty `Optional` for a NULL result. If `func` raises or an
+        argument has the wrong type, the query fails with that error.
+
+        Registering the same name with another number of arguments adds an overload. For a variable number of
+        arguments, or to use `Context`, pass `n_arg` and a function that takes a `Context`.
+
+        ```mojo
+        from slight import Connection
+
+        def halve(x: Float64) -> Float64:
+            return x / 2
+
+        def main() raises:
+            var db = Connection.open_in_memory()
+            db.create_scalar_function[halve]("halve")
+            print(db.one_column[Float64]("SELECT halve(10.0)"))  # 5.0
+        ```
+
+        Parameters:
+            A1: The type of the first argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1]():
+            self.create_scalar_function[_typed_scalar1[func]](fn_name^, 1, flags)
+        else:
+            _reject_function[R, A1]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1, A2) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 2 arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1, A2]():
+            self.create_scalar_function[_typed_scalar2[func]](fn_name^, 2, flags)
+        else:
+            _reject_function[R, A1, A2]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1, A2, A3) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 3 arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1, A2, A3]():
+            self.create_scalar_function[_typed_scalar3[func]](fn_name^, 3, flags)
+        else:
+            _reject_function[R, A1, A2, A3]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1, A2, A3, A4) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 4 arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1, A2, A3, A4]():
+            self.create_scalar_function[_typed_scalar4[func]](fn_name^, 4, flags)
+        else:
+            _reject_function[R, A1, A2, A3, A4]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1, A2, A3, A4, A5) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 5 arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1, A2, A3, A4, A5]():
+            self.create_scalar_function[_typed_scalar5[func]](fn_name^, 5, flags)
+        else:
+            _reject_function[R, A1, A2, A3, A4, A5]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1, A2, A3, A4, A5, A6) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 6 arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1, A2, A3, A4, A5, A6]():
+            self.create_scalar_function[_typed_scalar6[func]](fn_name^, 6, flags)
+        else:
+            _reject_function[R, A1, A2, A3, A4, A5, A6]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        A7: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1, A2, A3, A4, A5, A6, A7) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 7 arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            A7: The type of the seventh argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1, A2, A3, A4, A5, A6, A7]():
+            self.create_scalar_function[_typed_scalar7[func]](fn_name^, 7, flags)
+        else:
+            _reject_function[R, A1, A2, A3, A4, A5, A6, A7]()
+
+    def create_scalar_function[
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        A7: MoveDestructible,
+        A8: MoveDestructible,
+        R: MoveDestructible,
+        //,
+        func: def(A1, A2, A3, A4, A5, A6, A7, A8) raises thin -> R,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers a Mojo function that takes 8 arguments as an SQL function.
+
+        See the overload for a function with 1 argument for how arguments, NULLs and errors are handled.
+
+        Parameters:
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            A7: The type of the seventh argument.
+            A8: The type of the eighth argument.
+            R: The type of the result.
+            func: The function to register.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that `func` always returns the same result for the same
+                arguments; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[R, A1, A2, A3, A4, A5, A6, A7, A8]():
+            self.create_scalar_function[_typed_scalar8[func]](fn_name^, 8, flags)
+        else:
+            _reject_function[R, A1, A2, A3, A4, A5, A6, A7, A8]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        //,
+        step: def(mut S, A1) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 1 argument, from a state type and its functions.
+
+        The type of `step`'s first argument is the state: each group gets a new one, `step` updates it for each row,
+        and its `finalize` returns the result. The argument count and types come from the rest of `step`'s arguments.
+        They can be any type that implements `FromSQL`, and the result any type that implements `ToSQL`. Up to 8
+        arguments are supported, besides the state.
+
+        If an argument is NULL, the row is skipped, unless that argument is an `Optional` or a `Value`, which receive
+        the NULL. If no rows were aggregated, `finalize` is called on a new state. If a function raises or an argument
+        has the wrong type, the query fails with that error.
+
+        Registering the same name with another number of arguments adds an overload. For a variable number of
+        arguments, or to use `Context`, pass `n_arg` and functions that take a `Context`.
+
+        ```mojo
+        from slight import AggregateState, Connection
+
+        struct Longest(AggregateState):
+            comptime Result = Int
+            var length: Int
+
+            def __init__(out self):
+                self.length = 0
+
+            def step(mut self, text: String):
+                self.length = max(self.length, text.byte_length())
+
+            def finalize(self) -> Int:
+                return self.length
+
+        def main() raises:
+            var db = Connection.open_in_memory()
+            db.create_aggregate_function[Longest.step]("longest")
+            print(db.one_column[Int]("SELECT longest(value) FROM json_each('[\"a\", \"abc\"]')"))  # 3
+        ```
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1]():
+            self.create_aggregate_function[_typed_init[S], _typed_step1[step], _typed_final[S]](fn_name^, 1, flags)
+        else:
+            _reject_function[S.Result, A1]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 2 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2]():
+            self.create_aggregate_function[_typed_init[S], _typed_step2[step], _typed_final[S]](fn_name^, 2, flags)
+        else:
+            _reject_function[S.Result, A1, A2]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 3 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3]():
+            self.create_aggregate_function[_typed_init[S], _typed_step3[step], _typed_final[S]](fn_name^, 3, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 4 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4]():
+            self.create_aggregate_function[_typed_init[S], _typed_step4[step], _typed_final[S]](fn_name^, 4, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 5 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5]():
+            self.create_aggregate_function[_typed_init[S], _typed_step5[step], _typed_final[S]](fn_name^, 5, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5, A6) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 6 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5, A6]():
+            self.create_aggregate_function[_typed_init[S], _typed_step6[step], _typed_final[S]](fn_name^, 6, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5, A6]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        A7: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5, A6, A7) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 7 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            A7: The type of the seventh argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5, A6, A7]():
+            self.create_aggregate_function[_typed_init[S], _typed_step7[step], _typed_final[S]](fn_name^, 7, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5, A6, A7]()
+
+    def create_aggregate_function[
+        S: AggregateState,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        A7: MoveDestructible,
+        A8: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5, A6, A7, A8) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SqliteError:
+        """Registers an aggregate function that takes 8 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            A7: The type of the seventh argument.
+            A8: The type of the eighth argument.
+            step: The function that adds a row to the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5, A6, A7, A8]():
+            self.create_aggregate_function[_typed_init[S], _typed_step8[step], _typed_final[S]](fn_name^, 8, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5, A6, A7, A8]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        //,
+        step: def(mut S, A1) raises thin -> None,
+        inverse: def(mut S, A1) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 1 argument, from a state type and its functions.
+
+        This is like registering an aggregate function from `step`, which the result can also be used as, with an
+        `inverse` that undoes `step` for a row that leaves the window. SQLite passes it the same arguments, and it is
+        also skipped for a row with a NULL argument. `finalize` is called for every row of the result, on a copy of
+        the state.
+
+        ```mojo
+        from slight import AggregateState, Connection
+
+        struct Sum(AggregateState, Copyable):
+            comptime Result = Int
+            var total: Int
+
+            def __init__(out self):
+                self.total = 0
+
+            def step(mut self, x: Int):
+                self.total += x
+
+            def inverse(mut self, x: Int):
+                self.total -= x
+
+            def finalize(self) -> Int:
+                return self.total
+
+        def main() raises:
+            var db = Connection.open_in_memory()
+            db.create_window_function[Sum.step, Sum.inverse]("my_sum")
+            var stmt = db.prepare(
+                "SELECT my_sum(value) OVER (ORDER BY value ROWS 1 PRECEDING) FROM json_each('[1, 2, 3]')"
+            )
+            for row in stmt.query():
+                print(row.get[Int](0))  # 1, 3, 5
+        ```
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1]():
+            self.create_window_function[
+                _typed_init[S], _typed_step1[step], _typed_final[S], _typed_value[S], _typed_step1[inverse]
+            ](fn_name^, 1, flags)
+        else:
+            _reject_function[S.Result, A1]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2) raises thin -> None,
+        inverse: def(mut S, A1, A2) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 2 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2]():
+            self.create_window_function[
+                _typed_init[S], _typed_step2[step], _typed_final[S], _typed_value[S], _typed_step2[inverse]
+            ](fn_name^, 2, flags)
+        else:
+            _reject_function[S.Result, A1, A2]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3) raises thin -> None,
+        inverse: def(mut S, A1, A2, A3) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 3 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3]():
+            self.create_window_function[
+                _typed_init[S], _typed_step3[step], _typed_final[S], _typed_value[S], _typed_step3[inverse]
+            ](fn_name^, 3, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4) raises thin -> None,
+        inverse: def(mut S, A1, A2, A3, A4) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 4 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4]():
+            self.create_window_function[
+                _typed_init[S], _typed_step4[step], _typed_final[S], _typed_value[S], _typed_step4[inverse]
+            ](fn_name^, 4, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5) raises thin -> None,
+        inverse: def(mut S, A1, A2, A3, A4, A5) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 5 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5]():
+            self.create_window_function[
+                _typed_init[S], _typed_step5[step], _typed_final[S], _typed_value[S], _typed_step5[inverse]
+            ](fn_name^, 5, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5, A6) raises thin -> None,
+        inverse: def(mut S, A1, A2, A3, A4, A5, A6) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 6 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5, A6]():
+            self.create_window_function[
+                _typed_init[S], _typed_step6[step], _typed_final[S], _typed_value[S], _typed_step6[inverse]
+            ](fn_name^, 6, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5, A6]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        A7: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5, A6, A7) raises thin -> None,
+        inverse: def(mut S, A1, A2, A3, A4, A5, A6, A7) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 7 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            A7: The type of the seventh argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5, A6, A7]():
+            self.create_window_function[
+                _typed_init[S], _typed_step7[step], _typed_final[S], _typed_value[S], _typed_step7[inverse]
+            ](fn_name^, 7, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5, A6, A7]()
+
+    def create_window_function[
+        S: AggregateState & Copyable,
+        A1: MoveDestructible,
+        A2: MoveDestructible,
+        A3: MoveDestructible,
+        A4: MoveDestructible,
+        A5: MoveDestructible,
+        A6: MoveDestructible,
+        A7: MoveDestructible,
+        A8: MoveDestructible,
+        //,
+        step: def(mut S, A1, A2, A3, A4, A5, A6, A7, A8) raises thin -> None,
+        inverse: def(mut S, A1, A2, A3, A4, A5, A6, A7, A8) raises thin -> None,
+    ](
+        mut self,
+        var fn_name: String,
+        *,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
+    ) raises SlightError:
+        """Registers a window function that takes 8 arguments, from a state type and its functions.
+
+        See the overload for a function with 1 argument for how the state, arguments, NULLs and errors are handled.
+
+        Parameters:
+            S: The type of the state.
+            A1: The type of the first argument.
+            A2: The type of the second argument.
+            A3: The type of the third argument.
+            A4: The type of the fourth argument.
+            A5: The type of the fifth argument.
+            A6: The type of the sixth argument.
+            A7: The type of the seventh argument.
+            A8: The type of the eighth argument.
+            step: The function that adds a row to the state.
+            inverse: The function that removes a row from the state.
+
+        Args:
+            fn_name: Name of the SQL function to create.
+            flags: Function flags. The default says that the function always returns the same result for the same
+                rows; leave out `DETERMINISTIC` if it doesn't.
+
+        Raises:
+            SqliteError: If the function could not be attached to the connection.
+            FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_create_window_function`.
+        """
+        comptime if _is_typed_function[S.Result, A1, A2, A3, A4, A5, A6, A7, A8]():
+            self.create_window_function[
+                _typed_init[S], _typed_step8[step], _typed_final[S], _typed_value[S], _typed_step8[inverse]
+            ](fn_name^, 8, flags)
+        else:
+            _reject_function[S.Result, A1, A2, A3, A4, A5, A6, A7, A8]()
+
+    # END GENERATED
+
     def create_aggregate_function[
         A: MoveDestructible,
         T: MoveDestructible,
@@ -1488,7 +2670,7 @@ struct Connection(Movable):
         var fn_name: String,
         n_arg: Int,
         var user_data: P,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined aggregate function to a database connection.
 
@@ -1536,7 +2718,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         n_arg: Int,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined aggregate function to a database connection.
 
@@ -1586,7 +2768,7 @@ struct Connection(Movable):
         var fn_name: String,
         n_arg: Int,
         var user_data: P,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Attach a user-defined aggregate window function to a database connection.
 
@@ -1642,7 +2824,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         n_arg: Int,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Attach a user-defined aggregate window function to a database connection.
 
@@ -2092,7 +3274,7 @@ struct Connection(Movable):
                 existing row, or abort the apply. If it raises, the apply is aborted and the error
                 is re-raised here.
             filter: If given, only tables it accepts are changed.
-            flags: Options such as `ApplyFlags.INVERT` to undo the changeset instead.
+            flags: Options such as `ApplyFlags.invert` to undo the changeset instead.
 
         Raises:
             SqliteError: If the changeset is corrupt, SQLite fails, or a conflict handler returns
@@ -2148,8 +3330,8 @@ struct Connection(Movable):
         """
         if self._session_count > 0:
             raise SqliteError(
-                SqliteResult.MISUSE,
-                String("cannot register a pre-update hook while a session is recording this connection"),
+                SqliteResult.misuse,
+                "cannot register a pre-update hook while a session is recording this connection",
             )
         self.db.register_preupdate_hook(callback)
         self._preupdate_hook_registered = True
@@ -2164,7 +3346,7 @@ struct Connection(Movable):
         self._preupdate_hook_registered = False
 
     def create_collation(
-        mut self, var name: String, compare: CollationCompareFn, flags: FunctionFlags = FunctionFlags.UTF8
+        mut self, var name: String, compare: CollationCompareFn, flags: FunctionFlags = FunctionFlags.utf8
     ) raises SqliteError:
         """Define a new collating sequence for use in `ORDER BY`, `COLLATE`, indexes, etc.
 
@@ -2204,7 +3386,7 @@ struct Connection(Movable):
         """
         self.raise_if_error(self.db.clear_collation_needed())
 
-    def remove_collation(mut self, name: String, flags: FunctionFlags = FunctionFlags.UTF8) raises SqliteError:
+    def remove_collation(mut self, name: String, flags: FunctionFlags = FunctionFlags.utf8) raises SqliteError:
         """Remove a previously registered collating sequence.
 
         Args:
@@ -2253,7 +3435,7 @@ struct Connection(Movable):
 
         Args:
             callback: A callback receiving an `AuthAction` and up to four subject arguments, returning an
-                `AuthResult` (`OK`, `DENY`, or `IGNORE`).
+                `AuthResult` (`ok`, `deny`, or `ignore`).
 
         Raises:
             SqliteError: If the authorizer could not be registered.
@@ -2594,7 +3776,7 @@ struct Connection(Movable):
             SqliteError: If the file can't be opened or the copy fails.
             Error: Whatever `progress` raises.
         """
-        var source = Connection.open(path, OpenFlag.READ_ONLY)
+        var source = Connection.open(path, OpenFlag.read_only)
         var backup = Backup[origin_of(self), origin_of(source)](
             Pointer(to=self), Pointer(to=source), dest_schema, "main"
         )
@@ -2643,7 +3825,7 @@ struct Connection(Movable):
             flags,
             ppBlob_ptr,
         )
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise self.decode_error(rc)
 
         guard case .some(blob) = ppBlob else:

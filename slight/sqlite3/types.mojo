@@ -194,7 +194,7 @@ comptime FTS5_TOKEN_COLOCATED: c_int = 1
 """FTS5 Token Flag: The token occupies the same position as the previous token (a synonym)."""
 
 
-struct sqlite3_file(Movable):
+struct sqlite3_file:
     """OS Interface Open File Handle.
 
     An [sqlite3_file] object represents an open file in the
@@ -214,7 +214,7 @@ struct sqlite3_file(Movable):
 # ===----------------------------------------------------------------------=== #
 
 
-struct sqlite3_snapshot(Movable):
+struct sqlite3_snapshot:
     """Database Snapshot.
 
     An instance of the snapshot object records the state of a [WAL mode]

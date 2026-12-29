@@ -132,13 +132,13 @@ def _on_trace(event: TraceEvent) -> NoneType:
 
 def test_trace() raises:
     var db = _db()
-    db.register_trace_function(TraceEventCodes.STMT, _on_trace)
+    db.register_trace_function(TraceEventCodes.stmt, _on_trace)
     db.execute_batch(INSERT)
     assert_equal(_take_calls(), 1)
     db.clear_trace_function()
     db.execute_batch(INSERT)
     assert_equal(_take_calls(), 0)
-    db.register_trace_function(TraceEventCodes.STMT, _on_trace)
+    db.register_trace_function(TraceEventCodes.stmt, _on_trace)
     db.execute_batch(INSERT)
     assert_equal(_take_calls(), 1)
 
@@ -169,7 +169,7 @@ def _authorize(
     trigger: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
     _calls()[] += 1
-    return AuthResult.OK
+    return AuthResult.ok
 
 
 def test_authorizer() raises:
@@ -289,7 +289,7 @@ def test_client_data_without_a_destructor() raises:
     # SQLite calls a destructor that isn't NULL when the data is replaced, removed or the connection closes, so this
     # crashes if `None` isn't passed as NULL.
     var db = _db()
-    var name = String("k")
+    var name = "k"
     var data = 1
     var ptr = MutExternalPointer[NoneType](unsafe_from_address=Int(Pointer(to=data)))
     for _ in range(3):

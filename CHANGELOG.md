@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 While the version is below 1.0.0, minor releases may contain breaking changes;
 these are listed under **Breaking** in each release.
 
-## [0.7.0] - Unreleased
+## [0.8.0]
 
 Requires Mojo 1.3.0.
 
@@ -55,6 +55,14 @@ Requires Mojo 1.3.0.
 
 #### Breaking
 
+- **`query[T]()` and `as_type[T]()` fill each field from the column with the same name**, ignoring case, instead of
+  by position. Columns in a different order than the fields used to be swapped silently. A field without a column
+  of its name now raises `RowTransformError`: rename the column with `AS`, e.g. `SELECT count(*) AS total`.
+- `query[T]()` and `as_type[T]()` read a struct that implements `FromSQL` itself from the query's only column, instead
+  of filling its fields.
+- **A `Dict` of parameters must have a value for every parameter of the statement.** One that was left out used to be
+  NULL, or keep its value from an earlier execution; now it raises `BindIndexError`, which names it. To bind NULL,
+  use an empty `Optional`.
 - Reading a number too large for `Float16` or `Float32` raises `FromSQLError` instead of returning infinity.
 - **`with db.transaction() as tx:` and `with db.savepoint() as sp:` now commit when the block ends without an
   error**, including by `return` or `break`. They used to roll back unless you called `commit()`. The compiler
@@ -62,18 +70,19 @@ Requires Mojo 1.3.0.
   `tx.rollback()` where it should save nothing. A block that raises is still rolled back, and a commit that
   fails when the block ends is rolled back and raises its error. Transactions used without `with` still roll
   back when dropped.
-- In a `with` block, `tx` and `sp` are now an `OpenTransaction` or `OpenSavepoint`, a handle with the same
-  methods. Mojo now also requires a `return` after such a block in a function that returns a value, even if the
+- In a `with` block, `tx` and `sp` are now an `OpenTransaction` or `OpenSavepoint`, a handle with `commit()`,
+  `rollback()` and `savepoint()`. Mojo now also requires a `return` after such a block in a function that returns a value, even if the
   block always returns.
 - `DeleteBehavior`, the `delete_behavior` field, and `Transaction.finish()`/`Savepoint.finish()` are removed. Use
   a `with` block instead of `COMMIT`, `rollback()` or `commit()` instead of `finish()`, and
   `execute_batch("BEGIN")` instead of `IGNORE`. `COMMIT` saved partial work when a block raised and hid a commit
   that failed.
-- `one_row` on `Connection`, `Statement`, `Transaction` and `Savepoint` now raises
-  `QueryReturnedMoreThanOneRowError` (`SlightError.query(.more_than_one_row)`) when the query returns more
-  than one row, like rusqlite's `query_one`, instead of returning the first. `T` must also be `Deinitable`.
+- `Transaction`, `Savepoint` and their `with` block handles no longer have `execute`, `execute_batch`, `one_row`,
+  `maybe_one_row`, `one_column`, `last_insert_row_id` and `changes`. Call them on the connection instead, e.g.
+  `db.execute(...)` for `tx.execute(...)`: everything a connection runs while a transaction is open is part of it.
+- `one_row` on `Connection` and `Statement` now raises `QueryReturnedMoreThanOneRowError`
+  (`SlightError.query(.more_than_one_row)`) when the query returns more than one row, like rusqlite's `query_one`, instead of returning the first. `T` must also be `Deinitable`.
   The pragma helpers still take the first row.
-- Requires Mojo `>=1.2.0,<1.3.0`, up from `>=1.1.0,<1.2.0`.
 - Errors are typed. Most functions now raise `SlightError` instead of a plain `Error`. It groups
   errors by what failed, and each group is a smaller union you can match on by itself:
   - `sqlite(SqliteError)`, `transform(RowTransformError)`, `from_sql(FromSQLError)` and
@@ -86,7 +95,7 @@ Requires Mojo 1.3.0.
   - `pragma(PragmaError)`: `invalid_keyword`, `invalid_value`.
 
   Match through the levels, e.g. `case .prepare(.sql_input(e)):`. Methods that can only fail one way
-  raise their group directly: `prepare()` raises `PrepareError`; `Row.get`, `Row.get_ref`,
+  raise their group directly: `prepare()` raises `PrepareError`; `Row.get`, `Row.unsafe_get_ref`,
   `RowIndex.idx`, `Statement.column_index`, `column_decltype` and `column_source` raise `ColumnError`;
   `Params.bind`, `Statement.query`, `bind_parameter` and `bind_pointer` raise `BindError`;
   `Connection.prepare_cached` raises `PrepareError`. Methods that wrap a single SQLite function raise
@@ -98,7 +107,7 @@ Requires Mojo 1.3.0.
   `db_config`, `set_db_config` and `release_memory` raise `SqliteError`;
   `unsafe_client_data`, `register_wal_hook` and `clear_wal_hook` raise `FunctionUnavailableError`. Some lower-level calls raise the
   specific type, e.g. `SqliteError`. `SlightError.sqlite_error()` and `code()` find the SQLite error
-  wherever it is nested, e.g. `e.code().value() == SqliteResult.CONSTRAINT_UNIQUE`.
+  wherever it is nested, e.g. `e.code().value() == SqliteResult.constraint_unique`.
   `InvalidColumnError` is replaced by `InvalidColumnIndexError` and `InvalidColumnNameError`, and the
   helpers `error_msg` and `error_from_sqlite_code` are removed, as are the rusqlite error types slight
   never raises (`UTF8Error`, ...).
@@ -128,7 +137,7 @@ Requires Mojo 1.3.0.
     a nested closure that captures state, e.g. `def f(row: Row) raises {mut seen} -> T`.
   - The transform goes before the optional `params`: `stmt.query(f)`, `stmt.one_row(f, params)`,
     `rows.map(f)`, `db.one_row(sql, f, params)` and `db.maybe_one_row(sql, f, params)` (likewise on
-    `Statement`, `Transaction` and `Savepoint`), `db.pragma_query_value(pragma, f, schema)` and
+    `Statement`), `db.pragma_query_value(pragma, f, schema)` and
     `db.pragma_update_and_check(pragma, value, f, schema)`. These used to be written
     `db.one_row[f](sql, params)`.
   - `pragma_query(schema, pragma, callback)` and `pragma(pragma, value, callback, schema)` take a
@@ -153,7 +162,7 @@ Requires Mojo 1.3.0.
 - `ValueRef` is now an `enum` with the cases `null`, `integer(Int64)`, `real(Float64)`,
   `text(StringSpan)` and `blob(Span[Byte])`. The `Null`, `Integer`, `Real`, `Text` and `Blob` wrapper
   structs, the `SQLRefType` trait, `isa[T]()` and `value[T]` access are removed, and `slight.types` no
-  longer exports the wrapper structs. Inspect a value with `match`, `is_null()` or the existing
+  longer exports the wrapper structs. Inspect a value with `match` or the existing
   `as_int64()`, `as_float64()` and `unsafe_as_*()` accessors, and build one with e.g.
   `ValueRef[origin].integer(42)`.
 - `Value` is now an `enum` with the same five cases, owning a `String` / `List[Byte]`
@@ -161,14 +170,22 @@ Requires Mojo 1.3.0.
   etc., and `Value()` for NULL (`Value.null` is a compile-time value and can't be used at runtime because
   `Value` is not implicitly copyable).
 - `DataType`, `TextEncoding`, `CheckpointMode`, `DestructorHint`, `UpdateOperation`, `Limit`,
-  `TransactionBehavior` and `TransactionState` are now `enum`s with lowercase case names, e.g. `DataType.integer`,
-  `Limit.sql_length`, `CheckpointMode.full`, `TransactionBehavior.immediate`, `UpdateOperation.insert`.
+  `DbConfig`, `StatementStatus`, `TransactionBehavior` and `TransactionState` are now `enum`s with lowercase
+  case names, e.g. `DataType.integer`, `Limit.sql_length`, `CheckpointMode.full`,
+  `TransactionBehavior.immediate`, `UpdateOperation.insert`.
   - The raw SQLite code moved from the `.value` field to a `code()` method.
   - `DataType(code)` and `UpdateOperation(code)` convert a raw code and abort on a value SQLite never
-    produces. `Limit` can no longer be built from an arbitrary integer.
+    produces. `Limit`, `DbConfig` and `StatementStatus` can no longer be built from an arbitrary integer.
+  - `StatementStatus.FULLSCAN_STEP`, `AUTOINDEX` and `MEMUSED` are now `full_scan_step`, `auto_index` and
+    `mem_used`.
   - `DestructorHint.static_destructor()` / `transient_destructor()` are now
     `DestructorHint.static.destructor()` / `DestructorHint.transient.destructor()`.
   - These types are no longer `TrivialRegisterPassable` (enums can't be); they are `ImplicitlyCopyable`.
+- The constants of `ApplyFlags`, `AuthAction`, `AuthResult`, `DeserializationFlag`, `FunctionFlags`, `OpenFlag`,
+  `PrepFlag`, `SerializationFlag`, `SqliteResult`, `TraceEventCodes` and `VTabConfig` are now lowercase, e.g.
+  `OpenFlag.read_only`, `SqliteResult.constraint_unique` and `AuthResult.deny`. The names are otherwise unchanged,
+  except that `FunctionFlags.DIRECTONLY` is now `FunctionFlags.direct_only` and `FunctionFlags.SELFORDER1` is now
+  `FunctionFlags.self_order`.
 - Reworked row iteration so errors raised while stepping are no longer lost:
   - `Rows` is no longer an `Iterator` itself. Use the raising `next()`, which returns `Optional[Row]`, or a
     `for` loop. Because a `for` loop can't raise, a stepping error ends the loop and is stored; call
@@ -181,6 +198,18 @@ Requires Mojo 1.3.0.
 
 ### Added
 
+- `Connection.create_scalar_function` accepts a plain Mojo function, e.g.
+  `db.create_scalar_function[repeat]("repeat")` for `def repeat(text: String, count: Int) -> String`. The argument
+  count (up to 8) and types come from the function. A NULL argument gives a NULL result without calling it, unless
+  the argument is an `Optional` or a `Value`. Functions that take a `Context` are registered with `n_arg`, as before.
+- `Connection.create_aggregate_function` and `create_window_function` accept the methods of a state type that implements
+  the new `AggregateState` trait, e.g. `db.create_aggregate_function[Average.step]("average")` or
+  `db.create_window_function[Sum.step, Sum.inverse]("my_sum")`. Arguments work as in typed scalar functions, and a row
+  with a NULL argument is skipped. The existing functions that take a `Context` still work.
+- `query[T]()` and `as_type[T]()` accept a type that implements `FromSQL`, e.g. `stmt.query[Int]()`, if the query
+  returns one column.
+- `one_row[T](sql, params)` on `Connection`, and `Statement.one_row[T](params)`, convert the row to a struct by
+  column name, or to a type that implements `FromSQL`, without a transform function.
 - `params` can be any `Iterable`, or `Copyable` `IterableOwned`, whose elements conform to `ToSQL`, e.g. a `Set`, a
   `Span`, `range(3)` or `dict.values()`. Elements are bound by position, and yielding too many or too few raises
   `InvalidParameterCountError`. A type that implements `Params` is still bound with that.
@@ -192,6 +221,9 @@ Requires Mojo 1.3.0.
 - Collections can be bound and read back as JSON in a TEXT column: `List`, `Array`, `Deque`, `LinkedList`, `Set`
   and `Tuple` as an array, `Dict` and `Counter` as an object. Each element is converted by its own `ToSQL` or
   `FromSQL`. A `List[Byte]` is still a BLOB, and `Array[Byte, N]` is a BLOB of exactly `N` bytes.
+- SIMD vectors with more than one lane can be bound and read back. As `params`, each lane is bound to its own
+  parameter. As a single value, `uint8` lanes are a BLOB and other dtypes a JSON array in TEXT. Vectors of `Int128`
+  and `UInt128` can't be stored as a single value.
 - `AsJSON[T]` stores a value as JSON text and reads it back, including structs that don't implement `ToSQL` or
   `FromSQL`.
 - `Codepoint`, `OwnedPointer[T]` and `ArcPointer[T]` can be bound and read, and `Variant` can be bound.
@@ -200,12 +232,14 @@ Requires Mojo 1.3.0.
 - `Int128` and `UInt128` can be read: from the 16-byte BLOB they're stored as, or from an INTEGER
   (`UInt128` rejects negative values).
 - `InvalidBlobSizeError` can now be constructed (`@fieldwise_init`), for `FromSQL` implementations.
+- `Limit.parser_depth`, `Limit.schema`, `Limit.trigger_steps` and `Limit.ctes`, which need a recent SQLite; an older
+  one makes `Connection.limit()` and `set_limit()` raise.
 - `Connection.error_code()` and `Connection.extended_error_code()` for the most recent failure.
-- Constants for every SQLite extended result code on `SqliteResult` (e.g. `CONSTRAINT_UNIQUE`,
-  `IOERR_READ`, `BUSY_TIMEOUT`), plus `SqliteResult.name()` and `SqliteResult.primary()`.
+- Constants for every SQLite extended result code on `SqliteResult` (e.g. `constraint_unique`,
+  `ioerr_read`, `busy_timeout`), plus `SqliteResult.name()` and `SqliteResult.primary()`.
 - `Rows.next()`, `Rows.raise_if_error()` and `Rows.reset()`, with matching methods on `MappedRows` and
   `TypedRows`.
-- `ValueRef.type_name()`, `ValueRef.data_type()`, `ValueRef.is_null()` and `ValueRef.unsafe_origin_cast()`.
+- `ValueRef.type_name()`, `ValueRef.data_type()` and `ValueRef.unsafe_origin_cast()`.
 - `DataType.code()`, `TextEncoding.code()`, `CheckpointMode.code()`, `UpdateOperation.code()` and
   `Limit.code()`.
 - `Statement` has a readable representation, e.g. `Statement(SELECT 1)`.
@@ -323,5 +357,5 @@ Requires Mojo 1.3.0.
 - Requires Mojo `>=1.1.0,<1.2.0`, and updated for the Mojo 1.1.0 standard library
   (`CStringSpan` is now `CStringSpan`).
 
-[0.7.0]: https://github.com/thatstoasty/slight/compare/v0.3.1...HEAD
+[0.8.0]: https://github.com/thatstoasty/slight/compare/v0.7.0...HEAD
 [0.3.1]: https://github.com/thatstoasty/slight/compare/v0.3.0...v0.3.1

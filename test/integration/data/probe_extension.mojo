@@ -7,11 +7,32 @@ from slight.vtab.series import load_module
 from std.ffi import c_int
 from std.sys.defines import is_defined
 
-from slight import Connection, Context
+from slight import AggregateState, Connection, Context
 
 
 def slight_version(ctx: Context) raises -> String:
     return version()
+
+
+def repeat(text: String, count: Int) -> String:
+    return text * count
+
+
+struct Product(AggregateState, Copyable):
+    comptime Result = Int
+    var value: Int
+
+    def __init__(out self):
+        self.value = 1
+
+    def step(mut self, x: Int):
+        self.value *= x
+
+    def inverse(mut self, x: Int):
+        self.value //= x
+
+    def finalize(self) -> Int:
+        return self.value
 
 
 def fail(ctx: Context) raises -> Int64:
@@ -65,6 +86,9 @@ def register(mut db: Connection) raises:
     db.create_scalar_function[slight_version](name + "_user_data", n_arg=0, user_data=name.copy())
     comptime if is_defined["FAIL_TO_REGISTER"]():
         raise Error("can't register ", name)
+    db.create_scalar_function[repeat](name + "_repeat")
+    db.create_aggregate_function[Product.step](name + "_product")
+    db.create_window_function[Product.step, Product.inverse](name + "_window_product")
     db.create_scalar_function[fail](name + "_fail", n_arg=0)
     db.create_scalar_function[query_length](name + "_count", n_arg=0)
     db.create_scalar_function[unavailable](name + "_unavailable", n_arg=0)

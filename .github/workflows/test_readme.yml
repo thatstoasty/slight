@@ -6,6 +6,7 @@ on:
     paths:
       - slight/**
       - README.md
+      - docs/**
       - pytest.ini
       - pixi.lock
       - pixi.toml
@@ -46,5 +47,5 @@ jobs:
           # mojo-pytest is only in the tests environment.
           environments: tests
 
-      - name: Run README examples
+      - name: Run README and docs examples
         run: pixi run readme_example_tests

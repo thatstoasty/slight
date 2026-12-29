@@ -25,14 +25,14 @@ struct Settings(Copyable, Defaultable):
 
 
 @fieldwise_init
-struct MoveOnly(Movable):
+struct MoveOnly:
     var x: Int
 
 
 def test_struct_round_trips() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE users (settings TEXT)")
-    var text = String('a "quoted" \\ theme \n é')
+    var text = 'a "quoted" \\ theme \n é'
     _ = db.execute("INSERT INTO users VALUES (?1)", (AsJSON(Settings(text, 14, ["x", "y"])),))
     assert_equal(db.one_column[String]("SELECT settings ->> 'theme' FROM users"), text)
 
@@ -63,7 +63,7 @@ def test_uses_emberjson_rules() raises:
     var db = Connection.open_in_memory()
     var flags: List[Bool] = [True, False]
     assert_equal(db.one_column[String](TYPED, (AsJSON(flags^),)), "text:[true,false]")
-    assert_equal(db.one_column[String](TYPED, (AsJSON(String("hi")),)), 'text:"hi"')
+    assert_equal(db.one_column[String](TYPED, (AsJSON("hi"),)), 'text:"hi"')
     assert_equal(db.one_column[String](TYPED, (AsJSON(5),)), "text:5")
 
 
@@ -78,7 +78,7 @@ def test_nested_in_a_collection() raises:
     var db = Connection.open_in_memory()
     var list: List[AsJSON[Point]] = [AsJSON(Point(1)), AsJSON(Point(2))]
     assert_equal(db.one_column[String](TYPED, (list^,)), 'text:[{"x":1},{"x":2}]')
-    assert_equal(db.one_column[String](TYPED, ((1, AsJSON(String("a"))),)), 'text:[1,"a"]')
+    assert_equal(db.one_column[String](TYPED, ((1, AsJSON("a")),)), 'text:[1,"a"]')
 
 
 @fieldwise_init

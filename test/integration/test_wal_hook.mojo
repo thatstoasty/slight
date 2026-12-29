@@ -112,7 +112,7 @@ def test_size_limit_needs_memdb() raises:
     with assert_raises(contains="SQLITE_NOTFOUND"):
         _ = plain.file().size_limit()
 
-    var db = Connection.open("/size_limit", vfs=String("memdb"))
+    var db = Connection.open("/size_limit", vfs="memdb")
     assert_true(db.file().size_limit() > 0)
     assert_equal(db.file().set_size_limit(16384), 16384)
     assert_equal(db.file().size_limit(), 16384)

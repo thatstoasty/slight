@@ -34,7 +34,7 @@ from std.memory.alloc import unsafe_alloc
 
 
 @fieldwise_init
-struct VTabBox[T: MoveDestructible](Movable):
+struct VTabBox[T: MoveDestructible]:
     """Extends sqlite3_vtab with user-provided virtual table state.
 
     The `_base` field MUST be the first field so that a `*sqlite3_vtab` can be
@@ -53,7 +53,7 @@ struct VTabBox[T: MoveDestructible](Movable):
 
 
 @fieldwise_init
-struct VTabCursorBox[C: MoveDestructible](Movable):
+struct VTabCursorBox[C: MoveDestructible]:
     """Extends sqlite3_vtab_cursor with user-provided cursor state.
 
     The `_base` field MUST be the first field so that a `*sqlite3_vtab_cursor`
@@ -77,7 +77,7 @@ struct VTabCursorBox[C: MoveDestructible](Movable):
 # TODO: We use this for now because we can't move a value out of a Tuple return.
 # So this is a workaround so we don't need to copy the vtab state when returning it from the connect callback.
 @fieldwise_init
-struct VTabConnectResult[T: MoveDestructible](Movable):
+struct VTabConnectResult[T: MoveDestructible]:
     """Return value of a VTabConnectFn callback.
 
     Parameters:
@@ -120,19 +120,19 @@ struct VTabConfig(Copyable, Equatable, TrivialRegisterPassable, Writable):
 
     var value: c_int
     """The underlying `sqlite3_vtab_config` option code."""
-    comptime CONSTRAINT_SUPPORT = Self(1)
+    comptime constraint_support = Self(1)
     """Equivalent to `SQLITE_VTAB_CONSTRAINT_SUPPORT`. Passing it to `VTabConnection.config()` turns
     constraint support on; use `VTabConnection.set_constraint_support()` to choose."""
-    comptime INNOCUOUS = Self(2)
+    comptime innocuous = Self(2)
     """Equivalent to `SQLITE_VTAB_INNOCUOUS`"""
-    comptime DIRECT_ONLY = Self(3)
+    comptime direct_only = Self(3)
     """Equivalent to `SQLITE_VTAB_DIRECTONLY`"""
-    comptime USES_ALL_SCHEMAS = Self(4)
+    comptime uses_all_schemas = Self(4)
     """Equivalent to `SQLITE_VTAB_USES_ALL_SCHEMAS`"""
 
 
 @fieldwise_init
-struct VTabConnection(Movable):
+struct VTabConnection:
     """Encapsulates the sqlite3_connection pointer passed to xConnect/xCreate."""
 
     var db: MutExternalPointer[sqlite3_connection]
@@ -141,7 +141,7 @@ struct VTabConnection(Movable):
     def config(mut self, config: VTabConfig) raises:
         """Configure various facets of the virtual table interface.
 
-        `VTabConfig.CONSTRAINT_SUPPORT` takes an on/off argument in SQLite; passing
+        `VTabConfig.constraint_support` takes an on/off argument in SQLite; passing
         it here turns constraint support on, like `set_constraint_support(True)`.
 
         Args:
@@ -150,7 +150,7 @@ struct VTabConnection(Movable):
         Raises:
             Error: If the underlying `sqlite3_vtab_config` call fails.
         """
-        if config == VTabConfig.CONSTRAINT_SUPPORT:
+        if config == VTabConfig.constraint_support:
             self.set_constraint_support(True)
             return
         var result = sqlite3_vtab_config(self.db, config.value)
@@ -173,7 +173,7 @@ struct VTabConnection(Movable):
             Error: If the underlying `sqlite3_vtab_config` call fails.
         """
         var result = sqlite3_vtab_config(
-            self.db, VTabConfig.CONSTRAINT_SUPPORT.value, c_int(1) if enabled else c_int(0)
+            self.db, VTabConfig.constraint_support.value, c_int(1) if enabled else c_int(0)
         )
         if result != SQLITE_OK:
             raise Error(t"sqlite3_vtab_config failed with code: {result}")

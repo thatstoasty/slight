@@ -15,7 +15,7 @@ from slight.error import (
 from slight.params import List, _assert_params, _bind_params
 from slight.raw_statement import RawStatement
 from slight.result import SqliteResult
-from slight.row import MappedRows, Rows, RowTransformFn, TypedRows
+from slight.row import MappedRows, Rows, RowTransformError, RowTransformFn, TypedRows
 from slight.sqlite3.types import FunctionUnavailableError
 from slight.sqlite_buffer import _sqlite_str_to_string
 from slight.trace import StatementStatus
@@ -165,7 +165,7 @@ def eq_ignore_ascii_case(a: ImmSpan[Byte, ...], b: ImmSpan[Byte, ...]) -> Bool:
     return i == n or _eq_chunk_ignore_ascii_case[16](a, b, n - 16)
 
 
-struct Statement[conn: MutOrigin](Movable):
+struct Statement[conn: MutOrigin]:
     """A prepared SQL statement that can be executed multiple times with different parameters.
 
     This struct wraps a SQLite prepared statement and provides methods for binding parameters,
@@ -304,9 +304,9 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If an error occurs during statement execution.
         """
         var r = self.stmt.step()
-        if r == SqliteResult.ROW:
+        if r == SqliteResult.row:
             return True
-        elif r == SqliteResult.DONE:
+        elif r == SqliteResult.done:
             return False
         else:
             raise self.connection[].decode_error(r)
@@ -340,10 +340,10 @@ struct Statement[conn: MutOrigin](Movable):
         var r = self.stmt.step()
         var rr = self.stmt.reset()
 
-        if r == SqliteResult.DONE:
+        if r == SqliteResult.done:
             self.connection[].raise_if_error(rr)
             return self.connection[].changes()
-        elif r == SqliteResult.ROW:
+        elif r == SqliteResult.row:
             raise ExecuteReturnedResultsError()
         else:
             raise self.connection[].decode_error(r)
@@ -471,8 +471,7 @@ struct Statement[conn: MutOrigin](Movable):
         comptime assert conforms_to(
             T, ToSQL
         ), t"`parameter` must conform to `ToSQL` trait. {reflect[T].name()} does not implement `ToSQL`."
-        var output = parameter.to_sql()
-        match output:
+        match parameter.to_sql():
             case .owned(owned):
                 # The value was computed by `to_sql` and owns its buffers. Binding
                 # is transient, so SQLite copies before `owned` is dropped here.
@@ -588,20 +587,31 @@ struct Statement[conn: MutOrigin](Movable):
         //,
         T: MoveDestructible,
     ](mut self, params: P = ()) raises BindError -> TypedRows[Self.conn, origin_of(self), T]:
-        """Executes the query and returns a mapped iterator that transforms each row.
+        """Executes the query and returns an iterator that converts each row to `T`.
 
-        This method applies a transformation function to each row returned by the query,
-        allowing you to convert database rows into custom types.
+        If `T` implements `FromSQL`, the query must return one column, which is converted to `T`. Otherwise `T` must be
+        a struct, and each field is read from the column with the same name, ignoring case. If the columns don't match
+        `T`, reading the first row raises a `RowTransformError`.
+
+        ```mojo
+        from slight import Connection
+
+        def main() raises:
+            var db = Connection.open_in_memory()
+            var stmt = db.prepare("SELECT 1 UNION ALL SELECT 2")
+            var numbers = stmt.query[Int]().collect()
+            print(len(numbers))  # 2
+        ```
 
         Parameters:
             P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
-            T: The type that each row will be transformed into.
+            T: The type to convert each row into: a type that implements `FromSQL`, or a struct whose fields do.
 
         Args:
             params: Parameters to bind to the statement. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
 
         Returns:
-            A MappedRows iterator that yields transformed values of type T.
+            A TypedRows iterator that yields values of type `T`.
 
         Raises:
             SqliteError: If any other error occurs during sqlite execution.
@@ -691,6 +701,57 @@ struct Statement[conn: MutOrigin](Movable):
         if rows._advance():
             raise QueryReturnedMoreThanOneRowError()
         return row^
+
+    def one_row[P: AnyType, //, T: MoveDestructible](mut self, params: P = ()) raises SlightError -> T:
+        """Executes a SQL query and returns its single row, converted to `T`.
+
+        If `T` implements `FromSQL`, the query must return one column, which is converted to `T`. Otherwise `T` must be
+        a struct, and each field is read from the column with the same name, as `query[T]()` does.
+
+        Parameters:
+            P: The type of the parameters to bind. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+            T: The type to convert the row into: a type that implements `FromSQL`, or a struct whose fields do.
+
+        Args:
+            params: The parameters to bind to the SQL query. Must conform to the `Params` trait (e.g., a tuple or a list) or be an iterable of `ToSQL` values.
+
+        Returns:
+            The single row returned by the query.
+
+        Raises:
+            QueryReturnedNoRowsError: Query returned no rows.
+            QueryReturnedMoreThanOneRowError: Query returned more than one row.
+            RowTransformError: If the columns don't match `T`.
+            ColumnConversionError: If a column's value can't be converted.
+            SqliteError: If any other error occurs during sqlite execution.
+            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
+        """
+        _assert_params[P]()
+        comptime if conforms_to(T, FromSQL):
+            var rows = self.query(params)
+            guard case .some(row) = rows.next() else:
+                raise QueryReturnedNoRowsError()
+
+            var column_count = Int(rows.stmt[].column_count())
+            if column_count != 1:
+                raise RowTransformError(
+                    t"Expected one column to convert to '{reflect[T].name()}', but the query returned {column_count}."
+                )
+
+            var value = row.get[T](0)
+            if rows._step():
+                raise QueryReturnedMoreThanOneRowError()
+            return value^
+        else:
+            var rows = self.query[T](params)
+            if not rows._advance():
+                raise QueryReturnedNoRowsError()
+
+            var value = rows._current()
+            if rows._advance():
+                raise QueryReturnedMoreThanOneRowError()
+
+            return value^
 
     def maybe_one_row[
         T: Movable, F: RowTransformFn[T], P: AnyType, //
@@ -978,9 +1039,9 @@ struct Statement[conn: MutOrigin](Movable):
             var conn = Connection.open_in_memory()
             var stmt = conn.prepare("SELECT 1")
             _ = stmt.step()
-            print(stmt.get_status(StatementStatus.VM_STEP))
+            print(stmt.get_status(StatementStatus.vm_step))
             # Read and clear, so the next measurement starts from zero.
-            _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
+            _ = stmt.get_status(StatementStatus.vm_step, reset=True)
         ```
 
         Args:

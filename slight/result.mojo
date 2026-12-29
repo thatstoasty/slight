@@ -123,234 +123,234 @@ struct SqliteResult(Equatable, Intable, TrivialRegisterPassable, Writable):
 
     var value: Int32
     """The underlying SQLite result code value."""
-    comptime OK = Self(SQLITE_OK)
+    comptime ok = Self(SQLITE_OK)
     """A successful result."""
-    comptime ERROR = Self(SQLITE_ERROR)
+    comptime error = Self(SQLITE_ERROR)
     """A generic error."""
-    comptime INTERNAL = Self(SQLITE_INTERNAL)
+    comptime internal = Self(SQLITE_INTERNAL)
     """Internal logic error in SQLite."""
-    comptime PERM = Self(SQLITE_PERM)
+    comptime perm = Self(SQLITE_PERM)
     """Access permission denied."""
-    comptime ABORT = Self(SQLITE_ABORT)
+    comptime abort = Self(SQLITE_ABORT)
     """Callback routine requested an abort."""
-    comptime BUSY = Self(SQLITE_BUSY)
+    comptime busy = Self(SQLITE_BUSY)
     """The database file is locked."""
-    comptime LOCKED = Self(SQLITE_LOCKED)
+    comptime locked = Self(SQLITE_LOCKED)
     """A table in the database is locked."""
-    comptime NO_MEM = Self(SQLITE_NOMEM)
+    comptime no_mem = Self(SQLITE_NOMEM)
     """A malloc() failed."""
-    comptime READ_ONLY = Self(SQLITE_READONLY)
+    comptime read_only = Self(SQLITE_READONLY)
     """Attempt to write a readonly database."""
-    comptime INTERRUPT = Self(SQLITE_INTERRUPT)
+    comptime interrupt = Self(SQLITE_INTERRUPT)
     """Operation terminated by sqlite3_interrupt()."""
-    comptime IO_ERROR = Self(SQLITE_IOERR)
+    comptime io_error = Self(SQLITE_IOERR)
     """Some kind of disk I/O error occurred."""
-    comptime CORRUPT = Self(SQLITE_CORRUPT)
+    comptime corrupt = Self(SQLITE_CORRUPT)
     """The database disk image is malformed."""
-    comptime NOT_FOUND = Self(SQLITE_NOTFOUND)
+    comptime not_found = Self(SQLITE_NOTFOUND)
     """Unknown opcode in sqlite3_file_control()."""
-    comptime FULL = Self(SQLITE_FULL)
+    comptime full = Self(SQLITE_FULL)
     """Insertion failed because database is full."""
-    comptime CANT_OPEN = Self(SQLITE_CANTOPEN)
+    comptime cant_open = Self(SQLITE_CANTOPEN)
     """Unable to open the database file."""
-    comptime PROTOCOL = Self(SQLITE_PROTOCOL)
+    comptime protocol = Self(SQLITE_PROTOCOL)
     """Database lock protocol error."""
-    comptime EMPTY = Self(SQLITE_EMPTY)
+    comptime empty = Self(SQLITE_EMPTY)
     """Database is empty."""
-    comptime SCHEMA = Self(SQLITE_SCHEMA)
+    comptime schema = Self(SQLITE_SCHEMA)
     """The database schema changed."""
-    comptime TOO_BIG = Self(SQLITE_TOOBIG)
+    comptime too_big = Self(SQLITE_TOOBIG)
     """String or BLOB exceeds size limit."""
-    comptime CONSTRAINT = Self(SQLITE_CONSTRAINT)
+    comptime constraint = Self(SQLITE_CONSTRAINT)
     """A constraint violation occurred."""
-    comptime MISMATCH = Self(SQLITE_MISMATCH)
+    comptime mismatch = Self(SQLITE_MISMATCH)
     """Data type mismatch."""
-    comptime MISUSE = Self(SQLITE_MISUSE)
+    comptime misuse = Self(SQLITE_MISUSE)
     """Library used incorrectly."""
-    comptime NOLFS = Self(SQLITE_NOLFS)
+    comptime nolfs = Self(SQLITE_NOLFS)
     """Large file support is disabled."""
-    comptime AUTH = Self(SQLITE_AUTH)
+    comptime auth = Self(SQLITE_AUTH)
     """Authorization denied."""
-    comptime FORMAT = Self(SQLITE_FORMAT)
+    comptime format = Self(SQLITE_FORMAT)
     """Not used."""
-    comptime RANGE = Self(SQLITE_RANGE)
+    comptime range = Self(SQLITE_RANGE)
     """2nd parameter to sqlite3_bind out of range."""
-    comptime NOT_A_DB = Self(SQLITE_NOTADB)
+    comptime not_a_db = Self(SQLITE_NOTADB)
     """File opened that is not a database file."""
-    comptime NOTICE = Self(SQLITE_NOTICE)
+    comptime notice = Self(SQLITE_NOTICE)
     """Notifications from sqlite3_log()."""
-    comptime WARNING = Self(SQLITE_WARNING)
+    comptime warning = Self(SQLITE_WARNING)
     """The function sqlite3_step() has another row ready."""
-    comptime ROW = Self(SQLITE_ROW)
+    comptime row = Self(SQLITE_ROW)
     """The function sqlite3_step() has finished executing."""
-    comptime DONE = Self(SQLITE_DONE)
+    comptime done = Self(SQLITE_DONE)
     """A result code indicating that the function sqlite3_step() has finished executing."""
-    comptime LOCKED_SHAREDCACHE = Self(SQLITE_LOCKED_SHAREDCACHE)
+    comptime locked_sharedcache = Self(SQLITE_LOCKED_SHAREDCACHE)
     """A table in the database is locked (shared cache)."""
 
     # Extended result codes. SQLite API calls return primary codes, but `Connection.extended_error_code()`
     # reports the extended code of the connection's most recent error. Generated from sqlite3.h.
-    comptime ERROR_MISSING_COLLSEQ = Self(SQLITE_ERROR_MISSING_COLLSEQ)
+    comptime error_missing_collseq = Self(SQLITE_ERROR_MISSING_COLLSEQ)
     """`SQLITE_ERROR_MISSING_COLLSEQ` (257)."""
-    comptime ERROR_RETRY = Self(SQLITE_ERROR_RETRY)
+    comptime error_retry = Self(SQLITE_ERROR_RETRY)
     """`SQLITE_ERROR_RETRY` (513)."""
-    comptime ERROR_SNAPSHOT = Self(SQLITE_ERROR_SNAPSHOT)
+    comptime error_snapshot = Self(SQLITE_ERROR_SNAPSHOT)
     """`SQLITE_ERROR_SNAPSHOT` (769)."""
-    comptime ERROR_RESERVESIZE = Self(SQLITE_ERROR_RESERVESIZE)
+    comptime error_reservesize = Self(SQLITE_ERROR_RESERVESIZE)
     """`SQLITE_ERROR_RESERVESIZE` (1025)."""
-    comptime ERROR_KEY = Self(SQLITE_ERROR_KEY)
+    comptime error_key = Self(SQLITE_ERROR_KEY)
     """`SQLITE_ERROR_KEY` (1281)."""
-    comptime ERROR_UNABLE = Self(SQLITE_ERROR_UNABLE)
+    comptime error_unable = Self(SQLITE_ERROR_UNABLE)
     """`SQLITE_ERROR_UNABLE` (1537)."""
-    comptime IOERR_READ = Self(SQLITE_IOERR_READ)
+    comptime ioerr_read = Self(SQLITE_IOERR_READ)
     """`SQLITE_IOERR_READ` (266)."""
-    comptime IOERR_SHORT_READ = Self(SQLITE_IOERR_SHORT_READ)
+    comptime ioerr_short_read = Self(SQLITE_IOERR_SHORT_READ)
     """`SQLITE_IOERR_SHORT_READ` (522)."""
-    comptime IOERR_WRITE = Self(SQLITE_IOERR_WRITE)
+    comptime ioerr_write = Self(SQLITE_IOERR_WRITE)
     """`SQLITE_IOERR_WRITE` (778)."""
-    comptime IOERR_FSYNC = Self(SQLITE_IOERR_FSYNC)
+    comptime ioerr_fsync = Self(SQLITE_IOERR_FSYNC)
     """`SQLITE_IOERR_FSYNC` (1034)."""
-    comptime IOERR_DIR_FSYNC = Self(SQLITE_IOERR_DIR_FSYNC)
+    comptime ioerr_dir_fsync = Self(SQLITE_IOERR_DIR_FSYNC)
     """`SQLITE_IOERR_DIR_FSYNC` (1290)."""
-    comptime IOERR_TRUNCATE = Self(SQLITE_IOERR_TRUNCATE)
+    comptime ioerr_truncate = Self(SQLITE_IOERR_TRUNCATE)
     """`SQLITE_IOERR_TRUNCATE` (1546)."""
-    comptime IOERR_FSTAT = Self(SQLITE_IOERR_FSTAT)
+    comptime ioerr_fstat = Self(SQLITE_IOERR_FSTAT)
     """`SQLITE_IOERR_FSTAT` (1802)."""
-    comptime IOERR_UNLOCK = Self(SQLITE_IOERR_UNLOCK)
+    comptime ioerr_unlock = Self(SQLITE_IOERR_UNLOCK)
     """`SQLITE_IOERR_UNLOCK` (2058)."""
-    comptime IOERR_RDLOCK = Self(SQLITE_IOERR_RDLOCK)
+    comptime ioerr_rdlock = Self(SQLITE_IOERR_RDLOCK)
     """`SQLITE_IOERR_RDLOCK` (2314)."""
-    comptime IOERR_DELETE = Self(SQLITE_IOERR_DELETE)
+    comptime ioerr_delete = Self(SQLITE_IOERR_DELETE)
     """`SQLITE_IOERR_DELETE` (2570)."""
-    comptime IOERR_BLOCKED = Self(SQLITE_IOERR_BLOCKED)
+    comptime ioerr_blocked = Self(SQLITE_IOERR_BLOCKED)
     """`SQLITE_IOERR_BLOCKED` (2826)."""
-    comptime IOERR_NOMEM = Self(SQLITE_IOERR_NOMEM)
+    comptime ioerr_nomem = Self(SQLITE_IOERR_NOMEM)
     """`SQLITE_IOERR_NOMEM` (3082)."""
-    comptime IOERR_ACCESS = Self(SQLITE_IOERR_ACCESS)
+    comptime ioerr_access = Self(SQLITE_IOERR_ACCESS)
     """`SQLITE_IOERR_ACCESS` (3338)."""
-    comptime IOERR_CHECKRESERVEDLOCK = Self(SQLITE_IOERR_CHECKRESERVEDLOCK)
+    comptime ioerr_checkreservedlock = Self(SQLITE_IOERR_CHECKRESERVEDLOCK)
     """`SQLITE_IOERR_CHECKRESERVEDLOCK` (3594)."""
-    comptime IOERR_LOCK = Self(SQLITE_IOERR_LOCK)
+    comptime ioerr_lock = Self(SQLITE_IOERR_LOCK)
     """`SQLITE_IOERR_LOCK` (3850)."""
-    comptime IOERR_CLOSE = Self(SQLITE_IOERR_CLOSE)
+    comptime ioerr_close = Self(SQLITE_IOERR_CLOSE)
     """`SQLITE_IOERR_CLOSE` (4106)."""
-    comptime IOERR_DIR_CLOSE = Self(SQLITE_IOERR_DIR_CLOSE)
+    comptime ioerr_dir_close = Self(SQLITE_IOERR_DIR_CLOSE)
     """`SQLITE_IOERR_DIR_CLOSE` (4362)."""
-    comptime IOERR_SHMOPEN = Self(SQLITE_IOERR_SHMOPEN)
+    comptime ioerr_shmopen = Self(SQLITE_IOERR_SHMOPEN)
     """`SQLITE_IOERR_SHMOPEN` (4618)."""
-    comptime IOERR_SHMSIZE = Self(SQLITE_IOERR_SHMSIZE)
+    comptime ioerr_shmsize = Self(SQLITE_IOERR_SHMSIZE)
     """`SQLITE_IOERR_SHMSIZE` (4874)."""
-    comptime IOERR_SHMLOCK = Self(SQLITE_IOERR_SHMLOCK)
+    comptime ioerr_shmlock = Self(SQLITE_IOERR_SHMLOCK)
     """`SQLITE_IOERR_SHMLOCK` (5130)."""
-    comptime IOERR_SHMMAP = Self(SQLITE_IOERR_SHMMAP)
+    comptime ioerr_shmmap = Self(SQLITE_IOERR_SHMMAP)
     """`SQLITE_IOERR_SHMMAP` (5386)."""
-    comptime IOERR_SEEK = Self(SQLITE_IOERR_SEEK)
+    comptime ioerr_seek = Self(SQLITE_IOERR_SEEK)
     """`SQLITE_IOERR_SEEK` (5642)."""
-    comptime IOERR_DELETE_NOENT = Self(SQLITE_IOERR_DELETE_NOENT)
+    comptime ioerr_delete_noent = Self(SQLITE_IOERR_DELETE_NOENT)
     """`SQLITE_IOERR_DELETE_NOENT` (5898)."""
-    comptime IOERR_MMAP = Self(SQLITE_IOERR_MMAP)
+    comptime ioerr_mmap = Self(SQLITE_IOERR_MMAP)
     """`SQLITE_IOERR_MMAP` (6154)."""
-    comptime IOERR_GETTEMPPATH = Self(SQLITE_IOERR_GETTEMPPATH)
+    comptime ioerr_gettemppath = Self(SQLITE_IOERR_GETTEMPPATH)
     """`SQLITE_IOERR_GETTEMPPATH` (6410)."""
-    comptime IOERR_CONVPATH = Self(SQLITE_IOERR_CONVPATH)
+    comptime ioerr_convpath = Self(SQLITE_IOERR_CONVPATH)
     """`SQLITE_IOERR_CONVPATH` (6666)."""
-    comptime IOERR_VNODE = Self(SQLITE_IOERR_VNODE)
+    comptime ioerr_vnode = Self(SQLITE_IOERR_VNODE)
     """`SQLITE_IOERR_VNODE` (6922)."""
-    comptime IOERR_AUTH = Self(SQLITE_IOERR_AUTH)
+    comptime ioerr_auth = Self(SQLITE_IOERR_AUTH)
     """`SQLITE_IOERR_AUTH` (7178)."""
-    comptime IOERR_BEGIN_ATOMIC = Self(SQLITE_IOERR_BEGIN_ATOMIC)
+    comptime ioerr_begin_atomic = Self(SQLITE_IOERR_BEGIN_ATOMIC)
     """`SQLITE_IOERR_BEGIN_ATOMIC` (7434)."""
-    comptime IOERR_COMMIT_ATOMIC = Self(SQLITE_IOERR_COMMIT_ATOMIC)
+    comptime ioerr_commit_atomic = Self(SQLITE_IOERR_COMMIT_ATOMIC)
     """`SQLITE_IOERR_COMMIT_ATOMIC` (7690)."""
-    comptime IOERR_ROLLBACK_ATOMIC = Self(SQLITE_IOERR_ROLLBACK_ATOMIC)
+    comptime ioerr_rollback_atomic = Self(SQLITE_IOERR_ROLLBACK_ATOMIC)
     """`SQLITE_IOERR_ROLLBACK_ATOMIC` (7946)."""
-    comptime IOERR_DATA = Self(SQLITE_IOERR_DATA)
+    comptime ioerr_data = Self(SQLITE_IOERR_DATA)
     """`SQLITE_IOERR_DATA` (8202)."""
-    comptime IOERR_CORRUPTFS = Self(SQLITE_IOERR_CORRUPTFS)
+    comptime ioerr_corruptfs = Self(SQLITE_IOERR_CORRUPTFS)
     """`SQLITE_IOERR_CORRUPTFS` (8458)."""
-    comptime IOERR_IN_PAGE = Self(SQLITE_IOERR_IN_PAGE)
+    comptime ioerr_in_page = Self(SQLITE_IOERR_IN_PAGE)
     """`SQLITE_IOERR_IN_PAGE` (8714)."""
-    comptime IOERR_BADKEY = Self(SQLITE_IOERR_BADKEY)
+    comptime ioerr_badkey = Self(SQLITE_IOERR_BADKEY)
     """`SQLITE_IOERR_BADKEY` (8970)."""
-    comptime IOERR_CODEC = Self(SQLITE_IOERR_CODEC)
+    comptime ioerr_codec = Self(SQLITE_IOERR_CODEC)
     """`SQLITE_IOERR_CODEC` (9226)."""
-    comptime LOCKED_VTAB = Self(SQLITE_LOCKED_VTAB)
+    comptime locked_vtab = Self(SQLITE_LOCKED_VTAB)
     """`SQLITE_LOCKED_VTAB` (518)."""
-    comptime BUSY_RECOVERY = Self(SQLITE_BUSY_RECOVERY)
+    comptime busy_recovery = Self(SQLITE_BUSY_RECOVERY)
     """`SQLITE_BUSY_RECOVERY` (261)."""
-    comptime BUSY_SNAPSHOT = Self(SQLITE_BUSY_SNAPSHOT)
+    comptime busy_snapshot = Self(SQLITE_BUSY_SNAPSHOT)
     """`SQLITE_BUSY_SNAPSHOT` (517)."""
-    comptime BUSY_TIMEOUT = Self(SQLITE_BUSY_TIMEOUT)
+    comptime busy_timeout = Self(SQLITE_BUSY_TIMEOUT)
     """`SQLITE_BUSY_TIMEOUT` (773)."""
-    comptime CANTOPEN_NOTEMPDIR = Self(SQLITE_CANTOPEN_NOTEMPDIR)
+    comptime cantopen_notempdir = Self(SQLITE_CANTOPEN_NOTEMPDIR)
     """`SQLITE_CANTOPEN_NOTEMPDIR` (270)."""
-    comptime CANTOPEN_ISDIR = Self(SQLITE_CANTOPEN_ISDIR)
+    comptime cantopen_isdir = Self(SQLITE_CANTOPEN_ISDIR)
     """`SQLITE_CANTOPEN_ISDIR` (526)."""
-    comptime CANTOPEN_FULLPATH = Self(SQLITE_CANTOPEN_FULLPATH)
+    comptime cantopen_fullpath = Self(SQLITE_CANTOPEN_FULLPATH)
     """`SQLITE_CANTOPEN_FULLPATH` (782)."""
-    comptime CANTOPEN_CONVPATH = Self(SQLITE_CANTOPEN_CONVPATH)
+    comptime cantopen_convpath = Self(SQLITE_CANTOPEN_CONVPATH)
     """`SQLITE_CANTOPEN_CONVPATH` (1038)."""
-    comptime CANTOPEN_DIRTYWAL = Self(SQLITE_CANTOPEN_DIRTYWAL)
+    comptime cantopen_dirtywal = Self(SQLITE_CANTOPEN_DIRTYWAL)
     """`SQLITE_CANTOPEN_DIRTYWAL` (1294)."""
-    comptime CANTOPEN_SYMLINK = Self(SQLITE_CANTOPEN_SYMLINK)
+    comptime cantopen_symlink = Self(SQLITE_CANTOPEN_SYMLINK)
     """`SQLITE_CANTOPEN_SYMLINK` (1550)."""
-    comptime CORRUPT_VTAB = Self(SQLITE_CORRUPT_VTAB)
+    comptime corrupt_vtab = Self(SQLITE_CORRUPT_VTAB)
     """`SQLITE_CORRUPT_VTAB` (267)."""
-    comptime CORRUPT_SEQUENCE = Self(SQLITE_CORRUPT_SEQUENCE)
+    comptime corrupt_sequence = Self(SQLITE_CORRUPT_SEQUENCE)
     """`SQLITE_CORRUPT_SEQUENCE` (523)."""
-    comptime CORRUPT_INDEX = Self(SQLITE_CORRUPT_INDEX)
+    comptime corrupt_index = Self(SQLITE_CORRUPT_INDEX)
     """`SQLITE_CORRUPT_INDEX` (779)."""
-    comptime READONLY_RECOVERY = Self(SQLITE_READONLY_RECOVERY)
+    comptime readonly_recovery = Self(SQLITE_READONLY_RECOVERY)
     """`SQLITE_READONLY_RECOVERY` (264)."""
-    comptime READONLY_CANTLOCK = Self(SQLITE_READONLY_CANTLOCK)
+    comptime readonly_cantlock = Self(SQLITE_READONLY_CANTLOCK)
     """`SQLITE_READONLY_CANTLOCK` (520)."""
-    comptime READONLY_ROLLBACK = Self(SQLITE_READONLY_ROLLBACK)
+    comptime readonly_rollback = Self(SQLITE_READONLY_ROLLBACK)
     """`SQLITE_READONLY_ROLLBACK` (776)."""
-    comptime READONLY_DBMOVED = Self(SQLITE_READONLY_DBMOVED)
+    comptime readonly_dbmoved = Self(SQLITE_READONLY_DBMOVED)
     """`SQLITE_READONLY_DBMOVED` (1032)."""
-    comptime READONLY_CANTINIT = Self(SQLITE_READONLY_CANTINIT)
+    comptime readonly_cantinit = Self(SQLITE_READONLY_CANTINIT)
     """`SQLITE_READONLY_CANTINIT` (1288)."""
-    comptime READONLY_DIRECTORY = Self(SQLITE_READONLY_DIRECTORY)
+    comptime readonly_directory = Self(SQLITE_READONLY_DIRECTORY)
     """`SQLITE_READONLY_DIRECTORY` (1544)."""
-    comptime ABORT_ROLLBACK = Self(SQLITE_ABORT_ROLLBACK)
+    comptime abort_rollback = Self(SQLITE_ABORT_ROLLBACK)
     """`SQLITE_ABORT_ROLLBACK` (516)."""
-    comptime CONSTRAINT_CHECK = Self(SQLITE_CONSTRAINT_CHECK)
+    comptime constraint_check = Self(SQLITE_CONSTRAINT_CHECK)
     """`SQLITE_CONSTRAINT_CHECK` (275)."""
-    comptime CONSTRAINT_COMMITHOOK = Self(SQLITE_CONSTRAINT_COMMITHOOK)
+    comptime constraint_commithook = Self(SQLITE_CONSTRAINT_COMMITHOOK)
     """`SQLITE_CONSTRAINT_COMMITHOOK` (531)."""
-    comptime CONSTRAINT_FOREIGNKEY = Self(SQLITE_CONSTRAINT_FOREIGNKEY)
+    comptime constraint_foreignkey = Self(SQLITE_CONSTRAINT_FOREIGNKEY)
     """`SQLITE_CONSTRAINT_FOREIGNKEY` (787)."""
-    comptime CONSTRAINT_FUNCTION = Self(SQLITE_CONSTRAINT_FUNCTION)
+    comptime constraint_function = Self(SQLITE_CONSTRAINT_FUNCTION)
     """`SQLITE_CONSTRAINT_FUNCTION` (1043)."""
-    comptime CONSTRAINT_NOTNULL = Self(SQLITE_CONSTRAINT_NOTNULL)
+    comptime constraint_notnull = Self(SQLITE_CONSTRAINT_NOTNULL)
     """`SQLITE_CONSTRAINT_NOTNULL` (1299)."""
-    comptime CONSTRAINT_PRIMARYKEY = Self(SQLITE_CONSTRAINT_PRIMARYKEY)
+    comptime constraint_primarykey = Self(SQLITE_CONSTRAINT_PRIMARYKEY)
     """`SQLITE_CONSTRAINT_PRIMARYKEY` (1555)."""
-    comptime CONSTRAINT_TRIGGER = Self(SQLITE_CONSTRAINT_TRIGGER)
+    comptime constraint_trigger = Self(SQLITE_CONSTRAINT_TRIGGER)
     """`SQLITE_CONSTRAINT_TRIGGER` (1811)."""
-    comptime CONSTRAINT_UNIQUE = Self(SQLITE_CONSTRAINT_UNIQUE)
+    comptime constraint_unique = Self(SQLITE_CONSTRAINT_UNIQUE)
     """`SQLITE_CONSTRAINT_UNIQUE` (2067)."""
-    comptime CONSTRAINT_VTAB = Self(SQLITE_CONSTRAINT_VTAB)
+    comptime constraint_vtab = Self(SQLITE_CONSTRAINT_VTAB)
     """`SQLITE_CONSTRAINT_VTAB` (2323)."""
-    comptime CONSTRAINT_ROWID = Self(SQLITE_CONSTRAINT_ROWID)
+    comptime constraint_rowid = Self(SQLITE_CONSTRAINT_ROWID)
     """`SQLITE_CONSTRAINT_ROWID` (2579)."""
-    comptime CONSTRAINT_PINNED = Self(SQLITE_CONSTRAINT_PINNED)
+    comptime constraint_pinned = Self(SQLITE_CONSTRAINT_PINNED)
     """`SQLITE_CONSTRAINT_PINNED` (2835)."""
-    comptime CONSTRAINT_DATATYPE = Self(SQLITE_CONSTRAINT_DATATYPE)
+    comptime constraint_datatype = Self(SQLITE_CONSTRAINT_DATATYPE)
     """`SQLITE_CONSTRAINT_DATATYPE` (3091)."""
-    comptime NOTICE_RECOVER_WAL = Self(SQLITE_NOTICE_RECOVER_WAL)
+    comptime notice_recover_wal = Self(SQLITE_NOTICE_RECOVER_WAL)
     """`SQLITE_NOTICE_RECOVER_WAL` (283)."""
-    comptime NOTICE_RECOVER_ROLLBACK = Self(SQLITE_NOTICE_RECOVER_ROLLBACK)
+    comptime notice_recover_rollback = Self(SQLITE_NOTICE_RECOVER_ROLLBACK)
     """`SQLITE_NOTICE_RECOVER_ROLLBACK` (539)."""
-    comptime NOTICE_RBU = Self(SQLITE_NOTICE_RBU)
+    comptime notice_rbu = Self(SQLITE_NOTICE_RBU)
     """`SQLITE_NOTICE_RBU` (795)."""
-    comptime WARNING_AUTOINDEX = Self(SQLITE_WARNING_AUTOINDEX)
+    comptime warning_autoindex = Self(SQLITE_WARNING_AUTOINDEX)
     """`SQLITE_WARNING_AUTOINDEX` (284)."""
-    comptime AUTH_USER = Self(SQLITE_AUTH_USER)
+    comptime auth_user = Self(SQLITE_AUTH_USER)
     """`SQLITE_AUTH_USER` (279)."""
-    comptime OK_LOAD_PERMANENTLY = Self(SQLITE_OK_LOAD_PERMANENTLY)
+    comptime ok_load_permanently = Self(SQLITE_OK_LOAD_PERMANENTLY)
     """`SQLITE_OK_LOAD_PERMANENTLY` (256)."""
-    comptime OK_SYMLINK = Self(SQLITE_OK_SYMLINK)
+    comptime ok_symlink = Self(SQLITE_OK_SYMLINK)
     """`SQLITE_OK_SYMLINK` (512)."""
 
     @implicit

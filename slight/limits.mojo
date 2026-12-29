@@ -58,6 +58,21 @@ enum Limit(ImplicitlyCopyable, Writable):
     """The maximum number of auxiliary worker threads that a single prepared
     statement may start."""
 
+    case parser_depth
+    """The maximum depth of the LALR(1) parser stack used to parse SQL. SQLite treats
+    anything below 50 as 50."""
+
+    case schema
+    """The maximum number of objects (tables, indexes, triggers and views) in the
+    schema."""
+
+    case trigger_steps
+    """The maximum number of SQL statements in a single trigger."""
+
+    case ctes
+    """The maximum number of common table expressions in a single SQL statement, or 0
+    for no limit."""
+
     def code(self) -> Int32:
         """Returns the raw `SQLITE_LIMIT_*` code.
 
@@ -89,6 +104,14 @@ enum Limit(ImplicitlyCopyable, Writable):
                 return 10
             case .worker_threads:
                 return 11
+            case .parser_depth:
+                return 12
+            case .schema:
+                return 13
+            case .trigger_steps:
+                return 14
+            case .ctes:
+                return 15
 
     def write_to(self, mut writer: Some[Writer]):
         """Write a human-readable representation.
@@ -121,3 +144,11 @@ enum Limit(ImplicitlyCopyable, Writable):
                 writer.write("SQLITE_LIMIT_TRIGGER_DEPTH")
             case .worker_threads:
                 writer.write("SQLITE_LIMIT_WORKER_THREADS")
+            case .parser_depth:
+                writer.write("SQLITE_LIMIT_PARSER_DEPTH")
+            case .schema:
+                writer.write("SQLITE_LIMIT_SCHEMA")
+            case .trigger_steps:
+                writer.write("SQLITE_LIMIT_TRIGGER_STEPS")
+            case .ctes:
+                writer.write("SQLITE_LIMIT_CTES")

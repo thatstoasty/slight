@@ -12,10 +12,10 @@ from std.testing import TestSuite, assert_equal, assert_false, assert_true
 # Verifies each TraceEventCodes variant has the expected bitmask value.
 # ===----------------------------------------------------------------------=== #
 def test_trace_event_codes_values() raises:
-    assert_equal(Int(TraceEventCodes.STMT.value), 0x01)
-    assert_equal(Int(TraceEventCodes.PROFILE.value), 0x02)
-    assert_equal(Int(TraceEventCodes.ROW.value), 0x04)
-    assert_equal(Int(TraceEventCodes.CLOSE.value), 0x08)
+    assert_equal(Int(TraceEventCodes.stmt.value), 0x01)
+    assert_equal(Int(TraceEventCodes.profile.value), 0x02)
+    assert_equal(Int(TraceEventCodes.row.value), 0x04)
+    assert_equal(Int(TraceEventCodes.close.value), 0x08)
     assert_equal(Int(TraceEventCodes.all().value), 0x0F)
     assert_equal(Int(TraceEventCodes.empty().value), 0)
 
@@ -26,29 +26,29 @@ def test_trace_event_codes_values() raises:
 # Tests bitwise operations and containment for TraceEventCodes.
 # ===----------------------------------------------------------------------=== #
 def test_trace_event_codes_ops() raises:
-    var combined = TraceEventCodes.STMT | TraceEventCodes.PROFILE
+    var combined = TraceEventCodes.stmt | TraceEventCodes.profile
     assert_equal(Int(combined.value), 0x03)
 
     # Containment
-    assert_true(TraceEventCodes.STMT in combined)
-    assert_true(TraceEventCodes.PROFILE in combined)
-    assert_false(TraceEventCodes.ROW in combined)
-    assert_false(TraceEventCodes.CLOSE in combined)
+    assert_true(TraceEventCodes.stmt in combined)
+    assert_true(TraceEventCodes.profile in combined)
+    assert_false(TraceEventCodes.row in combined)
+    assert_false(TraceEventCodes.close in combined)
 
     # AND
-    var intersection = combined & TraceEventCodes.STMT
+    var intersection = combined & TraceEventCodes.stmt
     assert_equal(Int(intersection.value), 0x01)
 
     # all() contains every code
     var all_codes = TraceEventCodes.all()
-    assert_true(TraceEventCodes.STMT in all_codes)
-    assert_true(TraceEventCodes.PROFILE in all_codes)
-    assert_true(TraceEventCodes.ROW in all_codes)
-    assert_true(TraceEventCodes.CLOSE in all_codes)
+    assert_true(TraceEventCodes.stmt in all_codes)
+    assert_true(TraceEventCodes.profile in all_codes)
+    assert_true(TraceEventCodes.row in all_codes)
+    assert_true(TraceEventCodes.close in all_codes)
 
     # Equality
-    assert_true(TraceEventCodes.STMT == TraceEventCodes.STMT)
-    assert_true(TraceEventCodes.STMT != TraceEventCodes.PROFILE)
+    assert_true(TraceEventCodes.stmt == TraceEventCodes.stmt)
+    assert_true(TraceEventCodes.stmt != TraceEventCodes.profile)
 
 
 # ===----------------------------------------------------------------------=== #
@@ -57,15 +57,15 @@ def test_trace_event_codes_ops() raises:
 # Verifies each StatementStatus variant has the expected integer value.
 # ===----------------------------------------------------------------------=== #
 def test_statement_status_values() raises:
-    assert_equal(Int(StatementStatus.FULLSCAN_STEP.value), 1)
-    assert_equal(Int(StatementStatus.SORT.value), 2)
-    assert_equal(Int(StatementStatus.AUTOINDEX.value), 3)
-    assert_equal(Int(StatementStatus.VM_STEP.value), 4)
-    assert_equal(Int(StatementStatus.REPREPARE.value), 5)
-    assert_equal(Int(StatementStatus.RUN.value), 6)
-    assert_equal(Int(StatementStatus.FILTER_MISS.value), 7)
-    assert_equal(Int(StatementStatus.FILTER_HIT.value), 8)
-    assert_equal(Int(StatementStatus.MEMUSED.value), 99)
+    assert_equal(Int(StatementStatus.full_scan_step.code()), 1)
+    assert_equal(Int(StatementStatus.sort.code()), 2)
+    assert_equal(Int(StatementStatus.auto_index.code()), 3)
+    assert_equal(Int(StatementStatus.vm_step.code()), 4)
+    assert_equal(Int(StatementStatus.reprepare.code()), 5)
+    assert_equal(Int(StatementStatus.run.code()), 6)
+    assert_equal(Int(StatementStatus.filter_miss.code()), 7)
+    assert_equal(Int(StatementStatus.filter_hit.code()), 8)
+    assert_equal(Int(StatementStatus.mem_used.code()), 99)
 
 
 # ===----------------------------------------------------------------------=== #
@@ -86,7 +86,7 @@ def _trace_stmt_callback(event: TraceEvent) -> NoneType:
     elif event.is_profile():
         var ns = event.duration_ns()
         debug_assert(ns >= 0, "duration must be non-negative")
-        var sort_count = event.get_status(StatementStatus.SORT)
+        var sort_count = event.get_status(StatementStatus.sort)
         debug_assert(sort_count >= 0, "sort count must be non-negative")
     elif event.is_row():
         var sql = event.stmt_sql()
@@ -101,7 +101,7 @@ def _trace_stmt_callback(event: TraceEvent) -> NoneType:
 
 def test_trace_v2_stmt() raises:
     var db = Connection.open_in_memory()
-    db.register_trace_function(TraceEventCodes.STMT | TraceEventCodes.PROFILE, _trace_stmt_callback)
+    db.register_trace_function(TraceEventCodes.stmt | TraceEventCodes.profile, _trace_stmt_callback)
 
     # Execute some SQL to trigger STMT and PROFILE events
     db.execute_batch("CREATE TABLE t1 (id INTEGER PRIMARY KEY, name TEXT)")

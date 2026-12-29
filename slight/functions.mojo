@@ -3,15 +3,18 @@ from slight.context import Context
 from slight.sqlite3.context import sqlite3_context
 from slight.sqlite3.types import MutExternalPointer
 from slight.sqlite3.value import sqlite3_value
+from slight.types.from_sql import FromSQL, _ReadsNull
 from slight.types.to_sql import ToSQL, ToSQLOutput
+from slight.types.value_ref import ValueRef
 from slight.util import CopyDestructible, MoveDestructible
+from std.builtin.rebind import downcast
 from std.ffi import c_int
 from std.memory.alloc import unsafe_alloc
 from std.sys import size_of
 
 
 @fieldwise_init
-struct FunctionFlags(TrivialRegisterPassable, Writable):
+struct FunctionFlags(Equatable, TrivialRegisterPassable, Writable):
     """Function Flags for `sqlite3_create_function`.
 
     See [sqlite3_create_function](https://sqlite.org/c3ref/create_function.html)
@@ -21,25 +24,25 @@ struct FunctionFlags(TrivialRegisterPassable, Writable):
     var value: Int32
     """The integer value of the flags."""
 
-    comptime UTF8 = Self(1)
+    comptime utf8 = Self(1)
     """Specifies UTF-8 as the text encoding this SQL function prefers for its parameters."""
-    comptime UTF16LE = Self(2)
+    comptime utf16le = Self(2)
     """Specifies UTF-16 using little-endian byte order as the text encoding."""
-    comptime UTF16BE = Self(3)
+    comptime utf16be = Self(3)
     """Specifies UTF-16 using big-endian byte order as the text encoding."""
-    comptime UTF16 = Self(4)
+    comptime utf16 = Self(4)
     """Specifies UTF-16 using native byte order as the text encoding."""
-    comptime DETERMINISTIC = Self(0x000000800)
+    comptime deterministic = Self(0x000000800)
     """Means that the function always gives the same output when the input parameters are the same."""
-    comptime DIRECTONLY = Self(0x000080000)
+    comptime direct_only = Self(0x000080000)
     """Means that the function may only be invoked from top-level SQL."""
-    comptime SUBTYPE = Self(0x000100000)
+    comptime subtype = Self(0x000100000)
     """Indicates to SQLite that a function may call `sqlite3_value_subtype()` to inspect the subtypes of its arguments."""
-    comptime INNOCUOUS = Self(0x000200000)
+    comptime innocuous = Self(0x000200000)
     """Means that the function is unlikely to cause problems even if misused."""
-    comptime RESULT_SUBTYPE = Self(0x001000000)
+    comptime result_subtype = Self(0x001000000)
     """Indicates to SQLite that a function might call `sqlite3_result_subtype()` to cause a subtype to be associated with its result."""
-    comptime SELFORDER1 = Self(0x002000000)
+    comptime self_order = Self(0x002000000)
     """Indicates that the function is an aggregate that internally orders the values provided to the first argument."""
 
     def __or__(self, other: Self) -> Self:
@@ -137,6 +140,864 @@ def _call_scalar_callback[
 
     # Convert the result of the user's `func` to the appropriate SQLite type and set it on the context.
     context.set_result_output(result)
+
+
+def _is_typed_function[R: AnyType, *As: AnyType]() -> Bool:
+    """Returns whether a function's arguments can be read from SQL and its result written to it.
+
+    Parameters:
+        R: The type of the function's result.
+        As: The types of its arguments.
+
+    Returns:
+        True if they can.
+    """
+    comptime for i in range(len(As)):
+        comptime if not conforms_to(As[i], FromSQL):
+            return False
+    return conforms_to(R, ToSQL)
+
+
+def _reject_function[R: AnyType, *As: AnyType]():
+    """Fails to compile with the reason that `_is_typed_function` is False.
+
+    Callers must only instantiate it then, and not register the function: otherwise the compiler reports the
+    first failure inside the callbacks instead.
+
+    Parameters:
+        R: The type of the function's result.
+        As: The types of its arguments.
+    """
+    comptime for i in range(len(As)):
+        comptime assert conforms_to(As[i], FromSQL), (
+            t"Argument {i + 1} of a SQL function must conform to `FromSQL`. {reflect[As[i]].name()} does not."
+            t" If the function takes a `Context`, pass `n_arg` too."
+        )
+    # The message doesn't name `R`, because the compiler can't name the type of a function that returns nothing.
+    comptime assert conforms_to(R, ToSQL), (
+        "A SQL function must return a value of a type that conforms to `ToSQL`."
+        " For a NULL result, return an empty `Optional`."
+    )
+
+
+def _skips_null[T: AnyType](value: ValueRef) -> Bool:
+    """Returns whether an argument is NULL and `T` has no value for that, so the function shouldn't be called.
+
+    Parameters:
+        T: The type of the argument.
+
+    Args:
+        value: The argument.
+
+    Returns:
+        True if the SQL function should return NULL instead.
+    """
+    comptime if conforms_to(T, _ReadsNull):
+        return False
+    else:
+        match value:
+            case .null():
+                return True
+            case _:
+                return False
+
+
+def _argument[T: MoveDestructible](value: ValueRef, position: Int) raises -> T:
+    """Converts an argument of an SQL function call to its Mojo type.
+
+    Parameters:
+        T: The type of the argument.
+
+    Args:
+        value: The argument.
+        position: The 1-based position of the argument, for the error message.
+
+    Returns:
+        The converted value.
+
+    Raises:
+        Error: If the value can't be converted to `T`.
+    """
+    try:
+        return downcast[T, FromSQL](value)
+    except e:
+        raise Error(t"argument {position}: {e}")
+
+
+trait AggregateState(Defaultable, Deinitable, Movable):
+    """The state of a typed aggregate or window function, for `Connection.create_aggregate_function` and
+    `Connection.create_window_function`.
+
+    Each group of rows gets a new state from the default constructor. The functions that add a row to it, and remove
+    one for a window function, are passed to those methods, because their arguments depend on the SQL function. The
+    state of a window function must also be `Copyable`.
+    """
+
+    comptime Result: MoveDestructible
+    """The type of the SQL function's result, which must conform to `ToSQL`. Use an `Optional` to return NULL."""
+
+    def finalize(self) raises -> Self.Result:
+        """Returns the result for the rows in the state, which is a new one if there were none.
+
+        For a window function this is called for every row of the result, and more rows can be added afterwards.
+
+        Returns:
+            The SQL function's result.
+
+        Raises:
+            Error: If there is no result. The query fails with this error.
+        """
+        ...
+
+
+def _typed_init[S: AggregateState](mut ctx: Context) raises -> S:
+    """Creates the state for a group of rows.
+
+    Parameters:
+        S: The type of the state.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        A new state.
+    """
+    return S()
+
+
+def _typed_final[S: AggregateState](mut ctx: Context, state: S) raises -> S.Result:
+    """Returns the result for a group of rows.
+
+    Parameters:
+        S: The type of the state.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group.
+
+    Returns:
+        The state's result.
+    """
+    return state.finalize()
+
+
+def _typed_value[S: AggregateState & Copyable](state: Optional[S]) raises -> S.Result:
+    """Returns the result for the rows in a window.
+
+    Parameters:
+        S: The type of the state.
+
+    Args:
+        state: The state of the window, or None if no row has been added to it.
+
+    Returns:
+        The state's result.
+    """
+    if state:
+        return state.value().finalize()
+    return S().finalize()
+
+
+# BEGIN GENERATED by scripts/generate_typed_functions.py
+
+
+def _typed_scalar0[
+    R: MoveDestructible,
+    //,
+    func: def() raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    return func()
+
+
+def _typed_scalar1[
+    A1: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    if _skips_null[A1](v1):
+        return None
+    return func(_argument[A1](v1, 1))
+
+
+def _typed_scalar2[
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1, A2) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    if _skips_null[A1](v1) or _skips_null[A2](v2):
+        return None
+    return func(_argument[A1](v1, 1), _argument[A2](v2, 2))
+
+
+def _typed_scalar3[
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1, A2, A3) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    if _skips_null[A1](v1) or _skips_null[A2](v2) or _skips_null[A3](v3):
+        return None
+    return func(_argument[A1](v1, 1), _argument[A2](v2, 2), _argument[A3](v3, 3))
+
+
+def _typed_scalar4[
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1, A2, A3, A4) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    if _skips_null[A1](v1) or _skips_null[A2](v2) or _skips_null[A3](v3) or _skips_null[A4](v4):
+        return None
+    return func(_argument[A1](v1, 1), _argument[A2](v2, 2), _argument[A3](v3, 3), _argument[A4](v4, 4))
+
+
+def _typed_scalar5[
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1, A2, A3, A4, A5) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    if _skips_null[A1](v1) or _skips_null[A2](v2) or _skips_null[A3](v3) or _skips_null[A4](v4) or _skips_null[A5](v5):
+        return None
+    return func(
+        _argument[A1](v1, 1), _argument[A2](v2, 2), _argument[A3](v3, 3), _argument[A4](v4, 4), _argument[A5](v5, 5)
+    )
+
+
+def _typed_scalar6[
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    A6: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1, A2, A3, A4, A5, A6) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        A6: The type of the sixth argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    var v6 = ctx.get_raw(5)
+    if (
+        _skips_null[A1](v1)
+        or _skips_null[A2](v2)
+        or _skips_null[A3](v3)
+        or _skips_null[A4](v4)
+        or _skips_null[A5](v5)
+        or _skips_null[A6](v6)
+    ):
+        return None
+    return func(
+        _argument[A1](v1, 1),
+        _argument[A2](v2, 2),
+        _argument[A3](v3, 3),
+        _argument[A4](v4, 4),
+        _argument[A5](v5, 5),
+        _argument[A6](v6, 6),
+    )
+
+
+def _typed_scalar7[
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    A6: MoveDestructible,
+    A7: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1, A2, A3, A4, A5, A6, A7) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        A6: The type of the sixth argument.
+        A7: The type of the seventh argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    var v6 = ctx.get_raw(5)
+    var v7 = ctx.get_raw(6)
+    if (
+        _skips_null[A1](v1)
+        or _skips_null[A2](v2)
+        or _skips_null[A3](v3)
+        or _skips_null[A4](v4)
+        or _skips_null[A5](v5)
+        or _skips_null[A6](v6)
+        or _skips_null[A7](v7)
+    ):
+        return None
+    return func(
+        _argument[A1](v1, 1),
+        _argument[A2](v2, 2),
+        _argument[A3](v3, 3),
+        _argument[A4](v4, 4),
+        _argument[A5](v5, 5),
+        _argument[A6](v6, 6),
+        _argument[A7](v7, 7),
+    )
+
+
+def _typed_scalar8[
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    A6: MoveDestructible,
+    A7: MoveDestructible,
+    A8: MoveDestructible,
+    R: MoveDestructible,
+    //,
+    func: def(A1, A2, A3, A4, A5, A6, A7, A8) raises thin -> R,
+](mut ctx: Context) raises -> Optional[R]:
+    """Calls `func` with the arguments of an SQL function call, converted to their Mojo types.
+
+    Parameters:
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        A6: The type of the sixth argument.
+        A7: The type of the seventh argument.
+        A8: The type of the eighth argument.
+        R: The type of the result.
+        func: The function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+
+    Returns:
+        The function's result, or None if an argument that can't be NULL is.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    var v6 = ctx.get_raw(5)
+    var v7 = ctx.get_raw(6)
+    var v8 = ctx.get_raw(7)
+    if (
+        _skips_null[A1](v1)
+        or _skips_null[A2](v2)
+        or _skips_null[A3](v3)
+        or _skips_null[A4](v4)
+        or _skips_null[A5](v5)
+        or _skips_null[A6](v6)
+        or _skips_null[A7](v7)
+        or _skips_null[A8](v8)
+    ):
+        return None
+    return func(
+        _argument[A1](v1, 1),
+        _argument[A2](v2, 2),
+        _argument[A3](v3, 3),
+        _argument[A4](v4, 4),
+        _argument[A5](v5, 5),
+        _argument[A6](v6, 6),
+        _argument[A7](v7, 7),
+        _argument[A8](v8, 8),
+    )
+
+
+def _typed_step1[
+    S: AggregateState,
+    A1: MoveDestructible,
+    //,
+    func: def(mut S, A1) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    if _skips_null[A1](v1):
+        return
+    func(state, _argument[A1](v1, 1))
+
+
+def _typed_step2[
+    S: AggregateState,
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    //,
+    func: def(mut S, A1, A2) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    if _skips_null[A1](v1) or _skips_null[A2](v2):
+        return
+    func(state, _argument[A1](v1, 1), _argument[A2](v2, 2))
+
+
+def _typed_step3[
+    S: AggregateState,
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    //,
+    func: def(mut S, A1, A2, A3) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    if _skips_null[A1](v1) or _skips_null[A2](v2) or _skips_null[A3](v3):
+        return
+    func(state, _argument[A1](v1, 1), _argument[A2](v2, 2), _argument[A3](v3, 3))
+
+
+def _typed_step4[
+    S: AggregateState,
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    //,
+    func: def(mut S, A1, A2, A3, A4) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    if _skips_null[A1](v1) or _skips_null[A2](v2) or _skips_null[A3](v3) or _skips_null[A4](v4):
+        return
+    func(state, _argument[A1](v1, 1), _argument[A2](v2, 2), _argument[A3](v3, 3), _argument[A4](v4, 4))
+
+
+def _typed_step5[
+    S: AggregateState,
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    //,
+    func: def(mut S, A1, A2, A3, A4, A5) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    if _skips_null[A1](v1) or _skips_null[A2](v2) or _skips_null[A3](v3) or _skips_null[A4](v4) or _skips_null[A5](v5):
+        return
+    func(
+        state,
+        _argument[A1](v1, 1),
+        _argument[A2](v2, 2),
+        _argument[A3](v3, 3),
+        _argument[A4](v4, 4),
+        _argument[A5](v5, 5),
+    )
+
+
+def _typed_step6[
+    S: AggregateState,
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    A6: MoveDestructible,
+    //,
+    func: def(mut S, A1, A2, A3, A4, A5, A6) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        A6: The type of the sixth argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    var v6 = ctx.get_raw(5)
+    if (
+        _skips_null[A1](v1)
+        or _skips_null[A2](v2)
+        or _skips_null[A3](v3)
+        or _skips_null[A4](v4)
+        or _skips_null[A5](v5)
+        or _skips_null[A6](v6)
+    ):
+        return
+    func(
+        state,
+        _argument[A1](v1, 1),
+        _argument[A2](v2, 2),
+        _argument[A3](v3, 3),
+        _argument[A4](v4, 4),
+        _argument[A5](v5, 5),
+        _argument[A6](v6, 6),
+    )
+
+
+def _typed_step7[
+    S: AggregateState,
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    A6: MoveDestructible,
+    A7: MoveDestructible,
+    //,
+    func: def(mut S, A1, A2, A3, A4, A5, A6, A7) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        A6: The type of the sixth argument.
+        A7: The type of the seventh argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    var v6 = ctx.get_raw(5)
+    var v7 = ctx.get_raw(6)
+    if (
+        _skips_null[A1](v1)
+        or _skips_null[A2](v2)
+        or _skips_null[A3](v3)
+        or _skips_null[A4](v4)
+        or _skips_null[A5](v5)
+        or _skips_null[A6](v6)
+        or _skips_null[A7](v7)
+    ):
+        return
+    func(
+        state,
+        _argument[A1](v1, 1),
+        _argument[A2](v2, 2),
+        _argument[A3](v3, 3),
+        _argument[A4](v4, 4),
+        _argument[A5](v5, 5),
+        _argument[A6](v6, 6),
+        _argument[A7](v7, 7),
+    )
+
+
+def _typed_step8[
+    S: AggregateState,
+    A1: MoveDestructible,
+    A2: MoveDestructible,
+    A3: MoveDestructible,
+    A4: MoveDestructible,
+    A5: MoveDestructible,
+    A6: MoveDestructible,
+    A7: MoveDestructible,
+    A8: MoveDestructible,
+    //,
+    func: def(mut S, A1, A2, A3, A4, A5, A6, A7, A8) raises thin -> None,
+](mut ctx: Context, mut state: S) raises:
+    """Calls `func` with the state and arguments of an SQL aggregate or window function, converted to their Mojo types.
+
+    Does nothing if an argument that can't be NULL is.
+
+    Parameters:
+        S: The type of the state.
+        A1: The type of the first argument.
+        A2: The type of the second argument.
+        A3: The type of the third argument.
+        A4: The type of the fourth argument.
+        A5: The type of the fifth argument.
+        A6: The type of the sixth argument.
+        A7: The type of the seventh argument.
+        A8: The type of the eighth argument.
+        func: The step or inverse function to call.
+
+    Args:
+        ctx: The SQLite context for the function call.
+        state: The state of the group or window.
+    """
+    var v1 = ctx.get_raw(0)
+    var v2 = ctx.get_raw(1)
+    var v3 = ctx.get_raw(2)
+    var v4 = ctx.get_raw(3)
+    var v5 = ctx.get_raw(4)
+    var v6 = ctx.get_raw(5)
+    var v7 = ctx.get_raw(6)
+    var v8 = ctx.get_raw(7)
+    if (
+        _skips_null[A1](v1)
+        or _skips_null[A2](v2)
+        or _skips_null[A3](v3)
+        or _skips_null[A4](v4)
+        or _skips_null[A5](v5)
+        or _skips_null[A6](v6)
+        or _skips_null[A7](v7)
+        or _skips_null[A8](v8)
+    ):
+        return
+    func(
+        state,
+        _argument[A1](v1, 1),
+        _argument[A2](v2, 2),
+        _argument[A3](v3, 3),
+        _argument[A4](v4, 4),
+        _argument[A5](v5, 5),
+        _argument[A6](v6, 6),
+        _argument[A7](v7, 7),
+        _argument[A8](v8, 8),
+    )
+
+
+# END GENERATED
 
 
 comptime AggregateInitUDF[A: MoveDestructible] = def(mut ctx: Context) raises thin -> A

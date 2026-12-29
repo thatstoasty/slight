@@ -170,7 +170,7 @@ struct _Target(Copyable):
     var only: List[String]
 
 
-struct _Options(Movable):
+struct _Options:
     var targets: List[_Target]
     var jobs: Int
     var keyword: String

@@ -48,7 +48,7 @@ comptime SQLITE_SESSION_CONFIG_STRMSIZE: c_int = 1
 """SQLITE Session Config: Sets the chunk size used by the streaming changeset APIs."""
 
 
-struct sqlite3_session(Movable):
+struct sqlite3_session:
     """A Session Object.
 
     Records changes made to the tables of a database so they can be packaged as a changeset or
@@ -58,7 +58,7 @@ struct sqlite3_session(Movable):
     pass
 
 
-struct sqlite3_changeset_iter(Movable):
+struct sqlite3_changeset_iter:
     """An Iterator Over A ChangeSet.
 
     Created by `sqlite3changeset_start_v2()` and destroyed by `sqlite3changeset_finalize()`.
@@ -68,7 +68,7 @@ struct sqlite3_changeset_iter(Movable):
     pass
 
 
-struct sqlite3_changegroup(Movable):
+struct sqlite3_changegroup:
     """A ChangeGroup Object.
 
     Combines several changesets into one. Created by `sqlite3changegroup_new()` and destroyed by

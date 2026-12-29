@@ -37,14 +37,14 @@ from slight.vtab.vtab import VTabConnection, VTabConnectResult, make_read_only_m
 
 
 @fieldwise_init
-struct GenerateSeriesVTab(Movable):
+struct GenerateSeriesVTab:
     var start: Int64
     var stop: Int64
     var step: Int64
 
 
 @fieldwise_init
-struct GenerateSeriesCursor(Movable):
+struct GenerateSeriesCursor:
     var current: Int64
     var start: Int64
     var stop: Int64
@@ -357,7 +357,7 @@ def test_sqlite_calls_optional_callbacks_with_the_declared_arguments() raises:
     module.xFindFunction = FindFunction(_find_abs)
 
     var conn = Connection.open_in_memory()
-    var name = String("m")
+    var name = "m"
     var rc = sqlite3_create_module_v2(
         conn.db.db, name.as_c_string_span().ptr(), Pointer(to=module), _NULL_PTR, DestructorHint.static.destructor()
     )
@@ -366,7 +366,7 @@ def test_sqlite_calls_optional_callbacks_with_the_declared_arguments() raises:
     assert_equal(conn.one_column[String]("PRAGMA integrity_check"), "main.s flags=0")
     assert_equal(conn.one_column[Int64]("SELECT abs(value) FROM s(1, 1)"), 42)
     assert_equal(conn.one_column[Int64]("SELECT sign(value) FROM s(1, 1)"), 1)
-    assert_true(conn^.close() == SqliteResult.OK)
+    assert_true(conn^.close() == SqliteResult.ok)
     _ = module^  # SQLite uses the module until the connection closes.
 
 
@@ -427,11 +427,11 @@ def test_module_outlives_the_borrowed_connection_that_registered_it() raises:
             gs_column,
             gs_rowid,
         ]("generate_series")
-        assert_true(borrowed^.close() == SqliteResult.OK)
+        assert_true(borrowed^.close() == SqliteResult.ok)
 
     owner.execute_batch("CREATE VIRTUAL TABLE s USING generate_series")
     assert_equal(owner.one_column[Int64]("SELECT sum(value) FROM generate_series(1, 10)"), 55)
-    assert_true(owner^.close() == SqliteResult.OK)
+    assert_true(owner^.close() == SqliteResult.ok)
 
 
 def main() raises:

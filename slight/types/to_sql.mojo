@@ -162,9 +162,22 @@ __extension Bool(ToSQL):
 
 
 # TODO: Once where clauses supported on extension, use where to assert SIMD is scalar for conformance
-__extension SIMD(ToSQL):
+__extension SIMD(ToSQL, _MaybeJSONText):
+    def _holds_json_text(self) -> Bool:
+        """Returns whether this is a vector bound as a JSON array, rather than a scalar or a BLOB.
+
+        Returns:
+            True if the text is JSON.
+        """
+        return Self.length > 1 and Self.dtype != DType.uint8
+
     def to_sql[ref_origin: ImmOrigin, //](ref[ref_origin] self) raises ToSQLError -> ToSQLOutput[ref_origin]:
-        """Convert a SIMD scalar to a SQL parameter.
+        """Convert a SIMD scalar or vector to a SQL parameter.
+
+        A vector is one value, like an `Array` of the same elements: `uint8` lanes are bound
+        as a BLOB, and any other dtype as a JSON array in TEXT. Vectors of `Int128` and
+        `UInt128` are rejected at compile time, because JSON can't hold their BLOBs. The rest
+        of this describes scalars, and the lanes of a JSON array.
 
         Floating point dtypes, including `bfloat16` and the 8-bit formats, are widened
         losslessly to `Float64` and bound as REAL. `float4_e2m1fn`, `float6_e2m3fn`,
@@ -176,14 +189,27 @@ __extension SIMD(ToSQL):
         `slight.types.int128`).
 
         Returns:
-            A ValueRef containing the SQLite-compatible value, or an owned BLOB for
+            A ValueRef containing the SQLite-compatible value, or an owned value for vectors,
             `Int128` and `UInt128`.
 
         Raises:
             ToSQLError: If an `Int256`, `UInt256`, or unsigned 64-bit integer does not
                 fit in an Int64.
         """
-        comptime assert Self.length == 1, "Only SIMD vectors of size 1 can be converted to SQL parameters"
+        comptime if Self.length > 1:
+            comptime if Self.dtype == DType.uint8:
+                var bytes = List[Byte](capacity=Self.length)
+                for i in range(Self.length):
+                    bytes.append(Byte(self[i]))
+                return Value.blob(bytes^)
+            else:
+                comptime assert (
+                    Self.dtype != DType.int128 and Self.dtype != DType.uint128
+                ), "A SIMD vector of 128-bit integers can't be converted to SQL: they are BLOBs, which JSON can't hold."
+                var json = _JSONWriter()
+                for i in range(Self.length):
+                    json.write_json_item(self[i])
+                return Value.text(json^.finish())
 
         var v = self._refine[self.dtype, 1]()
         comptime match Self.dtype:

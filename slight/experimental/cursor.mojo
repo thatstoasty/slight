@@ -5,7 +5,7 @@ from slight.row import Row
 from slight.statement import InvalidColumnIndexError, Statement
 
 
-struct Cursor[conn: MutOrigin](Movable):
+struct Cursor[conn: MutOrigin]:
     """A running query that owns its statement.
 
     **Experimental.**

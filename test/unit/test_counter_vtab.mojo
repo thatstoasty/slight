@@ -10,7 +10,7 @@ from slight.vtab.vtab import VTabConnection, VTabConnectResult
 
 
 @fieldwise_init
-struct CounterVTab(Movable):
+struct CounterVTab:
     var n: Int
     var name: String
     var rows: List[List[String]]
@@ -21,7 +21,7 @@ struct CounterVTab(Movable):
 
 
 @fieldwise_init
-struct CounterCursor(Movable):
+struct CounterCursor:
     var current: Int
     var n: Int
     var done: Bool

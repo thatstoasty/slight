@@ -6,7 +6,7 @@ from slight.sqlite3.value import ResultDestructorFn, sqlite3_value
 from std.ffi import c_char, c_int, c_uchar, c_uint, external_call
 
 
-struct sqlite3_stmt(Movable):
+struct sqlite3_stmt:
     """Prepared Statement Object.
 
     An instance of this object represents a single SQL statement that

@@ -17,9 +17,9 @@ def _deny_drop_table(
     db_name: Optional[ImmExternalStringSpan],
     trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
-    if action == AuthAction.DROP_TABLE:
-        return AuthResult.DENY
-    return AuthResult.OK
+    if action == AuthAction.drop_table:
+        return AuthResult.deny
+    return AuthResult.ok
 
 
 def test_authorizer_denies_drop_table() raises:
@@ -47,10 +47,10 @@ def _ignore_secret_column(
     db_name: Optional[ImmExternalStringSpan],
     trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
-    if action == AuthAction.READ:
+    if action == AuthAction.read:
         if arg2 and arg2.value() == "secret":
-            return AuthResult.IGNORE
-    return AuthResult.OK
+            return AuthResult.ignore
+    return AuthResult.ok
 
 
 def test_authorizer_ignores_column_read() raises:
@@ -79,7 +79,7 @@ def _always_ok(
     db_name: Optional[ImmExternalStringSpan],
     trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
-    return AuthResult.OK
+    return AuthResult.ok
 
 
 def test_authorizer_allows_normally() raises:

@@ -20,7 +20,7 @@ def main() raises:
         # `current` can't be used once `next()` consumes it: the compiler rejects it.
         var current = cursor^
         var row = current.row()
-        var title = row.get_ref(0).unsafe_as_string_span()  # zero-copy view of SQLite's buffer
+        var title = row.unsafe_get_ref(0).unsafe_as_string_span()  # zero-copy view of SQLite's buffer
         print(row.get[Int](1), title)
         cursor = current^.next()
 

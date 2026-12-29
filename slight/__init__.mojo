@@ -7,11 +7,11 @@ from slight.config import DbConfig
 from slight.connection import Connection
 from slight.context import Context
 from slight.flags import OpenFlag
-from slight.functions import FunctionFlags
+from slight.functions import AggregateState, FunctionFlags
 from slight.hooks import PreupdateCase, UpdateOperation, Wal
 from slight.limits import Limit
 from slight.load_extension import ExtensionLoadGuard
-from slight.params import Array, Dict, List, Optional, Params, Tuple
+from slight.params import SIMD, Array, Dict, List, Optional, Params, Tuple
 from slight.result import SqliteResult
 from slight.row import Int, MappedRows, Row, RowIndex, Rows, String, StringSpan, UInt
 from slight.sqlite3.types import ImmExternalPointer, ImmExternalStringSpan, MutExternalPointer

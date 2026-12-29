@@ -43,7 +43,7 @@ def test_literals() raises:
 
 def test_strings() raises:
     var db = Connection.open_in_memory()
-    var text = String("it's, long enough to be allocated on the heap")
+    var text = "it's, long enough to be allocated on the heap"
     assert_equal(db.one_column[String](QUOTE, (text.copy(),)), "text:'it''s, long enough to be allocated on the heap'")
     assert_equal(
         db.one_column[String](QUOTE, (StringSpan(text),)), "text:'it''s, long enough to be allocated on the heap'"
@@ -73,7 +73,7 @@ def test_bare_none() raises:
 
 def test_bare_none_in_a_collection() raises:
     var db = Connection.open_in_memory()
-    assert_equal(db.one_column[String](QUOTE, ((1, None, String("a")),)), """text:'[1,null,"a"]'""")
+    assert_equal(db.one_column[String](QUOTE, ((1, None, "a"),)), """text:'[1,null,"a"]'""")
 
 
 def test_optional() raises:
@@ -81,7 +81,7 @@ def test_optional() raises:
     var none: Optional[Int] = None
     assert_equal(db.one_column[String](QUOTE, (none,)), "null:NULL")
     assert_equal(db.one_column[String](QUOTE, (Optional(5),)), "integer:5")
-    assert_equal(db.one_column[String](QUOTE, (Optional(String("a")),)), "text:'a'")
+    assert_equal(db.one_column[String](QUOTE, (Optional("a"),)), "text:'a'")
 
 
 def test_codepoint() raises:

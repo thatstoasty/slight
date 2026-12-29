@@ -51,8 +51,8 @@ def register_auto_extension(entry_point: ExtensionEntrypointCallbackFn) raises S
         SqliteError: If SQLite can't register it (e.g. out of memory).
     """
     var rc = sqlite3_auto_extension(entry_point)
-    if rc != SqliteResult.OK:
-        raise SqliteError(rc, String("sqlite3_auto_extension failed"))
+    if rc != SqliteResult.ok:
+        raise SqliteError(rc, "sqlite3_auto_extension failed")
 
 
 def cancel_auto_extension(entry_point: ExtensionEntrypointCallbackFn) -> Bool:

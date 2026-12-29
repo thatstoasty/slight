@@ -35,7 +35,7 @@ Raising stops the backup, which `run_to_completion` then re-raises.
 
 
 struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
-    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed.", Movable
+    not Deinitable else "You must call `.finish()` to finish the backup before the `Backup` is destroyed."
 ):
     """A handle to an in-progress online backup operation, copying the
     contents of one database connection into another.
@@ -110,9 +110,9 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
             SqliteError: If the underlying SQLite call fails.
         """
         var rc = self.source[].db.backup_step(self.handle, n_pages)
-        if rc == SqliteResult.DONE:
+        if rc == SqliteResult.done:
             return False
-        elif rc == SqliteResult.OK:
+        elif rc == SqliteResult.ok:
             return True
         else:
             raise self.dest[].decode_error(rc)
@@ -168,14 +168,14 @@ struct Backup[dest_origin: MutOrigin, source_origin: MutOrigin](
         while True:
             var rc = self.source[].db.backup_step(self.handle, pages_per_step)
             var primary = rc.primary()
-            if rc == SqliteResult.DONE:
+            if rc == SqliteResult.done:
                 if progress:
                     progress.value()(self.progress())
                 return
-            elif rc == SqliteResult.OK:
+            elif rc == SqliteResult.ok:
                 if progress:
                     progress.value()(self.progress())
-            elif primary != SqliteResult.BUSY and primary != SqliteResult.LOCKED:
+            elif primary != SqliteResult.busy and primary != SqliteResult.locked:
                 raise self.dest[].decode_error(rc)
             if pause_ms > 0:
                 sleep(Float64(pause_ms) / 1000.0)

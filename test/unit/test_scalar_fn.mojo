@@ -43,7 +43,7 @@ def user_data_adder(mut ctx: Context) raises -> Int64:
     return ctx.get_int64(0) + offset
 
 
-struct MoveOnlyPrefix(Movable):
+struct MoveOnlyPrefix:
     """User data that is movable but not copyable, and owns heap memory."""
 
     var prefix: String
@@ -321,7 +321,7 @@ __extension Computed(ToSQL):
         elif self.kind == 2:
             return Value.real(1.5)
         elif self.kind == 3:
-            return Value.text(String("computed"))
+            return Value.text("computed")
         return Value.blob([Byte(1), Byte(2)])
 
 

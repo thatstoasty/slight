@@ -163,7 +163,7 @@ from slight.vtab import (
 
 @fieldwise_init
 struct InnerConnection(
-    not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy.", Movable
+    not Deinitable else "InnerConnection must be explicitly destroyed. Use self.close() to destroy."
 ):
     """A connection to a SQLite3 database."""
 
@@ -203,7 +203,7 @@ struct InnerConnection(
             Optional(vfs.value().as_c_string_span().ptr()) if vfs else None,
         )
 
-        if result != SqliteResult.OK:
+        if result != SqliteResult.ok:
             # sqlite3_open_v2 may return an allocated handle even when opening
             # fails. SQLite requires that handle to be closed by the caller.
             var detail = String()
@@ -261,17 +261,17 @@ struct InnerConnection(
     def close(deinit self) -> SqliteResult:
         """Closes the SQLite connection, consuming this wrapper.
 
-        A borrowed connection stays open, and `SqliteResult.OK` is returned.
+        A borrowed connection stays open, and `SqliteResult.ok` is returned.
 
         Returns:
             The SqliteResult code from SQLite.
         """
         if not self._owned:
-            return SqliteResult.OK
+            return SqliteResult.ok
 
         var result = sqlite3_close(self.unsafe_ptr())
         debug_assert(
-            result == SqliteResult.OK,
+            result == SqliteResult.ok,
             t"sqlite3_close failed (likely {result}): a statement, blob, or backup outlived its connection",
         )
         return result
@@ -319,7 +319,7 @@ struct InnerConnection(
         return sqlite3_last_insert_rowid(self.unsafe_ptr())
 
     def prepare(
-        mut self, mut sql: String, flags: PrepFlag = PrepFlag.NONE
+        mut self, mut sql: String, flags: PrepFlag = PrepFlag.none
     ) raises SqliteError -> Tuple[Optional[MutExternalPointer[sqlite3_stmt]], UInt]:
         """Prepares an SQL statement for execution.
 
@@ -383,7 +383,7 @@ struct InnerConnection(
             The result code, and whether the option is on after the call.
         """
         var out = c_int(0)
-        var result = sqlite3_db_config_int(self.unsafe_ptr(), option.value, value, Pointer(to=out))
+        var result = sqlite3_db_config_int(self.unsafe_ptr(), option.code(), value, Pointer(to=out))
         return (SqliteResult(result), out != 0)
 
     def transaction_state(
@@ -496,7 +496,7 @@ struct InnerConnection(
         """Returns the primary result code of the most recent failed call on this connection.
 
         Returns:
-            The primary result code, e.g. `SqliteResult.CONSTRAINT`.
+            The primary result code, e.g. `SqliteResult.constraint`.
         """
         return sqlite3_errcode(self.unsafe_ptr())
 
@@ -504,7 +504,7 @@ struct InnerConnection(
         """Returns the extended result code of the most recent failed call on this connection.
 
         Returns:
-            The extended result code, e.g. `SqliteResult.CONSTRAINT_UNIQUE`.
+            The extended result code, e.g. `SqliteResult.constraint_unique`.
         """
         return sqlite3_extended_errcode(self.unsafe_ptr())
 
@@ -1400,7 +1400,7 @@ struct InnerConnection(
         except:
             # The only possible error is `FunctionUnavailableError`. Without
             # `sqlite3_set_authorizer`, registering always failed, so there is nothing to clear.
-            return SqliteResult.OK
+            return SqliteResult.ok
 
     def log(mut self, err_code: Int32, mut msg: String):
         """Write a message to the SQLite error log.
@@ -1410,7 +1410,7 @@ struct InnerConnection(
             msg: The log message text.
         """
         # Log through "%s" so `%` sequences in the message are not read as format directives.
-        var fmt = String("%s")
+        var fmt = "%s"
         sqlite3_log(err_code, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
 
     def set_extension_loading(mut self, *, enable: Bool) raises FunctionUnavailableError -> SqliteResult:
@@ -1455,7 +1455,7 @@ struct InnerConnection(
             Optional(ep.value().as_c_string_span().ptr()) if ep else None,
             Pointer(to=errmsg),
         )
-        if result == SqliteResult.OK:
+        if result == SqliteResult.ok:
             return
 
         # Extract the error message returned by SQLite, then free it.
@@ -1485,7 +1485,7 @@ struct InnerConnection(
         var size: Int64 = 0
         try:
             guard case .some(buf) = sqlite3_serialize(
-                self.unsafe_ptr(), schema.as_c_string_span().ptr(), Pointer(to=size), SerializationFlag.NO_COPY
+                self.unsafe_ptr(), schema.as_c_string_span().ptr(), Pointer(to=size), SerializationFlag.no_copy
             ) else:
                 return None
             return Span(unsafe_ptr=buf, length=Int(size))
@@ -1513,7 +1513,7 @@ struct InnerConnection(
         guard case .some(buf) = sqlite3_serialize(
             self.unsafe_ptr(), schema.as_c_string_span().ptr(), Pointer(to=size), 0
         ) else:
-            raise self.decode_error(SqliteResult.NO_MEM)
+            raise self.decode_error(SqliteResult.no_mem)
 
         return SqliteMallocBuffer(Span(unsafe_ptr=buf, length=Int(size)))
 
@@ -1541,17 +1541,17 @@ struct InnerConnection(
         var size = len(data)
         # `sqlite3_malloc64(0)` returns NULL, so always allocate at least one byte.
         guard case .some(raw) = sqlite3_malloc64(UInt64(max(size, 1))) else:
-            raise self.decode_error(SqliteResult.NO_MEM)
+            raise self.decode_error(SqliteResult.no_mem)
         var buf = raw.unsafe_bitcast[Byte]()
         if size > 0:
             unsafe_memcpy(dest=buf, src=data.unsafe_ptr(), count=size)
 
         # SQLite frees `buf` on close, and also if this call fails.
-        var flags = DeserializationFlag.FREE_ON_CLOSE
+        var flags = DeserializationFlag.free_on_close
         if read_only:
-            flags |= DeserializationFlag.READ_ONLY
+            flags |= DeserializationFlag.read_only
         else:
-            flags |= DeserializationFlag.RESIZEABLE
+            flags |= DeserializationFlag.resizeable
 
         var result: SqliteResult
         try:
@@ -1724,12 +1724,12 @@ struct InnerConnection(
             )
         except:
             # Without `sqlite3_unlock_notify` there is no way to wait, so report the lock as-is.
-            return SqliteResult.LOCKED_SHAREDCACHE
+            return SqliteResult.locked_sharedcache
         debug_assert(
-            rc == SqliteResult.LOCKED or rc == SqliteResult.LOCKED_SHAREDCACHE or rc == SqliteResult.OK,
+            rc == SqliteResult.locked or rc == SqliteResult.locked_sharedcache or rc == SqliteResult.ok,
             "unexpected result from sqlite3_unlock_notify",
         )
-        if rc == SqliteResult.OK:
+        if rc == SqliteResult.ok:
             var waiter = SpinWaiter()
             while fired.load() == 0:
                 waiter.wait()
@@ -1749,5 +1749,5 @@ struct InnerConnection(
             return True
         return (
             rc.value & 0xFF == SQLITE_LOCKED
-            and sqlite3_extended_errcode(self.unsafe_ptr()) == SqliteResult.LOCKED_SHAREDCACHE
+            and sqlite3_extended_errcode(self.unsafe_ptr()) == SqliteResult.locked_sharedcache
         )

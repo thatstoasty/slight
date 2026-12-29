@@ -35,14 +35,13 @@ def _blob_c_int(value: Int) raises SqliteError -> c_int:
         SqliteError: With `SQLITE_TOOBIG` if `value` does not fit, rather than letting it wrap.
     """
     if value > Int(Int32.max):
-        raise SqliteError(SqliteResult.TOO_BIG, "BLOB length or offset exceeds the 2^31 - 1 byte limit")
+        raise SqliteError(SqliteResult.too_big, "BLOB length or offset exceeds the 2^31 - 1 byte limit")
     return c_int(value)
 
 
 @fieldwise_init
 struct Blob[conn_origin: MutOrigin, read_only: Bool = False](
     not Deinitable else "You must call `.close()` to close the BLOB before the `Blob` is destroyed.",
-    Movable,
     SizedRaising,
 ):
     """A handle for incremental BLOB I/O, allowing a BLOB value to be read

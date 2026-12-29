@@ -35,7 +35,6 @@ from std.ffi import CStringSpan, c_char, c_int
 @fieldwise_init
 struct TraceEventCodes(
     Equatable,
-    ImplicitlyCopyable,
     TrivialRegisterPassable,
     Writable,
 ):
@@ -47,17 +46,17 @@ struct TraceEventCodes(
     var value: UInt32
     """The raw bitmask value."""
 
-    comptime STMT = Self(0x01)
+    comptime stmt = Self(0x01)
     """Fires when a prepared statement first begins running, and possibly at
     other times during execution (e.g. start of a trigger subprogram)."""
 
-    comptime PROFILE = Self(0x02)
+    comptime profile = Self(0x02)
     """Fires when a statement finishes, providing elapsed wall-clock time."""
 
-    comptime ROW = Self(0x04)
+    comptime row = Self(0x04)
     """Fires whenever a prepared statement generates a single row of result."""
 
-    comptime CLOSE = Self(0x08)
+    comptime close = Self(0x08)
     """Fires when a database connection closes."""
 
     @staticmethod
@@ -65,7 +64,7 @@ struct TraceEventCodes(
         """Return a mask that enables all trace event types.
 
         Returns:
-            A `TraceEventCodes` with STMT, PROFILE, ROW, and CLOSE enabled.
+            A `TraceEventCodes` with `stmt`, `profile`, `row`, and `close` enabled.
         """
         return Self(0x0F)
 
@@ -129,20 +128,20 @@ struct TraceEventCodes(
             writer: The writer to write to.
         """
         var first = True
-        if TraceEventCodes.STMT in self:
+        if TraceEventCodes.stmt in self:
             writer.write("SQLITE_TRACE_STMT")
             first = False
-        if TraceEventCodes.PROFILE in self:
+        if TraceEventCodes.profile in self:
             if not first:
                 writer.write("|")
             writer.write("SQLITE_TRACE_PROFILE")
             first = False
-        if TraceEventCodes.ROW in self:
+        if TraceEventCodes.row in self:
             if not first:
                 writer.write("|")
             writer.write("SQLITE_TRACE_ROW")
             first = False
-        if TraceEventCodes.CLOSE in self:
+        if TraceEventCodes.close in self:
             if not first:
                 writer.write("|")
             writer.write("SQLITE_TRACE_CLOSE")
@@ -154,54 +153,66 @@ struct TraceEventCodes(
 # ── Statement status counters ──────────────────────────────────────────
 
 
-@fieldwise_init
-struct StatementStatus(Equatable, ImplicitlyCopyable, TrivialRegisterPassable, Writable):
+enum StatementStatus(Equatable, ImplicitlyCopyable, Writable):
     """Status counters for prepared statements.
 
     Used with `TraceEvent.get_status()` and `Statement.get_status()`.
+    Each case corresponds to a `SQLITE_STMTSTATUS_*` constant; see `code()`.
     """
 
-    var value: Int32
-    """The raw counter identifier."""
-
-    comptime FULLSCAN_STEP = Self(1)
+    case full_scan_step
     """Number of full-scan steps taken by the virtual machine."""
 
-    comptime SORT = Self(2)
+    case sort
     """Number of sort operations performed."""
 
-    comptime AUTOINDEX = Self(3)
+    case auto_index
     """Number of automatic indexes created."""
 
-    comptime VM_STEP = Self(4)
+    case vm_step
     """Number of virtual machine operations executed."""
 
-    comptime REPREPARE = Self(5)
+    case reprepare
     """Number of times the prepared statement has been automatically
     re-prepared."""
 
-    comptime RUN = Self(6)
+    case run
     """Number of times the prepared statement has been run."""
 
-    comptime FILTER_MISS = Self(7)
+    case filter_miss
     """Number of Bloom filter misses."""
 
-    comptime FILTER_HIT = Self(8)
+    case filter_hit
     """Number of Bloom filter hits."""
 
-    comptime MEMUSED = Self(99)
+    case mem_used
     """Approximate heap memory used by the prepared statement (bytes)."""
 
-    def __eq__(self, other: Self) -> Bool:
-        """Test equality.
-
-        Args:
-            other: The other status code.
+    def code(self) -> Int32:
+        """Returns the raw `SQLITE_STMTSTATUS_*` code.
 
         Returns:
-            True if both have the same value.
+            The integer code SQLite uses for this counter.
         """
-        return self.value == other.value
+        match self:
+            case .full_scan_step:
+                return 1
+            case .sort:
+                return 2
+            case .auto_index:
+                return 3
+            case .vm_step:
+                return 4
+            case .reprepare:
+                return 5
+            case .run:
+                return 6
+            case .filter_miss:
+                return 7
+            case .filter_hit:
+                return 8
+            case .mem_used:
+                return 99
 
     def write_to(self, mut writer: Some[Writer]):
         """Write a human-readable representation.
@@ -209,26 +220,25 @@ struct StatementStatus(Equatable, ImplicitlyCopyable, TrivialRegisterPassable, W
         Args:
             writer: The writer to write to.
         """
-        if self.value == Self.FULLSCAN_STEP.value:
-            writer.write("SQLITE_STMTSTATUS_FULLSCAN_STEP")
-        elif self.value == Self.SORT.value:
-            writer.write("SQLITE_STMTSTATUS_SORT")
-        elif self.value == Self.AUTOINDEX.value:
-            writer.write("SQLITE_STMTSTATUS_AUTOINDEX")
-        elif self.value == Self.VM_STEP.value:
-            writer.write("SQLITE_STMTSTATUS_VM_STEP")
-        elif self.value == Self.REPREPARE.value:
-            writer.write("SQLITE_STMTSTATUS_REPREPARE")
-        elif self.value == Self.RUN.value:
-            writer.write("SQLITE_STMTSTATUS_RUN")
-        elif self.value == Self.FILTER_MISS.value:
-            writer.write("SQLITE_STMTSTATUS_FILTER_MISS")
-        elif self.value == Self.FILTER_HIT.value:
-            writer.write("SQLITE_STMTSTATUS_FILTER_HIT")
-        elif self.value == Self.MEMUSED.value:
-            writer.write("SQLITE_STMTSTATUS_MEMUSED")
-        else:
-            writer.write("SQLITE_STMTSTATUS_UNKNOWN(", self.value, ")")
+        match self:
+            case .full_scan_step:
+                writer.write("SQLITE_STMTSTATUS_FULLSCAN_STEP")
+            case .sort:
+                writer.write("SQLITE_STMTSTATUS_SORT")
+            case .auto_index:
+                writer.write("SQLITE_STMTSTATUS_AUTOINDEX")
+            case .vm_step:
+                writer.write("SQLITE_STMTSTATUS_VM_STEP")
+            case .reprepare:
+                writer.write("SQLITE_STMTSTATUS_REPREPARE")
+            case .run:
+                writer.write("SQLITE_STMTSTATUS_RUN")
+            case .filter_miss:
+                writer.write("SQLITE_STMTSTATUS_FILTER_MISS")
+            case .filter_hit:
+                writer.write("SQLITE_STMTSTATUS_FILTER_HIT")
+            case .mem_used:
+                writer.write("SQLITE_STMTSTATUS_MEMUSED")
 
 
 # ── Trace event ────────────────────────────────────────────────────────
@@ -252,10 +262,10 @@ struct TraceEvent:
 
     | Event   | `_p`                   | `_x`                          |
     |---------|------------------------|-------------------------------|
-    | STMT    | `sqlite3_stmt*`        | `const char*` (unexpanded SQL)|
-    | PROFILE | `sqlite3_stmt*`        | `int64*` (elapsed ns)         |
-    | ROW     | `sqlite3_stmt*`        | (unused)                      |
-    | CLOSE   | `sqlite3*`             | (unused)                      |
+    | stmt    | `sqlite3_stmt*`        | `const char*` (unexpanded SQL)|
+    | profile | `sqlite3_stmt*`        | `int64*` (elapsed ns)         |
+    | row     | `sqlite3_stmt*`        | (unused)                      |
+    | close   | `sqlite3*`             | (unused)                      |
     """
 
     var event_code: UInt32
@@ -273,7 +283,7 @@ struct TraceEvent:
         Returns:
             True if the event code is SQLITE_TRACE_STMT.
         """
-        return self.event_code == TraceEventCodes.STMT.value
+        return self.event_code == TraceEventCodes.stmt.value
 
     def is_profile(self) -> Bool:
         """True when this is a PROFILE event.
@@ -281,7 +291,7 @@ struct TraceEvent:
         Returns:
             True if the event code is SQLITE_TRACE_PROFILE.
         """
-        return self.event_code == TraceEventCodes.PROFILE.value
+        return self.event_code == TraceEventCodes.profile.value
 
     def is_row(self) -> Bool:
         """True when this is a ROW event.
@@ -289,7 +299,7 @@ struct TraceEvent:
         Returns:
             True if the event code is SQLITE_TRACE_ROW.
         """
-        return self.event_code == TraceEventCodes.ROW.value
+        return self.event_code == TraceEventCodes.row.value
 
     def is_close(self) -> Bool:
         """True when this is a CLOSE event.
@@ -297,7 +307,7 @@ struct TraceEvent:
         Returns:
             True if the event code is SQLITE_TRACE_CLOSE.
         """
-        return self.event_code == TraceEventCodes.CLOSE.value
+        return self.event_code == TraceEventCodes.close.value
 
     # ── STMT / PROFILE / ROW accessors (statement-based events) ──
 
@@ -315,7 +325,7 @@ struct TraceEvent:
     def stmt_sql(self) -> String:
         """Return the SQL text from the statement handle.
 
-        Valid for STMT, PROFILE, and ROW events.
+        Valid for `stmt`, `profile`, and `row` events.
 
         Returns:
             The statement's SQL text, or an empty string if unavailable.
@@ -328,7 +338,7 @@ struct TraceEvent:
     def expanded_sql(self) raises SqliteError -> String:
         """Return expanded SQL (parameters substituted) from the statement.
 
-        Valid for STMT, PROFILE, and ROW events.
+        Valid for `stmt`, `profile`, and `row` events.
 
         Returns:
             The expanded SQL as a `String`.
@@ -338,7 +348,7 @@ struct TraceEvent:
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
         guard case .some(s) = sqlite3_expanded_sql(stmt) else:
-            raise SqliteError(SqliteResult.NO_MEM, "")
+            raise SqliteError(SqliteResult.no_mem, "")
         return String(unsafe_from_utf8_ptr=s)
 
     def duration_ns(self) -> Int64:
@@ -355,7 +365,7 @@ struct TraceEvent:
     def get_status(self, status: StatementStatus) -> Int32:
         """Read a statement status counter.
 
-        Valid for STMT, PROFILE, and ROW events.
+        Valid for `stmt`, `profile`, and `row` events.
 
         Args:
             status: Which counter to read.
@@ -364,7 +374,7 @@ struct TraceEvent:
             The current value of the counter.
         """
         var stmt = self._p.unsafe_bitcast[sqlite3_stmt]()
-        return sqlite3_stmt_status(stmt, status.value, 0)
+        return sqlite3_stmt_status(stmt, status.code(), 0)
 
     def is_autocommit(self) -> Bool:
         """Test whether the connection is in auto-commit mode.
@@ -439,7 +449,7 @@ def log(err_code: Int32, var msg: String):
         msg: The log message text.
     """
     # Log through "%s" so `%` sequences in the message are not read as format directives.
-    var fmt = String("%s")
+    var fmt = "%s"
     sqlite3_log(err_code, fmt.as_c_string_span().ptr(), msg.as_c_string_span().ptr())
 
 
@@ -513,7 +523,7 @@ def _raise_if_config_log_failed(result: SqliteResult) raises SqliteError:
     Raises:
         SqliteError: If `result` is not `SQLITE_OK`.
     """
-    if result != SqliteResult.OK:
+    if result != SqliteResult.ok:
         raise SqliteError(
             result,
             "sqlite3_config(SQLITE_CONFIG_LOG) failed: SQLite older than 3.42 only accepts it before initialization",
