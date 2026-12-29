@@ -24,20 +24,48 @@ struct AuthAction(Equatable, TrivialRegisterPassable, Writable):
     """Action codes passed to the authorizer callback, describing the kind
     of access being checked during statement preparation.
 
-    Only a common subset of the SQLite action codes is provided here; see
-    https://www.sqlite.org/c3ref/c_alter_table.html for the complete list.
-    Unrecognized codes can still be matched by comparing `.value` directly.
+    The meaning of the callback's subject arguments depends on the action; see
+    https://www.sqlite.org/c3ref/c_alter_table.html. Codes added by newer
+    SQLite versions can still be matched by comparing `.value` directly.
     """
 
     var value: Int32
     """Internal enum value."""
 
+    comptime create_index = Self(1)
+    """`SQLITE_CREATE_INDEX`: An index is being created."""
     comptime create_table = Self(2)
     """`SQLITE_CREATE_TABLE`: A table is being created."""
+    comptime create_temp_index = Self(3)
+    """`SQLITE_CREATE_TEMP_INDEX`: An index on a temporary table is being created."""
+    comptime create_temp_table = Self(4)
+    """`SQLITE_CREATE_TEMP_TABLE`: A temporary table is being created."""
+    comptime create_temp_trigger = Self(5)
+    """`SQLITE_CREATE_TEMP_TRIGGER`: A temporary trigger is being created."""
+    comptime create_temp_view = Self(6)
+    """`SQLITE_CREATE_TEMP_VIEW`: A temporary view is being created."""
+    comptime create_trigger = Self(7)
+    """`SQLITE_CREATE_TRIGGER`: A trigger is being created."""
+    comptime create_view = Self(8)
+    """`SQLITE_CREATE_VIEW`: A view is being created."""
     comptime delete = Self(9)
     """`SQLITE_DELETE`: A `DELETE` statement is being prepared."""
+    comptime drop_index = Self(10)
+    """`SQLITE_DROP_INDEX`: An index is being dropped."""
     comptime drop_table = Self(11)
     """`SQLITE_DROP_TABLE`: A table is being dropped."""
+    comptime drop_temp_index = Self(12)
+    """`SQLITE_DROP_TEMP_INDEX`: An index on a temporary table is being dropped."""
+    comptime drop_temp_table = Self(13)
+    """`SQLITE_DROP_TEMP_TABLE`: A temporary table is being dropped."""
+    comptime drop_temp_trigger = Self(14)
+    """`SQLITE_DROP_TEMP_TRIGGER`: A temporary trigger is being dropped."""
+    comptime drop_temp_view = Self(15)
+    """`SQLITE_DROP_TEMP_VIEW`: A temporary view is being dropped."""
+    comptime drop_trigger = Self(16)
+    """`SQLITE_DROP_TRIGGER`: A trigger is being dropped."""
+    comptime drop_view = Self(17)
+    """`SQLITE_DROP_VIEW`: A view is being dropped."""
     comptime insert = Self(18)
     """`SQLITE_INSERT`: An `INSERT` statement is being prepared."""
     comptime pragma = Self(19)
@@ -54,8 +82,22 @@ struct AuthAction(Equatable, TrivialRegisterPassable, Writable):
     """`SQLITE_ATTACH`: A database is being attached."""
     comptime detach = Self(25)
     """`SQLITE_DETACH`: A database is being detached."""
+    comptime alter_table = Self(26)
+    """`SQLITE_ALTER_TABLE`: A table is being altered."""
+    comptime reindex = Self(27)
+    """`SQLITE_REINDEX`: An index is being rebuilt."""
+    comptime analyze = Self(28)
+    """`SQLITE_ANALYZE`: A table is being analyzed."""
+    comptime create_vtable = Self(29)
+    """`SQLITE_CREATE_VTABLE`: A virtual table is being created."""
+    comptime drop_vtable = Self(30)
+    """`SQLITE_DROP_VTABLE`: A virtual table is being dropped."""
     comptime function = Self(31)
     """`SQLITE_FUNCTION`: A function is being invoked."""
+    comptime savepoint = Self(32)
+    """`SQLITE_SAVEPOINT`: A savepoint operation is being prepared."""
+    comptime recursive = Self(33)
+    """`SQLITE_RECURSIVE`: A recursive query is being prepared."""
 
 
 # ── Authorizer result codes ─────────────────────────────────────────────
