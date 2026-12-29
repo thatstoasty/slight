@@ -90,7 +90,7 @@ def insert_existing_row(mut db: Connection) raises:
             "INSERT INTO users (name, email, age) VALUES (?1, ?2, ?3)", ("Someone else", "nog@example.com", 50)
         )
     except e:
-        if not e.code() or e.code().value() != SqliteResult.CONSTRAINT_UNIQUE:
+        if not e.code() or e.code().value() != SqliteResult.constraint_unique:
             raise e
         print("That email is already taken")
 

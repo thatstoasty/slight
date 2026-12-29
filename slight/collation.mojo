@@ -106,7 +106,7 @@ struct CollationNeeded:
             CFunctionPointer[CollationCompareCallbackFn](_collation_compare_callback),
             _no_op_collation_destructor,
         )
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("could not create collation ", self.name))
 
 

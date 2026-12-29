@@ -116,7 +116,7 @@ def _abort(kind: ConflictType, item: ChangeSetItem) raises SlightError -> Confli
 
 
 def _raise(kind: ConflictType, item: ChangeSetItem) raises SlightError -> ConflictAction:
-    raise SqliteError(SqliteResult.ERROR, String("handler refused ", kind))
+    raise SqliteError(SqliteResult.error, String("handler refused ", kind))
 
 
 def _only_t(table: String) -> Bool:
@@ -298,7 +298,7 @@ def test_apply_replicates_changes() raises:
     # Round-trips through raw bytes, e.g. after being saved or sent.
     var copy = ChangeSet(List[Byte](changeset.as_bytes()))
     assert_equal(len(copy), len(changeset))
-    replica.apply(copy, _omit, flags=ApplyFlags.INVERT)
+    replica.apply(copy, _omit, flags=ApplyFlags.invert)
     assert_equal(_rows(replica), "1:a:1;2:b:2;")
 
 

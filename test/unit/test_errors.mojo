@@ -69,7 +69,7 @@ def test_prepare_errors_are_grouped() raises:
             assert_equal(input.offset, 0)
         case _:
             raise Error(t"expected PrepareError.sql_input, got {error.value()}")
-    assert_equal(error.value().sqlite_error().value().code, SqliteResult.ERROR)
+    assert_equal(error.value().sqlite_error().value().code, SqliteResult.error)
 
     # SQLite reports no offset for an unknown table, so it stays a plain SQLite error.
     error = _prepare_error(db, "SELECT * FROM missing")
@@ -96,7 +96,7 @@ def test_code_finds_constraint_violation() raises:
     var db = _db()
     var error = _execute_error(db, "INSERT INTO t VALUES (1, 'b')")
     assert_true(Bool(error), "inserted a duplicate")
-    assert_equal(error.value().code().value(), SqliteResult.CONSTRAINT_UNIQUE)
+    assert_equal(error.value().code().value(), SqliteResult.constraint_unique)
     assert_true(Bool(error.value().sqlite_error()))
 
 
@@ -191,7 +191,7 @@ def test_sqlite_call_error_unwraps_into_slight_error() raises:
     assert_true(Bool(error), "read metadata for a missing table")
     match error.value():
         case .sqlite(e):
-            assert_equal(e.code, SqliteResult.ERROR)
+            assert_equal(e.code, SqliteResult.error)
         case _:
             raise Error(t"expected SqliteCallError.sqlite, got {error.value()}")
     # No extra level: it becomes `SlightError.sqlite`, the same as any other SQLite error.
@@ -201,7 +201,7 @@ def test_sqlite_call_error_unwraps_into_slight_error() raises:
             pass
         case _:
             raise Error(t"expected SlightError.sqlite, got {slight}")
-    assert_equal(slight.code().value(), SqliteResult.ERROR)
+    assert_equal(slight.code().value(), SqliteResult.error)
 
 
 def test_statement_query_raises_bind_error() raises:

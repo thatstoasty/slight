@@ -350,7 +350,7 @@ def test_with_context_functions() raises:
 
 def test_flags_and_removal() raises:
     var db = Connection.open_in_memory()
-    db.create_aggregate_function[Avg.step]("my_avg", flags=FunctionFlags.UTF8 | FunctionFlags.DIRECTONLY)
+    db.create_aggregate_function[Avg.step]("my_avg", flags=FunctionFlags.utf8 | FunctionFlags.direct_only)
     db.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (2); CREATE VIEW v AS SELECT my_avg(x) AS a FROM t")
     assert_equal(db.one_column[Float64]("SELECT my_avg(x) FROM t"), 2.0)
     with assert_raises(contains="unsafe use of my_avg()"):

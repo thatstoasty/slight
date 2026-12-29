@@ -105,8 +105,8 @@ def config_connect[origin: ImmOrigin, //](
     var conn = VTabConnection(db.db)
     conn.set_constraint_support(False)
     conn.set_constraint_support(True)
-    conn.config(VTabConfig.CONSTRAINT_SUPPORT)
-    conn.config(VTabConfig.INNOCUOUS)
+    conn.config(VTabConfig.constraint_support)
+    conn.config(VTabConfig.innocuous)
     return VTabConnectResult[ConfigVTab](schema="CREATE TABLE x(value INTEGER)", vtab=ConfigVTab(0))
 
 

@@ -77,7 +77,7 @@ def main() raises:
     conn.create_window_function[sum_init, sum_step, sum_finalize, sum_value, sum_inverse](
         "my_sum",
         n_arg=1,
-        flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags=FunctionFlags.utf8 | FunctionFlags.deterministic,
     )
 
     def get_row(row: Row) raises -> String:

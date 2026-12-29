@@ -108,7 +108,7 @@ Requires Mojo 1.3.0.
   `db_config`, `set_db_config` and `release_memory` raise `SqliteError`;
   `unsafe_client_data`, `register_wal_hook` and `clear_wal_hook` raise `FunctionUnavailableError`. Some lower-level calls raise the
   specific type, e.g. `SqliteError`. `SlightError.sqlite_error()` and `code()` find the SQLite error
-  wherever it is nested, e.g. `e.code().value() == SqliteResult.CONSTRAINT_UNIQUE`.
+  wherever it is nested, e.g. `e.code().value() == SqliteResult.constraint_unique`.
   `InvalidColumnError` is replaced by `InvalidColumnIndexError` and `InvalidColumnNameError`, and the
   helpers `error_msg` and `error_from_sqlite_code` are removed, as are the rusqlite error types slight
   never raises (`UTF8Error`, ...).
@@ -179,6 +179,11 @@ Requires Mojo 1.3.0.
   - `DestructorHint.static_destructor()` / `transient_destructor()` are now
     `DestructorHint.static.destructor()` / `DestructorHint.transient.destructor()`.
   - These types are no longer `TrivialRegisterPassable` (enums can't be); they are `ImplicitlyCopyable`.
+- The constants of `ApplyFlags`, `AuthAction`, `AuthResult`, `DbConfig`, `DeserializationFlag`, `FunctionFlags`,
+  `OpenFlag`, `PrepFlag`, `SerializationFlag`, `SqliteResult`, `StatementStatus`, `TraceEventCodes` and
+  `VTabConfig` are now lowercase, e.g. `OpenFlag.read_only`, `SqliteResult.constraint_unique` and
+  `AuthResult.deny`. The names are otherwise unchanged, except that `FunctionFlags.DIRECTONLY` is now
+  `FunctionFlags.direct_only` and `FunctionFlags.SELFORDER1` is now `FunctionFlags.self_order`.
 - Reworked row iteration so errors raised while stepping are no longer lost:
   - `Rows` is no longer an `Iterator` itself. Use the raising `next()`, which returns `Optional[Row]`, or a
     `for` loop. Because a `for` loop can't raise, a stepping error ends the loop and is stored; call
@@ -226,8 +231,8 @@ Requires Mojo 1.3.0.
   (`UInt128` rejects negative values).
 - `InvalidBlobSizeError` can now be constructed (`@fieldwise_init`), for `FromSQL` implementations.
 - `Connection.error_code()` and `Connection.extended_error_code()` for the most recent failure.
-- Constants for every SQLite extended result code on `SqliteResult` (e.g. `CONSTRAINT_UNIQUE`,
-  `IOERR_READ`, `BUSY_TIMEOUT`), plus `SqliteResult.name()` and `SqliteResult.primary()`.
+- Constants for every SQLite extended result code on `SqliteResult` (e.g. `constraint_unique`,
+  `ioerr_read`, `busy_timeout`), plus `SqliteResult.name()` and `SqliteResult.primary()`.
 - `Rows.next()`, `Rows.raise_if_error()` and `Rows.reset()`, with matching methods on `MappedRows` and
   `TypedRows`.
 - `ValueRef.type_name()`, `ValueRef.data_type()` and `ValueRef.unsafe_origin_cast()`.

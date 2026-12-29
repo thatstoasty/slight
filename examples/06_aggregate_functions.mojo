@@ -66,7 +66,7 @@ def main() raises:
     conn.create_aggregate_function[sum_init, sum_step, sum_finalize](
         "my_sum",
         n_arg=1,
-        flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags=FunctionFlags.utf8 | FunctionFlags.deterministic,
     )
 
     def get_result(row: Row) raises -> Int64:

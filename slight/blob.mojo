@@ -35,7 +35,7 @@ def _blob_c_int(value: Int) raises SqliteError -> c_int:
         SqliteError: With `SQLITE_TOOBIG` if `value` does not fit, rather than letting it wrap.
     """
     if value > Int(Int32.max):
-        raise SqliteError(SqliteResult.TOO_BIG, "BLOB length or offset exceeds the 2^31 - 1 byte limit")
+        raise SqliteError(SqliteResult.too_big, "BLOB length or offset exceeds the 2^31 - 1 byte limit")
     return c_int(value)
 
 

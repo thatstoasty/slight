@@ -37,7 +37,7 @@ def bench_prepare(mut b: Bencher, conn: MutExternalPointer[Connection]) raises:
     """Cost of `Connection.prepare`, with no binding or stepping."""
 
     def do() raises {imm conn}:
-        var stmt = conn[].prepare("SELECT id, name, value FROM t WHERE id = ?1", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT id, name, value FROM t WHERE id = ?1", PrepFlag.none)
         _ = stmt
 
     b.iter(do)
@@ -69,7 +69,7 @@ def bench_bind_positional(mut b: Bencher, conn: MutExternalPointer[Connection]) 
 
     def do() raises {imm conn}:
         var stmt = conn[].prepare(
-            "INSERT INTO t (id, name, value) VALUES (?1, ?2, ?3)", PrepFlag.NONE
+            "INSERT INTO t (id, name, value) VALUES (?1, ?2, ?3)", PrepFlag.none
         )
         for _ in stmt.query((1, "row", 1.5)):
             pass
@@ -82,7 +82,7 @@ def bench_bind_named(mut b: Bencher, conn: MutExternalPointer[Connection]) raise
 
     def do() raises {imm conn}:
         var stmt = conn[].prepare(
-            "INSERT INTO t (id, name, value) VALUES (:id, :name, :value)", PrepFlag.NONE
+            "INSERT INTO t (id, name, value) VALUES (:id, :name, :value)", PrepFlag.none
         )
         for _ in stmt.query({":id": "1", ":name": "row", ":value": "1.5"}):
             pass
@@ -96,7 +96,7 @@ def bench_reset_and_rebind(mut b: Bencher, conn: MutExternalPointer[Connection])
 
     def do() raises {imm conn}:
         var stmt = conn[].prepare(
-            "INSERT INTO t (id, name, value) VALUES (?1, ?2, ?3)", PrepFlag.NONE
+            "INSERT INTO t (id, name, value) VALUES (?1, ?2, ?3)", PrepFlag.none
         )
         for i in range(20):
             stmt.reset()

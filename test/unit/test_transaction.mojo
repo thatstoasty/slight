@@ -438,8 +438,8 @@ def _deny_savepoint_begin(
 ) -> AuthResult:
     # 32 is SQLITE_SAVEPOINT; arg1 is the operation (BEGIN, RELEASE or ROLLBACK).
     if action.value == 32 and arg1 and arg1.value() == "BEGIN":
-        return AuthResult.DENY
-    return AuthResult.OK
+        return AuthResult.deny
+    return AuthResult.ok
 
 
 def test_failed_nested_savepoint_keeps_outer() raises:

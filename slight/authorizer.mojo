@@ -32,29 +32,29 @@ struct AuthAction(Equatable, TrivialRegisterPassable, Writable):
     var value: Int32
     """Internal enum value."""
 
-    comptime CREATE_TABLE = Self(2)
+    comptime create_table = Self(2)
     """`SQLITE_CREATE_TABLE`: A table is being created."""
-    comptime DELETE = Self(9)
+    comptime delete = Self(9)
     """`SQLITE_DELETE`: A `DELETE` statement is being prepared."""
-    comptime DROP_TABLE = Self(11)
+    comptime drop_table = Self(11)
     """`SQLITE_DROP_TABLE`: A table is being dropped."""
-    comptime INSERT = Self(18)
+    comptime insert = Self(18)
     """`SQLITE_INSERT`: An `INSERT` statement is being prepared."""
-    comptime PRAGMA = Self(19)
+    comptime pragma = Self(19)
     """`SQLITE_PRAGMA`: A `PRAGMA` statement is being prepared."""
-    comptime READ = Self(20)
+    comptime read = Self(20)
     """`SQLITE_READ`: A column is being read."""
-    comptime SELECT = Self(21)
+    comptime select = Self(21)
     """`SQLITE_SELECT`: A `SELECT` statement is being prepared."""
-    comptime TRANSACTION = Self(22)
+    comptime transaction = Self(22)
     """`SQLITE_TRANSACTION`: A transaction operation is being prepared."""
-    comptime UPDATE = Self(23)
+    comptime update = Self(23)
     """`SQLITE_UPDATE`: An `UPDATE` statement is being prepared."""
-    comptime ATTACH = Self(24)
+    comptime attach = Self(24)
     """`SQLITE_ATTACH`: A database is being attached."""
-    comptime DETACH = Self(25)
+    comptime detach = Self(25)
     """`SQLITE_DETACH`: A database is being detached."""
-    comptime FUNCTION = Self(31)
+    comptime function = Self(31)
     """`SQLITE_FUNCTION`: A function is being invoked."""
 
 
@@ -68,11 +68,11 @@ struct AuthResult(Equatable, TrivialRegisterPassable, Writable):
     var value: Int32
     """Internal enum value."""
 
-    comptime OK = Self(0)
+    comptime ok = Self(0)
     """`SQLITE_OK`: Allow the action."""
-    comptime DENY = Self(1)
+    comptime deny = Self(1)
     """`SQLITE_DENY`: Abort the SQL statement with an error."""
-    comptime IGNORE = Self(2)
+    comptime ignore = Self(2)
     """`SQLITE_IGNORE`: Disallow the specific action but allow the SQL
     statement to continue (e.g. treat a denied column read as NULL)."""
 
@@ -138,7 +138,7 @@ def _authorizer_callback(
             access, or NULL if the access is a direct result of top-level SQL.
 
     Returns:
-        One of `AuthResult.OK`, `AuthResult.DENY`, or `AuthResult.IGNORE`.
+        One of `AuthResult.ok`, `AuthResult.deny`, or `AuthResult.ignore`.
     """
     # `clear_authorizer` fully unregisters via `sqlite3_set_authorizer(db, NULL,
     # NULL)`, so SQLite never invokes this trampoline once cleared; `ctx` is

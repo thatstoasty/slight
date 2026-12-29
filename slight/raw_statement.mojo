@@ -122,13 +122,13 @@ struct RawStatement(
             A `SQLITE_MISMATCH` error for a NULL column, otherwise the connection's current error.
         """
         if DataType(self.column_type(idx)) == DataType.null:
-            return SqliteError(SqliteResult.MISMATCH, String(t"column {idx} is NULL"))
+            return SqliteError(SqliteResult.mismatch, String(t"column {idx} is NULL"))
 
         guard case .some(db) = sqlite3_db_handle(self.stmt) else:
-            return SqliteError(SqliteResult.NO_MEM, None)
+            return SqliteError(SqliteResult.no_mem, None)
         var code = SqliteResult(sqlite3_errcode(db))
-        if code == SqliteResult.OK:
-            code = SqliteResult.NO_MEM
+        if code == SqliteResult.ok:
+            code = SqliteResult.no_mem
         return decode_error(db, code)
 
     def _unsafe_column_text(self, idx: UInt) raises SqliteError -> StringSpan[origin_of(self)]:
@@ -197,7 +197,7 @@ struct RawStatement(
 
         var length = sqlite3_column_bytes(self.unsafe_ptr(), c_int(idx))
         if length < 0:
-            raise SqliteError(SqliteResult.INTERNAL, String(t"column {idx} has a negative length: {length}"))
+            raise SqliteError(SqliteResult.internal, String(t"column {idx} has a negative length: {length}"))
 
         # Widest bound we can express: the statement. The real bound is "until
         # the next step/reset/finalize or type conversion on this column".

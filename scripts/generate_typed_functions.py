@@ -161,7 +161,7 @@ def scalar_method(n: int) -> str:
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes {count} as an SQL function.
 
@@ -241,7 +241,7 @@ def aggregate_method(n: int, window: bool) -> str:
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises {"SlightError" if window else "SqliteError"}:
         """Registers {article} {kind} function that takes {arguments}, from a state type and its functions.
 

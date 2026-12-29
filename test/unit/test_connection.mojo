@@ -84,7 +84,7 @@ def test_path() raises:
 
 def test_open_failure() raises:
     with assert_raises(contains="[SQLITE_CANTOPEN (14)] unable to open database file"):
-        _ = Connection.open("no_such_file.db", OpenFlag.READ_ONLY)
+        _ = Connection.open("no_such_file.db", OpenFlag.read_only)
 
 
 # def test_table_creation_and_insertion() raises:
@@ -143,8 +143,8 @@ def test_open_failure() raises:
 
 def test_bad_open_flags() raises:
     var bad_flags = [
-        OpenFlag.READ_ONLY | OpenFlag.READ_WRITE,
-        OpenFlag.READ_ONLY | OpenFlag.CREATE
+        OpenFlag.read_only | OpenFlag.read_write,
+        OpenFlag.read_only | OpenFlag.create
     ]
 
     for flags in bad_flags:
@@ -649,7 +649,7 @@ def test_alter_table() raises:
 
 
 # def test_db_is_read_only() raises:
-#     var db = Connection.open(":memory:", OpenFlag.READ_ONLY)
+#     var db = Connection.open(":memory:", OpenFlag.read_only)
 #     assert_false(db.is_read_only("main"))
 
 

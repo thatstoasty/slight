@@ -187,7 +187,7 @@ def main() raises:
     var db = Connection.open_in_memory()
     # Finalize statements and close BLOB/backup handles before this point.
     var result = db^.close()
-    if result != SqliteResult.OK:
+    if result != SqliteResult.ok:
         raise Error("Could not close SQLite connection")
 ```
 
@@ -520,7 +520,7 @@ def main() raises:
         insert(db, 1)
     except e:
         # `code()` finds the SQLite result code wherever it is nested.
-        if e.code() and e.code().value() == SqliteResult.CONSTRAINT_UNIQUE:
+        if e.code() and e.code().value() == SqliteResult.constraint_unique:
             print("already inserted")
 
     try:
@@ -564,7 +564,7 @@ def main() raises:
 - If the function raises, or an argument has the wrong type, the query fails with that error.
 - Registering the same name with a different number of arguments adds an overload.
 - The function can't capture variables or declare its arguments `var`. A generic function, such as `math.sqrt`, needs a small wrapper with concrete types.
-- By default SQLite may assume that the same arguments always give the same result. If they don't, pass `flags=FunctionFlags.UTF8`.
+- By default SQLite may assume that the same arguments always give the same result. If they don't, pass `flags=FunctionFlags.utf8`.
 
 For a variable number of arguments, user data, or direct access to SQLite's values, write a function that takes a `Context`, and pass the number of arguments as `n_arg` (-1 for any number):
 
@@ -790,7 +790,7 @@ def main() raises:
 
     # Enable tracing for statement and profile events
     db.register_trace_function(
-        TraceEventCodes.STMT | TraceEventCodes.PROFILE, my_tracer
+        TraceEventCodes.stmt | TraceEventCodes.profile, my_tracer
     )
 
     _ = db.execute("CREATE TABLE log (msg TEXT)")
@@ -804,10 +804,10 @@ Trace event types:
 
 | Event | Description | Available Data |
 | ------- | ------------- | ---------------- |
-| `STMT` | Fired when a statement starts executing | `sql()`, `stmt_sql()`, `expanded_sql()` |
-| `PROFILE` | Fired when a statement finishes | `duration_ns()`, `stmt_sql()`, `get_status()` |
-| `ROW` | Fired each time a result row is produced | `stmt_sql()` |
-| `CLOSE` | Fired when the connection is closing | `is_autocommit()`, `db_filename()` |
+| `stmt` | Fired when a statement starts executing | `sql()`, `stmt_sql()`, `expanded_sql()` |
+| `profile` | Fired when a statement finishes | `duration_ns()`, `stmt_sql()`, `get_status()` |
+| `row` | Fired each time a result row is produced | `stmt_sql()` |
+| `close` | Fired when the connection is closing | `is_autocommit()`, `db_filename()` |
 
 Use `TraceEventCodes.all()` to monitor all event types at once.
 
@@ -978,7 +978,7 @@ def main() raises:
   and `abort` rolls the whole apply back and raises. An error raised by the handler also aborts the
   apply and is re-raised from `apply()`.
 - `ChangeSet.as_bytes()` and `ChangeSet(bytes)` let you save or send a changeset and load it again.
-- `apply()` accepts a `filter` to limit which tables are changed and `ApplyFlags` such as `INVERT`.
+- `apply()` accepts a `filter` to limit which tables are changed and `ApplyFlags` such as `invert`.
 
 > **Note:** Sessions require a libsqlite3 built with `SQLITE_ENABLE_SESSION` and
 > `SQLITE_ENABLE_PREUPDATE_HOOK` (the conda-forge build that `pixi` installs has both); otherwise
@@ -1073,9 +1073,9 @@ def deny_drops(
     db_name: Optional[ImmExternalStringSpan],
     trigger_or_view: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
-    if action == AuthAction.DROP_TABLE:
-        return AuthResult.DENY
-    return AuthResult.OK
+    if action == AuthAction.drop_table:
+        return AuthResult.deny
+    return AuthResult.ok
 
 def main() raises:
     var db = Connection.open_in_memory()
@@ -1089,7 +1089,7 @@ def main() raises:
     db.clear_authorizer()
 ```
 
-> **Note:** `AuthResult.DENY` aborts the SQL statement with an error; `AuthResult.IGNORE` disallows just the specific action (e.g. a denied column read is treated as NULL) while letting the rest of the statement proceed; `AuthResult.OK` allows the action. `AuthAction` covers common action codes (`CREATE_TABLE`, `DROP_TABLE`, `READ`, `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `PRAGMA`, `TRANSACTION`, `ATTACH`, `DETACH`, `FUNCTION`); see [SQLite's authorizer action codes](https://www.sqlite.org/c3ref/c_alter_table.html) for the full list. Registering or clearing an authorizer invalidates previously prepared statements.
+> **Note:** `AuthResult.deny` aborts the SQL statement with an error; `AuthResult.ignore` disallows just the specific action (e.g. a denied column read is treated as NULL) while letting the rest of the statement proceed; `AuthResult.ok` allows the action. `AuthAction` covers common action codes (`create_table`, `drop_table`, `read`, `insert`, `update`, `delete`, `select`, `pragma`, `transaction`, `attach`, `detach`, `function`); see [SQLite's authorizer action codes](https://www.sqlite.org/c3ref/c_alter_table.html) for the full list. Registering or clearing an authorizer invalidates previously prepared statements.
 
 ### Extension Loading
 
@@ -1171,15 +1171,15 @@ from slight.result import SqliteResult
 
 def main() raises:
     var url = "file:my_shared_db?mode=memory&cache=shared"
-    var flags = OpenFlag.READ_WRITE | OpenFlag.URI | OpenFlag.CREATE
+    var flags = OpenFlag.read_write | OpenFlag.uri | OpenFlag.create
     var db = Connection.open(url, flags)
 
     # is_locked returns True for SQLITE_LOCKED_SHAREDCACHE (262)
-    print(db.is_locked(SqliteResult.LOCKED_SHAREDCACHE))  # True
+    print(db.is_locked(SqliteResult.locked_sharedcache))  # True
 
     # Returns False for other result codes
-    print(db.is_locked(SqliteResult.OK))    # False
-    print(db.is_locked(SqliteResult.BUSY))  # False
+    print(db.is_locked(SqliteResult.ok))    # False
+    print(db.is_locked(SqliteResult.busy))  # False
 ```
 
 #### Waiting for an Unlock Notification
@@ -1194,7 +1194,7 @@ from slight.transaction import TransactionBehavior
 
 def main() raises:
     var url = "file:unlock_demo?mode=memory&cache=shared"
-    var flags = OpenFlag.READ_WRITE | OpenFlag.URI | OpenFlag.CREATE
+    var flags = OpenFlag.read_write | OpenFlag.uri | OpenFlag.create
 
     var db1 = Connection.open(url, flags)
     db1.execute_batch("CREATE TABLE items (value INTEGER)")
@@ -1207,9 +1207,9 @@ def main() raises:
 
     # db2 can check if it's locked and wait for the notification
     var rc = db2.wait_for_unlock_notify()
-    if rc == SqliteResult.OK:
+    if rc == SqliteResult.ok:
         print("Lock released, safe to retry")
-    elif rc == SqliteResult.LOCKED:
+    elif rc == SqliteResult.locked:
         print("Deadlock detected, should roll back")
 
     tx.rollback()
@@ -1456,8 +1456,8 @@ def main() raises:
     print(version())  # The libsqlite3 actually loaded, e.g. 3.55.0
 
     # Connection options, including ones with no PRAGMA equivalent.
-    _ = db.set_db_config(DbConfig.ENABLE_FKEY, True)
-    _ = db.set_db_config(DbConfig.DEFENSIVE, True)
+    _ = db.set_db_config(DbConfig.enable_fkey, True)
+    _ = db.set_db_config(DbConfig.defensive, True)
 
     db.execute_batch("CREATE TABLE users (id INTEGER PRIMARY KEY, name VARCHAR(20))")
     var stmt = db.prepare("SELECT name AS who, count(*) FROM users WHERE id = :id")
@@ -1677,19 +1677,19 @@ def main() raises:
     while stmt.step():
         pass
 
-    print("runs:      ", stmt.get_status(StatementStatus.RUN))
-    print("vm steps:  ", stmt.get_status(StatementStatus.VM_STEP))
-    print("sorts:     ", stmt.get_status(StatementStatus.SORT))
-    print("full scans:", stmt.get_status(StatementStatus.FULLSCAN_STEP))
+    print("runs:      ", stmt.get_status(StatementStatus.run))
+    print("vm steps:  ", stmt.get_status(StatementStatus.vm_step))
+    print("sorts:     ", stmt.get_status(StatementStatus.sort))
+    print("full scans:", stmt.get_status(StatementStatus.fullscan_step))
 
     # Read-and-clear, so the next measurement starts from zero.
-    _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
+    _ = stmt.get_status(StatementStatus.vm_step, reset=True)
 ```
 
 Counters accumulate across executions rather than resetting per run, so a
 statement executed twice reports `RUN == 2`. `StatementStatus` covers
-`FULLSCAN_STEP`, `SORT`, `AUTOINDEX`, `VM_STEP`, `REPREPARE`, `RUN`,
-`FILTER_MISS`, `FILTER_HIT`, and `MEMUSED`; see the
+`fullscan_step`, `sort`, `autoindex`, `vm_step`, `reprepare`, `run`,
+`filter_miss`, `filter_hit`, and `memused`; see the
 [SQLite documentation](https://www.sqlite.org/c3ref/c_stmtstatus_counter.html)
 for what each one measures.
 
@@ -1913,6 +1913,6 @@ And took notes from:
 - The binding layers now thread real origins through `sqlite3*`, `sqlite3_stmt*`, and `sqlite3_context*` arguments (immutable for read-only calls, mutable for the rest) instead of the blanket untracked origin they used before. The remaining known gap is that column accessors (`_unsafe_column_text`, `_unsafe_column_blob`, `Row.get_ref`) can only be bounded by the *statement*, while SQLite actually invalidates those pointers on the next `step`/`reset`/`finalize`. That bound is not expressible today, and Mojo does not yet enforce borrow exclusivity, so those accessors carry an `unsafe_` prefix and copy-before-you-step is the caller's responsibility. Revisit once origins can express it.
 - I would like `RowTransformFn` to be properly parametrized on the connection and statement origins for `Row`, but I can't get partial parameter binding working for `Connection` functions. Maybe I'll revisit that one day.
 - Improve CSV Reader logic.
-- Avoid looking up the loaded library on every C call. With dynamic loading, `sqlite()` finds the process-global function table each time, which costs about 8ns per call: roughly a third of the time to scan a row, or half with `OpenFlag.NO_MUTEX`. Keeping a pointer to the table in each statement and connection and passing it to every `sqlite3_*` wrapper removes that cost, but it was too clunky. Revisit if Mojo gains cheap global variables, or another way to make `sqlite()` itself fast. Static linking doesn't have this cost.
+- Avoid looking up the loaded library on every C call. With dynamic loading, `sqlite()` finds the process-global function table each time, which costs about 8ns per call: roughly a third of the time to scan a row, or half with `OpenFlag.no_mutex`. Keeping a pointer to the table in each statement and connection and passing it to every `sqlite3_*` wrapper removes that cost, but it was too clunky. Revisit if Mojo gains cheap global variables, or another way to make `sqlite()` itself fast. Static linking doesn't have this cost.
 - Replace `CFunctionPointer` (`slight/sqlite3/types.mojo`) once Mojo has a nullable function type the size of a C function pointer. `Optional` of a plain function type is wider, so every callback that may be NULL is wrapped in it, both in `sqlite3_module` and as an argument to the `sqlite3_*` functions. The wrapper relies on `std.utils._nicheable`, a private module that a Mojo release could rename or change. Modular is planning C FFI improvements for 2027; revisit then.
 - `Connection` and `Statement` now take `mut self` for anything that mutates the underlying handle (preparing, binding, stepping, registering callbacks) and plain `self` for read-only queries. This is why `prepare`, `execute`, and `query` need a `var db`/`var stmt` binding rather than a temporary.

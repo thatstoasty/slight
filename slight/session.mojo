@@ -245,15 +245,15 @@ struct ApplyFlags(TrivialRegisterPassable, Writable):
     var value: c_int
     """The integer value of the flags."""
 
-    comptime NONE = Self(0)
+    comptime none = Self(0)
     """No flags."""
-    comptime NO_SAVEPOINT = Self(SQLITE_CHANGESETAPPLY_NOSAVEPOINT)
+    comptime no_savepoint = Self(SQLITE_CHANGESETAPPLY_NOSAVEPOINT)
     """Don't wrap the apply in a savepoint, so a failure partway leaves earlier changes in place."""
-    comptime INVERT = Self(SQLITE_CHANGESETAPPLY_INVERT)
+    comptime invert = Self(SQLITE_CHANGESETAPPLY_INVERT)
     """Apply the inverse of the changeset, undoing it."""
-    comptime IGNORE_NO_OP = Self(SQLITE_CHANGESETAPPLY_IGNORENOOP)
+    comptime ignore_no_op = Self(SQLITE_CHANGESETAPPLY_IGNORENOOP)
     """Skip changes that would have no effect instead of reporting them as conflicts."""
-    comptime FK_NO_ACTION = Self(SQLITE_CHANGESETAPPLY_FKNOACTION)
+    comptime fk_no_action = Self(SQLITE_CHANGESETAPPLY_FKNOACTION)
     """Treat every foreign key action as NO ACTION while applying."""
 
     def __init__(out self):
@@ -304,7 +304,7 @@ def _check(rc: SqliteResult, what: StaticString) raises SqliteError:
     Raises:
         SqliteError: If `rc` is not `SQLITE_OK`.
     """
-    if rc != SqliteResult.OK:
+    if rc != SqliteResult.ok:
         raise SqliteError(rc, String(what, " failed: ", rc))
 
 
@@ -357,7 +357,7 @@ struct ChangeSet(Iterable, Movable, Sized):
 
         var mem = sqlite3_malloc64(UInt64(len(data)))
         guard case .some(ptr) = mem else:
-            raise SqliteError(SqliteResult.NO_MEM, String("could not allocate a ", len(data), "-byte changeset"))
+            raise SqliteError(SqliteResult.no_mem, String("could not allocate a ", len(data), "-byte changeset"))
         var dst = ptr.unsafe_bitcast[c_uchar]()
         for i in range(len(data)):
             dst[unsafe_offset=i] = data[i]
@@ -601,7 +601,7 @@ struct ChangeSetItem[origin: ImmOrigin = ImmUntrackedOrigin](Movable):
         # `sqlite3changeset_op` always returns SQLITE_OK; the table name is only NULL when the iterator
         # isn't on a change (before `next()`, or for an empty changeset).
         guard case .some(name) = table else:
-            raise SqliteError(SqliteResult.MISUSE, "sqlite3changeset_op: the iterator is not on a change")
+            raise SqliteError(SqliteResult.misuse, "sqlite3changeset_op: the iterator is not on a change")
 
         return ChangeSetOperation(
             String(CStringSpan(unsafe_from_ptr=name)), Int(n_col), UpdateOperation(Int32(op)), indirect != 0
@@ -860,7 +860,7 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
             "sqlite3changeset_start_v2",
         )
         guard case .some(it) = maybe_it else:
-            raise SqliteError(SqliteResult.NO_MEM, "sqlite3changeset_start_v2 returned no iterator")
+            raise SqliteError(SqliteResult.no_mem, "sqlite3changeset_start_v2 returned no iterator")
         self.it = it
 
     def __deinit__(deinit self):
@@ -893,9 +893,9 @@ struct ChangeSetIter[origin: ImmOrigin](FallibleIterator, Movable):
         """
         self._start()
         var rc = sqlite3changeset_next(self.it.value())
-        if rc == SqliteResult.ROW:
+        if rc == SqliteResult.row:
             return True
-        if rc == SqliteResult.DONE:
+        if rc == SqliteResult.done:
             return False
         raise SqliteError(rc, String("sqlite3changeset_next failed: ", rc))
 
@@ -980,7 +980,7 @@ struct ChangeGroup(Movable):
         var maybe_group: Optional[MutExternalPointer[sqlite3_changegroup]] = None
         _check(sqlite3changegroup_new(Pointer(to=maybe_group)), "sqlite3changegroup_new")
         guard case .some(group) = maybe_group else:
-            raise SqliteError(SqliteResult.NO_MEM, "sqlite3changegroup_new returned no changegroup")
+            raise SqliteError(SqliteResult.no_mem, "sqlite3changegroup_new returned no changegroup")
         self.group = group
 
     def __deinit__(deinit self):
@@ -1092,12 +1092,12 @@ struct Session[conn: MutOrigin](Movable):
         """
         if connection[]._preupdate_hook_registered:
             raise SqliteError(
-                SqliteResult.MISUSE,
+                SqliteResult.misuse,
                 "cannot create a session while a pre-update hook is registered; call clear_preupdate_hook()",
             )
         var session: Optional[MutExternalPointer[sqlite3_session]] = None
         var rc = sqlite3session_create(connection[].unsafe_ptr(), db_name.as_c_string_span().ptr(), Pointer(to=session))
-        if rc != SqliteResult.OK or not session:
+        if rc != SqliteResult.ok or not session:
             raise connection[].decode_error(rc)
 
         self.connection = connection
@@ -1201,7 +1201,7 @@ struct Session[conn: MutOrigin](Movable):
         var rc = sqlite3session_diff(
             self.session, from_db.as_c_string_span().ptr(), table.as_c_string_span().ptr(), Pointer(to=maybe_errmsg)
         )
-        if rc == SqliteResult.OK:
+        if rc == SqliteResult.ok:
             return
 
         guard case .some(errmsg) = maybe_errmsg else:

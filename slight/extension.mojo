@@ -77,8 +77,8 @@ def init_extension[
     except e:
         _set_error_message(table, pz_err_msg, String(e))
         _keep_library_loaded()
-        return SqliteResult.ERROR.value
-    return SqliteResult.OK_LOAD_PERMANENTLY.value
+        return SqliteResult.error.value
+    return SqliteResult.ok_load_permanently.value
 
 
 struct _DlInfo:

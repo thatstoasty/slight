@@ -93,7 +93,7 @@ def bench_scalar_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) raise
 
     def do() raises {imm conn}:
         conn[].create_scalar_function[halve]("halve", n_arg=1)
-        var stmt = conn[].prepare("SELECT halve(value) FROM t", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT halve(value) FROM t", PrepFlag.none)
         for _ in stmt.query():
             pass
 
@@ -105,7 +105,7 @@ def bench_typed_scalar_udf(mut b: Bencher, conn: MutExternalPointer[Connection])
 
     def do() raises {imm conn}:
         conn[].create_scalar_function[halve_typed]("halve_typed")
-        var stmt = conn[].prepare("SELECT halve_typed(value) FROM t", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT halve_typed(value) FROM t", PrepFlag.none)
         for _ in stmt.query():
             pass
 
@@ -119,9 +119,9 @@ def bench_aggregate_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) ra
         conn[].create_aggregate_function[sum_init, sum_step, sum_finalize](
             "my_sum",
             n_arg=1,
-            flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+            flags=FunctionFlags.utf8 | FunctionFlags.deterministic,
         )
-        var stmt = conn[].prepare("SELECT my_sum(value) FROM t", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT my_sum(value) FROM t", PrepFlag.none)
         for _ in stmt.query():
             pass
 
@@ -136,11 +136,11 @@ def bench_window_udf(mut b: Bencher, conn: MutExternalPointer[Connection]) raise
         conn[].create_window_function[sum_init, sum_step, sum_finalize, sum_value, sum_inverse](
             "my_sum",
             n_arg=1,
-            flags=FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+            flags=FunctionFlags.utf8 | FunctionFlags.deterministic,
         )
         var stmt = conn[].prepare(
             "SELECT value, my_sum(value) OVER (ORDER BY value ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t",
-            PrepFlag.NONE,
+            PrepFlag.none,
         )
         for _ in stmt.query():
             pass
@@ -153,7 +153,7 @@ def bench_typed_aggregate_udf(mut b: Bencher, conn: MutExternalPointer[Connectio
 
     def do() raises {imm conn}:
         conn[].create_aggregate_function[Sum.step]("typed_sum")
-        var stmt = conn[].prepare("SELECT typed_sum(value) FROM t", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT typed_sum(value) FROM t", PrepFlag.none)
         for _ in stmt.query():
             pass
 
@@ -167,7 +167,7 @@ def bench_typed_window_udf(mut b: Bencher, conn: MutExternalPointer[Connection])
         conn[].create_window_function[Sum.step, Sum.inverse]("typed_sum")
         var stmt = conn[].prepare(
             "SELECT value, typed_sum(value) OVER (ORDER BY value ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t",
-            PrepFlag.NONE,
+            PrepFlag.none,
         )
         for _ in stmt.query():
             pass

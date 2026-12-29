@@ -54,11 +54,11 @@ def test_column_source() raises:
 def test_db_config_foreign_keys() raises:
     var db = _db()
     db.execute_batch("CREATE TABLE posts (user_id INTEGER REFERENCES users(id))")
-    assert_false(db.db_config(DbConfig.ENABLE_FKEY))
+    assert_false(db.db_config(DbConfig.enable_fkey))
     db.execute_batch("INSERT INTO posts VALUES (42)")  # Not enforced yet.
 
-    assert_true(db.set_db_config(DbConfig.ENABLE_FKEY, True))
-    assert_true(db.db_config(DbConfig.ENABLE_FKEY))
+    assert_true(db.set_db_config(DbConfig.enable_fkey, True))
+    assert_true(db.db_config(DbConfig.enable_fkey))
     with assert_raises(contains="FOREIGN KEY"):
         db.execute_batch("INSERT INTO posts VALUES (43)")
 
@@ -67,11 +67,11 @@ def test_db_config_defensive() raises:
     var db = _db()
     db.execute_batch("PRAGMA writable_schema = ON")
     db.execute_batch("UPDATE sqlite_schema SET sql = sql")  # Allowed without defensive mode.
-    assert_true(db.set_db_config(DbConfig.DEFENSIVE, True))
+    assert_true(db.set_db_config(DbConfig.defensive, True))
     # Defensive mode blocks direct writes to the schema table, even with writable_schema on.
     with assert_raises():
         db.execute_batch("UPDATE sqlite_schema SET sql = sql")
-    assert_false(db.set_db_config(DbConfig.DEFENSIVE, False))
+    assert_false(db.set_db_config(DbConfig.defensive, False))
 
 
 def test_db_config_unknown_option_raises() raises:
@@ -167,9 +167,9 @@ def test_open_with_vfs() raises:
 
 def test_set_errmsg() raises:
     var db = _db()
-    db.set_errmsg(SqliteResult.BUSY, "custom message")
-    assert_equal(db.db.error_code(), SqliteResult.BUSY)
-    assert_equal(db.error_msg(SqliteResult.BUSY).value(), "custom message")
+    db.set_errmsg(SqliteResult.busy, "custom message")
+    assert_equal(db.db.error_code(), SqliteResult.busy)
+    assert_equal(db.error_msg(SqliteResult.busy).value(), "custom message")
 
 
 struct _Tracked(Movable):

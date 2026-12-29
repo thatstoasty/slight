@@ -132,13 +132,13 @@ def _on_trace(event: TraceEvent) -> NoneType:
 
 def test_trace() raises:
     var db = _db()
-    db.register_trace_function(TraceEventCodes.STMT, _on_trace)
+    db.register_trace_function(TraceEventCodes.stmt, _on_trace)
     db.execute_batch(INSERT)
     assert_equal(_take_calls(), 1)
     db.clear_trace_function()
     db.execute_batch(INSERT)
     assert_equal(_take_calls(), 0)
-    db.register_trace_function(TraceEventCodes.STMT, _on_trace)
+    db.register_trace_function(TraceEventCodes.stmt, _on_trace)
     db.execute_batch(INSERT)
     assert_equal(_take_calls(), 1)
 
@@ -169,7 +169,7 @@ def _authorize(
     trigger: Optional[ImmExternalStringSpan],
 ) -> AuthResult:
     _calls()[] += 1
-    return AuthResult.OK
+    return AuthResult.ok
 
 
 def test_authorizer() raises:

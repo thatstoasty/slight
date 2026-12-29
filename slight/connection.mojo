@@ -295,12 +295,12 @@ struct Connection(Movable):
             try:
                 _ = db.execute("INSERT INTO t VALUES (1)")
             except e:
-                if db.error_code() == SqliteResult.CONSTRAINT:
+                if db.error_code() == SqliteResult.constraint:
                     print("duplicate:", db.extended_error_code().name())
         ```
 
         Returns:
-            The primary result code, e.g. `SqliteResult.CONSTRAINT`.
+            The primary result code, e.g. `SqliteResult.constraint`.
         """
         return self.db.error_code()
 
@@ -313,7 +313,7 @@ struct Connection(Movable):
         value is meaningful.
 
         Returns:
-            The extended result code, e.g. `SqliteResult.CONSTRAINT_UNIQUE`.
+            The extended result code, e.g. `SqliteResult.constraint_unique`.
         """
         return self.db.extended_error_code()
 
@@ -348,7 +348,7 @@ struct Connection(Movable):
         A connection from `unsafe_borrow()` isn't closed: only the wrapper is destroyed.
 
         Returns:
-            SQLite's result code: `SqliteResult.OK`, or `SqliteResult.BUSY` if a statement, BLOB
+            SQLite's result code: `SqliteResult.ok`, or `SqliteResult.busy` if a statement, BLOB
             handle or backup on this connection is still open.
         """
         self.cache^.finalize()
@@ -458,7 +458,7 @@ struct Connection(Movable):
         return RawStatement(stmt)
 
     def prepare(
-        mut self, sql: String, flags: PrepFlag = PrepFlag.NONE
+        mut self, sql: String, flags: PrepFlag = PrepFlag.none
     ) raises PrepareError -> Statement[origin_of(self)]:
         """Prepares a SQL statement for execution.
 
@@ -496,7 +496,7 @@ struct Connection(Movable):
                 _ = stmt.execute((i,))
         ```
 
-        Statements are compiled with `PrepFlag.PREPARE_PERSISTENT`, which tells SQLite they will be
+        Statements are compiled with `PrepFlag.prepare_persistent`, which tells SQLite they will be
         kept and reused. Call `Statement.discard()` to finalize a cached statement instead of
         returning it to the cache.
 
@@ -517,7 +517,7 @@ struct Connection(Movable):
             var cached_stmt, cached_key = self.cache.take(index.value())
             return Statement[origin_of(self)](Pointer(to=self), cached_stmt^, cached_key^)
         var key = String(trimmed)
-        var stmt = self._prepare_raw(key, PrepFlag.PREPARE_PERSISTENT)
+        var stmt = self._prepare_raw(key, PrepFlag.prepare_persistent)
         return Statement[origin_of(self)](Pointer(to=self), stmt^, key^)
 
     def set_prepared_statement_cache_capacity(mut self, capacity: Int):
@@ -609,7 +609,7 @@ struct Connection(Movable):
         """
         var current_sql = String(*sql)
         while current_sql.byte_length() > 0:
-            var stmt, tail = self.db.prepare(current_sql, PrepFlag.NONE)
+            var stmt, tail = self.db.prepare(current_sql, PrepFlag.none)
             if stmt:
                 var s = Statement(Pointer(to=self), RawStatement(stmt.take()))
                 if s.step():
@@ -633,7 +633,7 @@ struct Connection(Movable):
         """Returns whether an on/off connection option is enabled.
 
         Args:
-            option: The option, e.g. `DbConfig.DEFENSIVE`.
+            option: The option, e.g. `DbConfig.defensive`.
 
         Returns:
             True if the option is on.
@@ -648,11 +648,11 @@ struct Connection(Movable):
     def set_db_config(mut self, option: DbConfig, enabled: Bool) raises SqliteError -> Bool:
         """Turns an on/off connection option on or off.
 
-        Some options (e.g. `ENABLE_FKEY`) can't change inside a transaction, and some (e.g.
-        `ENABLE_LOAD_EXTENSION`) are best set right after opening; check the return value.
+        Some options (e.g. `enable_fkey`) can't change inside a transaction, and some (e.g.
+        `enable_load_extension`) are best set right after opening; check the return value.
 
         Args:
-            option: The option, e.g. `DbConfig.DEFENSIVE`.
+            option: The option, e.g. `DbConfig.defensive`.
             enabled: Whether to turn it on.
 
         Returns:
@@ -681,7 +681,7 @@ struct Connection(Movable):
         """
         guard case .some(state) = self.db.transaction_state(db_name) else:
             # `sqlite3_txn_state` returns -1 for an unknown schema without setting an error message.
-            raise SqliteError(SqliteResult.ERROR, String("unknown database ", db_name.value()))
+            raise SqliteError(SqliteResult.error, String("unknown database ", db_name.value()))
         return state
 
     def is_read_only(self, var db_name: String = "main") raises -> Bool:
@@ -764,7 +764,7 @@ struct Connection(Movable):
         ), t"`T` must conform to the `FromSQL` trait. {reflect[T].name()} does not implement `FromSQL`."
         _assert_params[P]()
 
-        var stmt = self.prepare(sql, PrepFlag.NONE)
+        var stmt = self.prepare(sql, PrepFlag.none)
         var rows = stmt.query(params)
         guard case .some(row) = rows.next() else:
             raise QueryReturnedNoRowsError()
@@ -1040,9 +1040,9 @@ struct Connection(Movable):
             Pointer(to=auto_inc),
         )
 
-        if r == SqliteResult.OK:
+        if r == SqliteResult.ok:
             return True
-        elif r == SqliteResult.ERROR:
+        elif r == SqliteResult.error:
             return False
         else:
             raise self.decode_error(r)
@@ -1107,7 +1107,7 @@ struct Connection(Movable):
             code.value,
             Optional(message.value().as_c_string_span().ptr().unsafe_mut_cast[False]()) if message else None,
         )
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, "sqlite3_set_errmsg failed")
 
     def set_client_data[T: Movable & Deinitable](mut self, var name: String, var value: T) raises SqliteCallError:
@@ -1134,7 +1134,7 @@ struct Connection(Movable):
             _box_value(value^),
             CFunctionPointer[ResultDestructorFn](_free_moved_box[T]),
         )
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("could not store client data ", name))
 
     def remove_client_data(mut self, var name: String) raises SqliteCallError:
@@ -1148,7 +1148,7 @@ struct Connection(Movable):
             FunctionUnavailableError: If the loaded libsqlite3 does not provide `sqlite3_set_clientdata` (3.44+).
         """
         var rc: SqliteResult = sqlite3_set_clientdata(self.unsafe_ptr(), name.as_c_string_span().ptr(), _NULL_PTR, None)
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("could not remove client data ", name))
 
     def unsafe_client_data[
@@ -1471,7 +1471,7 @@ struct Connection(Movable):
         var fn_name: String,
         n_arg: Int,
         var user_data: P,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined scalar function to a database connection.
 
@@ -1508,7 +1508,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         n_arg: Int,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined scalar function to a database connection.
 
@@ -1550,7 +1550,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes no arguments as an SQL function.
 
@@ -1582,7 +1582,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 1 argument as an SQL function.
 
@@ -1636,7 +1636,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 2 arguments as an SQL function.
 
@@ -1672,7 +1672,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 3 arguments as an SQL function.
 
@@ -1710,7 +1710,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 4 arguments as an SQL function.
 
@@ -1750,7 +1750,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 5 arguments as an SQL function.
 
@@ -1792,7 +1792,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 6 arguments as an SQL function.
 
@@ -1836,7 +1836,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 7 arguments as an SQL function.
 
@@ -1882,7 +1882,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers a Mojo function that takes 8 arguments as an SQL function.
 
@@ -1922,7 +1922,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 1 argument, from a state type and its functions.
 
@@ -1988,7 +1988,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 2 arguments, from a state type and its functions.
 
@@ -2024,7 +2024,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 3 arguments, from a state type and its functions.
 
@@ -2062,7 +2062,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 4 arguments, from a state type and its functions.
 
@@ -2102,7 +2102,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 5 arguments, from a state type and its functions.
 
@@ -2144,7 +2144,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 6 arguments, from a state type and its functions.
 
@@ -2188,7 +2188,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 7 arguments, from a state type and its functions.
 
@@ -2234,7 +2234,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Registers an aggregate function that takes 8 arguments, from a state type and its functions.
 
@@ -2275,7 +2275,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 1 argument, from a state type and its functions.
 
@@ -2346,7 +2346,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 2 arguments, from a state type and its functions.
 
@@ -2387,7 +2387,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 3 arguments, from a state type and its functions.
 
@@ -2430,7 +2430,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 4 arguments, from a state type and its functions.
 
@@ -2475,7 +2475,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 5 arguments, from a state type and its functions.
 
@@ -2522,7 +2522,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 6 arguments, from a state type and its functions.
 
@@ -2571,7 +2571,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 7 arguments, from a state type and its functions.
 
@@ -2622,7 +2622,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         *,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Registers a window function that takes 8 arguments, from a state type and its functions.
 
@@ -2672,7 +2672,7 @@ struct Connection(Movable):
         var fn_name: String,
         n_arg: Int,
         var user_data: P,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined aggregate function to a database connection.
 
@@ -2720,7 +2720,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         n_arg: Int,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SqliteError:
         """Attach a user-defined aggregate function to a database connection.
 
@@ -2770,7 +2770,7 @@ struct Connection(Movable):
         var fn_name: String,
         n_arg: Int,
         var user_data: P,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Attach a user-defined aggregate window function to a database connection.
 
@@ -2826,7 +2826,7 @@ struct Connection(Movable):
         mut self,
         var fn_name: String,
         n_arg: Int,
-        flags: FunctionFlags = FunctionFlags.UTF8 | FunctionFlags.DETERMINISTIC,
+        flags: FunctionFlags = FunctionFlags.utf8 | FunctionFlags.deterministic,
     ) raises SlightError:
         """Attach a user-defined aggregate window function to a database connection.
 
@@ -3276,7 +3276,7 @@ struct Connection(Movable):
                 existing row, or abort the apply. If it raises, the apply is aborted and the error
                 is re-raised here.
             filter: If given, only tables it accepts are changed.
-            flags: Options such as `ApplyFlags.INVERT` to undo the changeset instead.
+            flags: Options such as `ApplyFlags.invert` to undo the changeset instead.
 
         Raises:
             SqliteError: If the changeset is corrupt, SQLite fails, or a conflict handler returns
@@ -3332,7 +3332,7 @@ struct Connection(Movable):
         """
         if self._session_count > 0:
             raise SqliteError(
-                SqliteResult.MISUSE,
+                SqliteResult.misuse,
                 "cannot register a pre-update hook while a session is recording this connection",
             )
         self.db.register_preupdate_hook(callback)
@@ -3348,7 +3348,7 @@ struct Connection(Movable):
         self._preupdate_hook_registered = False
 
     def create_collation(
-        mut self, var name: String, compare: CollationCompareFn, flags: FunctionFlags = FunctionFlags.UTF8
+        mut self, var name: String, compare: CollationCompareFn, flags: FunctionFlags = FunctionFlags.utf8
     ) raises SqliteError:
         """Define a new collating sequence for use in `ORDER BY`, `COLLATE`, indexes, etc.
 
@@ -3388,7 +3388,7 @@ struct Connection(Movable):
         """
         self.raise_if_error(self.db.clear_collation_needed())
 
-    def remove_collation(mut self, name: String, flags: FunctionFlags = FunctionFlags.UTF8) raises SqliteError:
+    def remove_collation(mut self, name: String, flags: FunctionFlags = FunctionFlags.utf8) raises SqliteError:
         """Remove a previously registered collating sequence.
 
         Args:
@@ -3437,7 +3437,7 @@ struct Connection(Movable):
 
         Args:
             callback: A callback receiving an `AuthAction` and up to four subject arguments, returning an
-                `AuthResult` (`OK`, `DENY`, or `IGNORE`).
+                `AuthResult` (`ok`, `deny`, or `ignore`).
 
         Raises:
             SqliteError: If the authorizer could not be registered.
@@ -3778,7 +3778,7 @@ struct Connection(Movable):
             SqliteError: If the file can't be opened or the copy fails.
             Error: Whatever `progress` raises.
         """
-        var source = Connection.open(path, OpenFlag.READ_ONLY)
+        var source = Connection.open(path, OpenFlag.read_only)
         var backup = Backup[origin_of(self), origin_of(source)](
             Pointer(to=self), Pointer(to=source), dest_schema, "main"
         )
@@ -3827,7 +3827,7 @@ struct Connection(Movable):
             flags,
             ppBlob_ptr,
         )
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise self.decode_error(rc)
 
         guard case .some(blob) = ppBlob else:

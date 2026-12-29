@@ -16,7 +16,7 @@ from std.ffi import c_uint
 struct SerializationFlag:
     """Flags for `sqlite3_serialize`."""
 
-    comptime NO_COPY: c_uint = SQLITE_SERIALIZE_NOCOPY
+    comptime no_copy: c_uint = SQLITE_SERIALIZE_NOCOPY
     """SQLITE Serialize Flag: Return a pointer to the database's own in-memory buffer
     instead of a fresh copy. Only succeeds if the database is already entirely
     in-memory and contiguous; the caller must not free the returned pointer."""
@@ -25,11 +25,11 @@ struct SerializationFlag:
 struct DeserializationFlag:
     """Flags for `sqlite3_deserialize`. Combine them with `|`."""
 
-    comptime FREE_ON_CLOSE: c_uint = SQLITE_DESERIALIZE_FREEONCLOSE
+    comptime free_on_close: c_uint = SQLITE_DESERIALIZE_FREEONCLOSE
     """SQLITE Deserialize Flag: SQLite will call `sqlite3_free()` on the supplied
     buffer when the database connection closes."""
-    comptime RESIZEABLE: c_uint = SQLITE_DESERIALIZE_RESIZEABLE
+    comptime resizeable: c_uint = SQLITE_DESERIALIZE_RESIZEABLE
     """SQLITE Deserialize Flag: Allow SQLite to grow the buffer using
     `sqlite3_realloc64()` if the database needs to expand."""
-    comptime READ_ONLY: c_uint = SQLITE_DESERIALIZE_READONLY
+    comptime read_only: c_uint = SQLITE_DESERIALIZE_READONLY
     """SQLITE Deserialize Flag: Treat the deserialized database as read-only."""

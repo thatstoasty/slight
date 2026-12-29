@@ -445,9 +445,9 @@ struct IndexInfo:
         """
         var value: Optional[MutExternalPointer[sqlite3_value]] = None
         var rc = sqlite3_vtab_rhs_value(self.ptr, c_int(i), Pointer(to=value))
-        if rc == SqliteResult.NOT_FOUND or not value:
+        if rc == SqliteResult.not_found or not value:
             return None
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, String("sqlite3_vtab_rhs_value failed for constraint ", i))
         return ValueRef[origin_of(self)](value.value())
 
@@ -655,9 +655,9 @@ struct InValues[origin: ImmOrigin]:
         else:
             self._started = True
             rc = sqlite3_vtab_in_first(self._list, Pointer(to=value))
-        if rc == SqliteResult.DONE:
+        if rc == SqliteResult.done:
             return None
-        if rc != SqliteResult.OK:
+        if rc != SqliteResult.ok:
             raise SqliteError(rc, "could not read IN list values")
         if not value:
             return None

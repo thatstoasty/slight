@@ -366,7 +366,7 @@ def test_sqlite_calls_optional_callbacks_with_the_declared_arguments() raises:
     assert_equal(conn.one_column[String]("PRAGMA integrity_check"), "main.s flags=0")
     assert_equal(conn.one_column[Int64]("SELECT abs(value) FROM s(1, 1)"), 42)
     assert_equal(conn.one_column[Int64]("SELECT sign(value) FROM s(1, 1)"), 1)
-    assert_true(conn^.close() == SqliteResult.OK)
+    assert_true(conn^.close() == SqliteResult.ok)
     _ = module^  # SQLite uses the module until the connection closes.
 
 
@@ -427,11 +427,11 @@ def test_module_outlives_the_borrowed_connection_that_registered_it() raises:
             gs_column,
             gs_rowid,
         ]("generate_series")
-        assert_true(borrowed^.close() == SqliteResult.OK)
+        assert_true(borrowed^.close() == SqliteResult.ok)
 
     owner.execute_batch("CREATE VIRTUAL TABLE s USING generate_series")
     assert_equal(owner.one_column[Int64]("SELECT sum(value) FROM generate_series(1, 10)"), 55)
-    assert_true(owner^.close() == SqliteResult.OK)
+    assert_true(owner^.close() == SqliteResult.ok)
 
 
 def main() raises:

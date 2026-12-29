@@ -235,7 +235,7 @@ def test_flags_and_removal() raises:
     var db = Connection.open_in_memory()
     # SQLite only allows deterministic functions in an index.
     db.create_scalar_function[halve]("halve")
-    db.create_scalar_function[halve]("halve_volatile", flags=FunctionFlags.UTF8)
+    db.create_scalar_function[halve]("halve_volatile", flags=FunctionFlags.utf8)
     db.execute_batch("CREATE TABLE t (x REAL); CREATE INDEX i ON t (halve(x))")
     with assert_raises(contains="non-deterministic"):
         db.execute_batch("CREATE INDEX j ON t (halve_volatile(x))")

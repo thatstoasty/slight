@@ -81,7 +81,7 @@ def _connect[
         Error: If configuring the virtual table fails.
     """
     var conn = VTabConnection(db.db)
-    conn.config(VTabConfig.INNOCUOUS)
+    conn.config(VTabConfig.innocuous)
     return VTabConnectResult[ArrayTab](schema="CREATE TABLE x(value, pointer hidden)", vtab=ArrayTab(0))
 
 

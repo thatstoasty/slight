@@ -18,7 +18,7 @@ from slight import Row
 # ===----------------------------------------------------------------------=== #
 def test_is_locked_with_locked_sharedcache() raises:
     var db = Connection.open_in_memory()
-    assert_true(db.is_locked(SqliteResult.LOCKED_SHAREDCACHE))
+    assert_true(db.is_locked(SqliteResult.locked_sharedcache))
 
 
 # ===----------------------------------------------------------------------=== #
@@ -29,11 +29,11 @@ def test_is_locked_with_locked_sharedcache() raises:
 # ===----------------------------------------------------------------------=== #
 def test_is_locked_with_non_locked_codes() raises:
     var db = Connection.open_in_memory()
-    assert_false(db.is_locked(SqliteResult.OK))
-    assert_false(db.is_locked(SqliteResult.BUSY))
-    assert_false(db.is_locked(SqliteResult.ERROR))
-    assert_false(db.is_locked(SqliteResult.DONE))
-    assert_false(db.is_locked(SqliteResult.ROW))
+    assert_false(db.is_locked(SqliteResult.ok))
+    assert_false(db.is_locked(SqliteResult.busy))
+    assert_false(db.is_locked(SqliteResult.error))
+    assert_false(db.is_locked(SqliteResult.done))
+    assert_false(db.is_locked(SqliteResult.row))
 
 
 # ===----------------------------------------------------------------------=== #
@@ -44,8 +44,8 @@ def test_is_locked_with_non_locked_codes() raises:
 # masked to 0xFF equals SQLITE_LOCKED (6).
 # ===----------------------------------------------------------------------=== #
 def test_locked_sharedcache_result_code() raises:
-    assert_equal(Int(SqliteResult.LOCKED_SHAREDCACHE.value), 262)
-    assert_equal(Int(SqliteResult.LOCKED_SHAREDCACHE.value & 0xFF), Int(SqliteResult.LOCKED.value))
+    assert_equal(Int(SqliteResult.locked_sharedcache.value), 262)
+    assert_equal(Int(SqliteResult.locked_sharedcache.value & 0xFF), Int(SqliteResult.locked.value))
 
 
 # ===----------------------------------------------------------------------=== #
@@ -57,7 +57,7 @@ def test_locked_sharedcache_result_code() raises:
 # ===----------------------------------------------------------------------=== #
 def test_shared_cache_open() raises:
     var url = "file:sc_open_test?mode=memory&cache=shared"
-    var flags = OpenFlag.READ_WRITE | OpenFlag.URI | OpenFlag.CREATE
+    var flags = OpenFlag.read_write | OpenFlag.uri | OpenFlag.create
 
     var db1 = Connection.open(url, flags)
     db1.execute_batch("CREATE TABLE bar (x INTEGER)")
@@ -88,7 +88,7 @@ def test_shared_cache_open() raises:
 # ===----------------------------------------------------------------------=== #
 def test_shared_cache_locked() raises:
     var url = "file:shared_lock_test?mode=memory&cache=shared"
-    var flags = OpenFlag.READ_WRITE | OpenFlag.URI | OpenFlag.CREATE
+    var flags = OpenFlag.read_write | OpenFlag.uri | OpenFlag.create
 
     var db1 = Connection.open(url, flags)
     db1.execute_batch("CREATE TABLE foo (x INTEGER)")
@@ -136,7 +136,7 @@ def test_wait_for_unlock_notify_no_contention() raises:
     var rc = db.wait_for_unlock_notify()
     # We just verify it doesn't hang and returns a result code.
     assert_true(
-        rc == SqliteResult.OK or rc == SqliteResult.LOCKED or rc == SqliteResult.LOCKED_SHAREDCACHE,
+        rc == SqliteResult.ok or rc == SqliteResult.locked or rc == SqliteResult.locked_sharedcache,
         String(t"Unexpected result from wait_for_unlock_notify: {rc}"),
     )
 

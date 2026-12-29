@@ -304,9 +304,9 @@ struct Statement[conn: MutOrigin](Movable):
             SqliteError: If an error occurs during statement execution.
         """
         var r = self.stmt.step()
-        if r == SqliteResult.ROW:
+        if r == SqliteResult.row:
             return True
-        elif r == SqliteResult.DONE:
+        elif r == SqliteResult.done:
             return False
         else:
             raise self.connection[].decode_error(r)
@@ -340,10 +340,10 @@ struct Statement[conn: MutOrigin](Movable):
         var r = self.stmt.step()
         var rr = self.stmt.reset()
 
-        if r == SqliteResult.DONE:
+        if r == SqliteResult.done:
             self.connection[].raise_if_error(rr)
             return self.connection[].changes()
-        elif r == SqliteResult.ROW:
+        elif r == SqliteResult.row:
             raise ExecuteReturnedResultsError()
         else:
             raise self.connection[].decode_error(r)
@@ -1039,9 +1039,9 @@ struct Statement[conn: MutOrigin](Movable):
             var conn = Connection.open_in_memory()
             var stmt = conn.prepare("SELECT 1")
             _ = stmt.step()
-            print(stmt.get_status(StatementStatus.VM_STEP))
+            print(stmt.get_status(StatementStatus.vm_step))
             # Read and clear, so the next measurement starts from zero.
-            _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
+            _ = stmt.get_status(StatementStatus.vm_step, reset=True)
         ```
 
         Args:

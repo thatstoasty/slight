@@ -38,7 +38,7 @@ struct CSVTabBenchContext(Copyable):
 def bench_csvtab_full_scan(mut b: Bencher, context: CSVTabBenchContext) raises:
     """Full table scan: prepare a query over every column and iterate every row of `t`."""
     def do() raises {imm context}:
-        var stmt = context.connection[].prepare("SELECT id, name, value, category FROM t", PrepFlag.NONE)
+        var stmt = context.connection[].prepare("SELECT id, name, value, category FROM t", PrepFlag.none)
         for _ in stmt.query():
             pass
 
@@ -49,7 +49,7 @@ def bench_csvtab_count(mut b: Bencher, context: CSVTabBenchContext) raises:
     """COUNT(*) query: a full scan of `t`, aggregated through SQLite."""
 
     def do() raises {imm context}:
-        var stmt = context.connection[].prepare("SELECT COUNT(*) FROM t", PrepFlag.NONE)
+        var stmt = context.connection[].prepare("SELECT COUNT(*) FROM t", PrepFlag.none)
         for _ in stmt.query():
             pass
 
@@ -61,7 +61,7 @@ def bench_csvtab_filter(mut b: Bencher, context: CSVTabBenchContext) raises:
 
     def do() raises {imm context}:
         var stmt = context.connection[].prepare(
-            "SELECT id, name FROM t WHERE CAST(value AS INTEGER) > 498", PrepFlag.NONE
+            "SELECT id, name FROM t WHERE CAST(value AS INTEGER) > 498", PrepFlag.none
         )
         for _ in stmt.query():
             pass

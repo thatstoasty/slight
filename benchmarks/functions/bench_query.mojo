@@ -51,7 +51,7 @@ def bench_query_raw_rows(mut b: Bencher, conn: MutExternalPointer[Connection]) r
     """Iterate all 200 rows via `stmt.query()`, reading columns by index."""
 
     def do() raises {imm conn}:
-        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.none)
         for row in stmt.query():
             _ = row.get[Int](0)
             _ = row.get[String](1)
@@ -64,7 +64,7 @@ def bench_query_mapped(mut b: Bencher, conn: MutExternalPointer[Connection]) rai
     """Map all 200 rows into `QueryRow` via an explicit function (`query[transform]`)."""
 
     def do() raises {imm conn}:
-        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.none)
         for _ in stmt.query(_to_query_row):
             pass
 
@@ -75,7 +75,7 @@ def bench_query_typed_reflection(mut b: Bencher, conn: MutExternalPointer[Connec
     """Map all 200 rows into `QueryRow` via struct reflection (`query[T]`)."""
 
     def do() raises {imm conn}:
-        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.NONE)
+        var stmt = conn[].prepare("SELECT id, name, value FROM t", PrepFlag.none)
         for _ in stmt.query[QueryRow]():
             pass
 

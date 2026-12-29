@@ -24,25 +24,25 @@ struct FunctionFlags(TrivialRegisterPassable, Writable):
     var value: Int32
     """The integer value of the flags."""
 
-    comptime UTF8 = Self(1)
+    comptime utf8 = Self(1)
     """Specifies UTF-8 as the text encoding this SQL function prefers for its parameters."""
-    comptime UTF16LE = Self(2)
+    comptime utf16le = Self(2)
     """Specifies UTF-16 using little-endian byte order as the text encoding."""
-    comptime UTF16BE = Self(3)
+    comptime utf16be = Self(3)
     """Specifies UTF-16 using big-endian byte order as the text encoding."""
-    comptime UTF16 = Self(4)
+    comptime utf16 = Self(4)
     """Specifies UTF-16 using native byte order as the text encoding."""
-    comptime DETERMINISTIC = Self(0x000000800)
+    comptime deterministic = Self(0x000000800)
     """Means that the function always gives the same output when the input parameters are the same."""
-    comptime DIRECTONLY = Self(0x000080000)
+    comptime direct_only = Self(0x000080000)
     """Means that the function may only be invoked from top-level SQL."""
-    comptime SUBTYPE = Self(0x000100000)
+    comptime subtype = Self(0x000100000)
     """Indicates to SQLite that a function may call `sqlite3_value_subtype()` to inspect the subtypes of its arguments."""
-    comptime INNOCUOUS = Self(0x000200000)
+    comptime innocuous = Self(0x000200000)
     """Means that the function is unlikely to cause problems even if misused."""
-    comptime RESULT_SUBTYPE = Self(0x001000000)
+    comptime result_subtype = Self(0x001000000)
     """Indicates to SQLite that a function might call `sqlite3_result_subtype()` to cause a subtype to be associated with its result."""
-    comptime SELFORDER1 = Self(0x002000000)
+    comptime self_order = Self(0x002000000)
     """Indicates that the function is an aggregate that internally orders the values provided to the first argument."""
 
     def __or__(self, other: Self) -> Self:

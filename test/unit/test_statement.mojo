@@ -528,8 +528,8 @@ def test_get_status_is_zero_before_running() raises:
     var stmt = db.prepare("SELECT 1")
 
     # Counters start at zero on a freshly prepared statement.
-    assert_equal(stmt.get_status(StatementStatus.RUN), 0)
-    assert_equal(stmt.get_status(StatementStatus.VM_STEP), 0)
+    assert_equal(stmt.get_status(StatementStatus.run), 0)
+    assert_equal(stmt.get_status(StatementStatus.vm_step), 0)
 
 
 def test_get_status_counts_runs() raises:
@@ -539,14 +539,14 @@ def test_get_status_counts_runs() raises:
 
     while stmt.step():
         pass
-    assert_equal(stmt.get_status(StatementStatus.RUN), 1)
-    assert_true(stmt.get_status(StatementStatus.VM_STEP) > 0)
+    assert_equal(stmt.get_status(StatementStatus.run), 1)
+    assert_true(stmt.get_status(StatementStatus.vm_step) > 0)
 
     # Counters accumulate across executions rather than resetting per run.
     stmt.reset()
     while stmt.step():
         pass
-    assert_equal(stmt.get_status(StatementStatus.RUN), 2)
+    assert_equal(stmt.get_status(StatementStatus.run), 2)
 
 
 def test_get_status_does_not_reset() raises:
@@ -557,8 +557,8 @@ def test_get_status_does_not_reset() raises:
     while stmt.step():
         pass
 
-    var first = stmt.get_status(StatementStatus.VM_STEP)
-    var second = stmt.get_status(StatementStatus.VM_STEP)
+    var first = stmt.get_status(StatementStatus.vm_step)
+    var second = stmt.get_status(StatementStatus.vm_step)
     assert_true(first > 0)
     assert_equal(first, second)
 
@@ -571,13 +571,13 @@ def test_get_status_reset_returns_prior_value_and_clears() raises:
     while stmt.step():
         pass
 
-    var before = stmt.get_status(StatementStatus.VM_STEP)
+    var before = stmt.get_status(StatementStatus.vm_step)
     assert_true(before > 0)
 
     # Resetting reports the value it just cleared...
-    assert_equal(stmt.get_status(StatementStatus.VM_STEP, reset=True), before)
+    assert_equal(stmt.get_status(StatementStatus.vm_step, reset=True), before)
     # ...and the counter is zero afterwards.
-    assert_equal(stmt.get_status(StatementStatus.VM_STEP), 0)
+    assert_equal(stmt.get_status(StatementStatus.vm_step), 0)
 
 
 def test_get_status_reset_only_clears_the_requested_counter() raises:
@@ -588,9 +588,9 @@ def test_get_status_reset_only_clears_the_requested_counter() raises:
     while stmt.step():
         pass
 
-    _ = stmt.get_status(StatementStatus.VM_STEP, reset=True)
-    # RUN is untouched by resetting VM_STEP.
-    assert_equal(stmt.get_status(StatementStatus.RUN), 1)
+    _ = stmt.get_status(StatementStatus.vm_step, reset=True)
+    # `run` is untouched by resetting `vm_step`.
+    assert_equal(stmt.get_status(StatementStatus.run), 1)
 
 
 def test_status_reflects_query_plan() raises:
@@ -601,14 +601,14 @@ def test_status_reflects_query_plan() raises:
     var sorted_stmt = db.prepare("SELECT a FROM t ORDER BY a")
     while sorted_stmt.step():
         pass
-    assert_true(sorted_stmt.get_status(StatementStatus.SORT) > 0)
-    assert_true(sorted_stmt.get_status(StatementStatus.FULLSCAN_STEP) > 0)
+    assert_true(sorted_stmt.get_status(StatementStatus.sort) > 0)
+    assert_true(sorted_stmt.get_status(StatementStatus.fullscan_step) > 0)
 
     # A constant SELECT touches no table and needs no sort.
     var trivial = db.prepare("SELECT 1")
     _ = trivial.step()
-    assert_equal(trivial.get_status(StatementStatus.SORT), 0)
-    assert_equal(trivial.get_status(StatementStatus.FULLSCAN_STEP), 0)
+    assert_equal(trivial.get_status(StatementStatus.sort), 0)
+    assert_equal(trivial.get_status(StatementStatus.fullscan_step), 0)
 
 
 # ===----------------------------------------------------------------------=== #
@@ -1187,18 +1187,18 @@ def test_error_code_accessors() raises:
         _ = db.execute("INSERT INTO t VALUES (1, 0)")
         raise Error("expected a CHECK constraint failure")
     except:
-        assert_true(db.error_code() == SqliteResult.CONSTRAINT)
-        assert_true(db.extended_error_code() == SqliteResult.CONSTRAINT_CHECK)
-        assert_true(db.extended_error_code().primary() == SqliteResult.CONSTRAINT)
+        assert_true(db.error_code() == SqliteResult.constraint)
+        assert_true(db.extended_error_code() == SqliteResult.constraint_check)
+        assert_true(db.extended_error_code().primary() == SqliteResult.constraint)
 
 
 def test_result_code_names() raises:
-    assert_equal(String(SqliteResult.OK.name()), "SQLITE_OK")
-    assert_equal(String(SqliteResult.CONSTRAINT.name()), "SQLITE_CONSTRAINT")
+    assert_equal(String(SqliteResult.ok.name()), "SQLITE_OK")
+    assert_equal(String(SqliteResult.constraint.name()), "SQLITE_CONSTRAINT")
     assert_equal(String(SqliteResult(2067).name()), "SQLITE_CONSTRAINT_UNIQUE")
-    assert_equal(String(SqliteResult.IOERR_READ.name()), "SQLITE_IOERR_READ")
+    assert_equal(String(SqliteResult.ioerr_read.name()), "SQLITE_IOERR_READ")
     assert_equal(String(SqliteResult(12345).name()), "SQLITE_UNKNOWN")
-    assert_true(SqliteResult.BUSY_TIMEOUT.primary() == SqliteResult.BUSY)
+    assert_true(SqliteResult.busy_timeout.primary() == SqliteResult.busy)
     # `write_to` used to test SQLITE_NOTFOUND twice, so SQLITE_NOTADB was never described.
     assert_true("SQLITE_NOTADB" in String(SqliteResult(26)))
 
