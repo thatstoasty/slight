@@ -129,36 +129,61 @@ def test_query_as_type_named() raises:
     assert_equal(seen, 1)
 
 
-def test_unbound_parameters_are_null() raises:
+def test_missing_named_parameter_raises() raises:
     var db = Connection.open_in_memory()
     db.execute_batch("CREATE TABLE test (x TEXT, y TEXT)")
 
     var stmt = db.prepare("INSERT INTO test (x, y) VALUES (:x, :y)")
-    _ = stmt.execute({":x": "one"})
-    def get_value(r: Row) raises -> NoneType:
-        # Exercises the get_ref() zero-copy escape hatch.
-        match r.get_ref(0):
-            case .null():
-                return None
-            case _:
-                raise Error("Expected NULL value!")
+    with assert_raises(contains="No value given for parameter :y"):
+        _ = stmt.execute({":x": "one"})
+    # The statement can still be used, and a value from an earlier execution isn't reused.
+    _ = stmt.execute({":x": "one", ":y": "two"})
+    with assert_raises(contains="No value given for parameter :x"):
+        _ = stmt.execute({":y": "three"})
+    var empty: Dict[String, String] = {}
+    with assert_raises(contains="No value given for parameter :x"):
+        _ = stmt.execute(empty)
+    assert_equal(db.one_column[Int]("SELECT count(*) FROM test"), 1)
 
-    _ = db.one_row("SELECT y FROM test WHERE x = 'one'", get_value)
 
-
-def test_unbound_parameters_are_reused() raises:
+def test_dict_parameters() raises:
     var db = Connection.open_in_memory()
-    db.execute_batch("CREATE TABLE test (x TEXT, y TEXT)")
+    # A name used twice is one parameter.
+    assert_equal(db.one_column[Int]("SELECT :a + :a + @b", {":a": 1, "@b": 5}), 7)
+    # NULL has to be asked for.
+    var values: Dict[String, Optional[Int]] = {":a": 1, ":b": None}
+    assert_true(db.one_column[Bool]("SELECT :a = 1 AND :b IS NULL", values))
+    # Keys can be positions.
+    var positions: Dict[Int, Int] = {2: 20, 1: 1}
+    assert_equal(db.one_column[Int]("SELECT ?1 + ?2", positions), 21)
+    with assert_raises(contains="No value given for parameter ?3"):
+        _ = db.one_column[Int]("SELECT ?1 + ?2 + ?3", positions)
+    # Neither nameless parameters nor indexes out of range are ignored.
+    var one: Dict[Int, Int] = {1: 1}
+    with assert_raises(contains="No value given for parameter ?2"):
+        _ = db.one_column[Int]("SELECT ? + ?", one)
+    for index in [-1, 0, 3]:
+        var bad: Dict[Int, Int] = {1: 1, index: 1}
+        with assert_raises(contains="SQLITE_RANGE"):
+            _ = db.one_column[Int]("SELECT ?1 + ?2", bad)
 
-    var stmt = db.prepare("INSERT INTO test (x, y) VALUES (:x, :y)")
-    _ = stmt.execute({":x": "one"})
-    _ = stmt.execute({":y": "two"})
 
-    def get_value(r: Row) raises -> String:
-        return r.get[String](0)
-
-    var result = db.one_row("SELECT x FROM test WHERE y = 'two'", get_value)
-    assert_equal(result, "one")
+def test_bind_parameter_leaves_others_null() raises:
+    """Binding by hand and stepping works as in SQLite: a parameter that was never bound is NULL."""
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT :x, :y")
+    stmt.bind_parameter(1, stmt.parameter_index(":x").value())
+    assert_true(stmt.step())
+    match stmt.value_ref(0):
+        case .integer(value):
+            assert_equal(value, 1)
+        case _:
+            raise Error("Expected an INTEGER!")
+    match stmt.value_ref(1):
+        case .null():
+            pass
+        case _:
+            raise Error("Expected NULL value!")
 
 
 def test_insert() raises:
@@ -675,7 +700,7 @@ def test_mapped_rows_for_loop_stores_error() raises:
 
 def test_typed_rows_collect_raises_conversion_error() raises:
     var db = Connection.open_in_memory()
-    var stmt = db.prepare("SELECT 1 UNION ALL SELECT 'text'")
+    var stmt = db.prepare("SELECT 1 AS x UNION ALL SELECT 'text'")
     with assert_raises(contains="FromSQLError.invalid_type"):
         _ = stmt.query[T=_IntRow]().collect()
 
@@ -705,7 +730,10 @@ def test_typed_rows_destroy_fields_once() raises:
     var live = List[Int](length=1, fill=0)
     var address = Int(live.unsafe_ptr())
     var db = Connection.open_in_memory()
-    var stmt = db.prepare("SELECT ?1, 'a name too long to be stored inline', ?1, 1, ?1 UNION ALL SELECT ?1, 'b', ?1, 2, ?1")
+    var stmt = db.prepare("""
+        SELECT ?1 AS a, 'a name too long to be stored inline' AS name, ?1 AS b, 1 AS n, ?1 AS c
+        UNION ALL SELECT ?1, 'b', ?1, 2, ?1
+    """)
     var rows = stmt.query[T=_TrackedRow]([address]).collect()
     assert_equal(len(rows), 2)
     assert_equal(rows[0].name, "a name too long to be stored inline")
@@ -722,9 +750,9 @@ def test_typed_rows_failed_column_destroys_only_earlier_fields() raises:
     # Fails on the first, a middle and the last column. Destroying a field that was never written
     # would crash or make the count negative; skipping one that was would leave it positive.
     for sql in [
-        "SELECT 'bad', 'a name too long to be stored inline', ?1, 1, ?1",
-        "SELECT ?1, 'a name too long to be stored inline', ?1, 'bad', ?1",
-        "SELECT ?1, 'a name too long to be stored inline', ?1, 1, 'bad'",
+        "SELECT 'bad' AS a, 'a name too long to be stored inline' AS name, ?1 AS b, 1 AS n, ?1 AS c",
+        "SELECT ?1 AS a, 'a name too long to be stored inline' AS name, ?1 AS b, 'bad' AS n, ?1 AS c",
+        "SELECT ?1 AS a, 'a name too long to be stored inline' AS name, ?1 AS b, 1 AS n, 'bad' AS c",
     ]:
         var stmt = db.prepare(sql)
         with assert_raises(contains="FromSQLError.invalid_type"):
@@ -732,6 +760,65 @@ def test_typed_rows_failed_column_destroys_only_earlier_fields() raises:
         assert_equal(live[0], 0)
     # Reading through `live` here keeps the counter allocated until every row is gone.
     assert_equal(len(live), 1)
+
+
+struct _Name(Copyable):
+    var first: String
+    var last: String
+
+
+struct _CaseClash(Movable):
+    var x: Int
+    var X: Int
+
+
+def test_typed_rows_match_columns_by_name() raises:
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE p (LAST TEXT, First TEXT); INSERT INTO p VALUES ('Lovelace', 'Ada'), ('Hopper', 'Grace')")
+    var stmt = db.prepare("SELECT * FROM p")
+    var names = stmt.query[_Name]().collect()
+    assert_equal(len(names), 2)
+    assert_equal(names[0].first, "Ada")
+    assert_equal(names[0].last, "Lovelace")
+    assert_equal(names[1].first, "Grace")
+    assert_equal(names[1].last, "Hopper")
+
+
+def test_typed_rows_column_mismatch_raises() raises:
+    var db = Connection.open_in_memory()
+    var stmt = db.prepare("SELECT 'Ada' AS first, 'Lovelace' AS surname")
+    with assert_raises(contains="No column named 'last'"):
+        _ = stmt.query[_Name]().collect()
+    with assert_raises(contains="first, surname"):
+        _ = stmt.query[_Name]().collect()
+    # A repeated column name leaves another field without a column.
+    stmt = db.prepare("SELECT 'Ada' AS first, 'Bob' AS first")
+    with assert_raises(contains="No column named 'last'"):
+        _ = stmt.query[_Name]().collect()
+    stmt = db.prepare("SELECT 'Ada' AS first")
+    with assert_raises(contains="Field count mismatch"):
+        _ = stmt.query[_Name]().collect()
+    stmt = db.prepare("SELECT 1 AS x, 2 AS X")
+    with assert_raises(contains="matches more than one field"):
+        _ = stmt.query[_CaseClash]().collect()
+
+
+def test_typed_rows_match_columns_after_schema_change() raises:
+    """SQLite recompiles `SELECT *` when the table changes, which can reorder its columns."""
+    var db = Connection.open_in_memory()
+    db.execute_batch("CREATE TABLE p (first TEXT, last TEXT); INSERT INTO p VALUES ('Ada', 'Lovelace')")
+    comptime swap = (
+        "DROP TABLE p; CREATE TABLE p (last TEXT, first TEXT); INSERT INTO p VALUES ('Hopper', 'Grace')"
+    )
+    var stmt = db.prepare("SELECT * FROM p")
+    var rows = stmt.query[_Name]()
+    assert_equal(rows.next().value().first, "Ada")
+    assert_false(Bool(rows.next()))
+    db.execute_batch(swap)
+    rows.reset()
+    var name = rows.next().value().copy()
+    assert_equal(name.first, "Grace")
+    assert_equal(name.last, "Hopper")
 
 
 def test_statement_reusable_after_early_exit() raises:

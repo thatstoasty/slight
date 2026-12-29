@@ -1,5 +1,5 @@
 """Params trait for binding parameter values to prepared statements."""
-from slight.bind import BindIndex
+from slight.bind import BindIndex, BindIndexError
 from slight.error import BindError
 from slight.statement import Statement
 from slight.types.to_sql import ToSQL
@@ -221,14 +221,14 @@ __extension Array(Params):
 
 __extension Dict(Params):
     def bind[origin: MutOrigin, //](self, mut stmt: Statement[origin]) raises BindError:
-        """Binds the parameters to the given statement.
+        """Binds each value to the parameter its key names. Every parameter needs a value; use None for NULL.
 
         Args:
             self: Temporary docstring due to extension bug.
             stmt: The statement to bind the parameters to.
 
         Raises:
-            InvalidParameterCountError: If the number of parameters given doesn't match the statement.
+            BindIndexError: If a key isn't a parameter of the statement, or a parameter has no value.
         """
         comptime assert conforms_to(
             Self.K, BindIndex
@@ -251,8 +251,18 @@ __extension Dict(Params):
             element_conforms_to="ToSQL",
         ]()
 
+        var expected = Int(stmt.bind_parameter_count())
+        var bound = List[Bool](length=expected, fill=False)
         for kv in self.items():
-            stmt.bind_parameter(kv.value, kv.key.bind_idx(stmt))
+            var index = kv.key.bind_idx(stmt)
+            stmt.bind_parameter(kv.value, index)  # Raises if the index is out of range.
+            bound[Int(index) - 1] = True
+
+        # Without this, a parameter left out would silently be NULL, or keep the value of an earlier execution.
+        for i in range(expected):
+            if not bound[i]:
+                var name = stmt.parameter_name(UInt(i + 1))
+                raise BindIndexError(t"No value given for parameter {name.or_else(String('?', i + 1))}")
 
 
 __extension Tuple(Params):

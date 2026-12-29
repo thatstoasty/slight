@@ -822,6 +822,9 @@ def _deinit_leading_fields[T: AnyType](mut target: T, count: Int):
 struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](FallibleIterator):
     """An iterator that converts each row into the struct `T`, field by field.
 
+    Each field is read from the column with the same name, ignoring ASCII case, in whatever order the query
+    returns them. The query must return exactly one column per field.
+
     Errors from stepping the statement or converting a column are raised by
     `next()` and `collect()`. A `for` loop stops on the first error instead;
     see `Rows` for how to check for it afterwards.
@@ -837,6 +840,8 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
 
     var rows: Rows[Self.conn, Self.statement]
     """The underlying rows."""
+    var _columns: List[Int]
+    """The column each field of `T` is read from, in field order. Empty until the first row is converted."""
 
     def __init__(out self, var rows: Rows[Self.conn, Self.statement]):
         """Initializes a new TypedRows iterator.
@@ -845,38 +850,78 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
             rows: The underlying rows to convert.
         """
         self.rows = rows^
+        self._columns = []
 
     @staticmethod
-    def _transform(row: Row[Self.conn, Self.statement]) raises SlightError -> Self.T:
-        """Transforms a Row into the target type T.
+    def _match_columns(stmt: Statement[Self.conn]) raises SlightError -> List[Int]:
+        """Finds the column each field of `T` is read from, by name.
 
         Args:
-            row: The Row to transform.
+            stmt: The statement whose columns to match.
 
         Returns:
-            The transformed value of type T.
+            The column indexes, in field order.
 
         Raises:
-            RowTransformError: If the transformation fails.
-            InvalidColumnIndexError: If the column index is out of bounds.
-            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
-            ColumnConversionError: If the column value cannot be converted to type `S`.
+            RowTransformError: If the columns and the fields don't match one to one.
         """
         comptime r = reflect[Self.T]
         comptime assert r.is_struct(), "TypedRows can only transform to struct types."
 
         comptime field_count = r.field_count()
         comptime field_names = r.field_names()
-        comptime field_types = r.field_types()
 
-        var column_count = row.stmt[].column_count()
-        if field_count != Int(column_count):
+        var column_count = Int(stmt.column_count())
+        if field_count != column_count:
             raise RowTransformError(
                 (
                     t"Field count mismatch: struct '{r.name()}' has {Int(field_count)} fields, but query"
-                    t" returned {Int(column_count)} columns."
+                    t" returned {column_count} columns."
                 ),
             )
+
+        var columns = List[Int](capacity=field_count)
+        comptime for i in range(field_count):
+            comptime field_name = field_names[i]
+            var column: Int
+            try:
+                column = Int(stmt.column_index(field_name))
+            except:
+                raise RowTransformError(
+                    (
+                        t"No column named '{field_name}' for that field of struct '{r.name()}'. The query returned:"
+                        t" {', '.join(stmt.column_names())}. Rename a column with `AS`."
+                    ),
+                )
+            # Only possible if two field names differ by case alone. As the counts are equal, every column is
+            # used exactly once if none is used twice.
+            if column in columns:
+                raise RowTransformError(
+                    t"Column '{field_name}' matches more than one field of struct '{r.name()}'.",
+                )
+            columns.append(column)
+        return columns^
+
+    @staticmethod
+    def _transform(row: Row[Self.conn, Self.statement], columns: List[Int]) raises SlightError -> Self.T:
+        """Transforms a Row into the target type T.
+
+        Args:
+            row: The Row to transform.
+            columns: The column to read each field from, in field order.
+
+        Returns:
+            The transformed value of type T.
+
+        Raises:
+            InvalidColumnIndexError: If the column index is out of bounds.
+            SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
+            ColumnConversionError: If the column value cannot be converted to type `S`.
+        """
+        comptime r = reflect[Self.T]
+        comptime field_count = r.field_count()
+        comptime field_names = r.field_names()
+        comptime field_types = r.field_types()
 
         # Write each field straight into uninitialized storage, so `T` needs no default constructor.
         # If a column fails, only the fields already written may be destroyed.
@@ -895,7 +940,7 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
 
                 comptime FieldType = downcast[field_type, MoveDestructible]
                 ref field = __struct_field_ref(i, slot.unsafe_assume_init())
-                Pointer(to=field).unsafe_bitcast[FieldType]().unsafe_write(row.get[FieldType](i))
+                Pointer(to=field).unsafe_bitcast[FieldType]().unsafe_write(row.get[FieldType](columns[i]))
                 initialized = i + 1
         except e:
             _deinit_leading_fields(slot.unsafe_assume_init(), initialized)
@@ -941,7 +986,11 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
             SqliteError: If SQLite fails to produce the column's text or blob data (out of memory).
             ColumnConversionError: If the column value cannot be converted to type `S`.
         """
-        return Self._transform(Row[Self.conn, Self.statement](self.rows.stmt))
+        # SQLite can recompile the statement on its first step, which can change its columns, so they are matched
+        # after that step rather than when these rows are created.
+        if not self._columns:
+            self._columns = Self._match_columns(self.rows.stmt[])
+        return Self._transform(Row[Self.conn, Self.statement](self.rows.stmt), self._columns)
 
     def _set_error(mut self, var error: SlightError):
         """Stores the error that ended a `for` loop.
@@ -962,6 +1011,7 @@ struct TypedRows[conn: MutOrigin, statement: MutOrigin, T: MoveDestructible](Fal
     def reset(mut self):
         """Resets the statement so iteration starts again from the first row."""
         self.rows.reset()
+        self._columns.clear()
 
     def __iter__(mut self) -> BorrowedIterator[Self, origin_of(self)]:
         """Returns an iterator that borrows these rows.

@@ -302,7 +302,7 @@ def main() raises:
         print("No user with that id")
 ```
 
-Note: `query[T]()` fills the struct's fields in declaration order from the row's columns, so the query must return exactly one column per field. Every field must implement `FromSQL`, and the struct doesn't need a default constructor.
+Note: `query[T]()` fills each field of the struct from the column with the same name, ignoring case, whatever order the columns are in. The query must return exactly one column per field, so name expressions with `AS`, e.g. `count(*) AS total`. A field without a column raises a `RowTransformError`. Every field must implement `FromSQL`, and the struct doesn't need a default constructor.
 
 ### Cursors (experimental)
 
@@ -1758,6 +1758,7 @@ def main() raises:
 - Elements are bound in iteration order. Yielding too many or too few raises `InvalidParameterCountError`.
 - If the type also implements `Params`, that is used instead.
 - An `IterableOwned` that isn't `Iterable` is copied, because iterating over it consumes it.
+- A `Dict` must have a value for every parameter. Leaving one out raises a `BindIndexError` that names it; to bind NULL, give it an empty `Optional`.
 - An `Optional` is always one parameter, even though it is iterable: an empty one binds NULL. A bare `None` doesn't compile; use `(None,)`.
 
 ## More Examples

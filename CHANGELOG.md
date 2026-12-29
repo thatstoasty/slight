@@ -55,6 +55,12 @@ Requires Mojo 1.3.0.
 
 #### Breaking
 
+- **`query[T]()` and `as_type[T]()` fill each field from the column with the same name**, ignoring case, instead of
+  by position. Columns in a different order than the fields used to be swapped silently. A field without a column
+  of its name now raises `RowTransformError`: rename the column with `AS`, e.g. `SELECT count(*) AS total`.
+- **A `Dict` of parameters must have a value for every parameter of the statement.** One that was left out used to be
+  NULL, or keep its value from an earlier execution; now it raises `BindIndexError`, which names it. To bind NULL,
+  use an empty `Optional`.
 - Reading a number too large for `Float16` or `Float32` raises `FromSQLError` instead of returning infinity.
 - **`with db.transaction() as tx:` and `with db.savepoint() as sp:` now commit when the block ends without an
   error**, including by `return` or `break`. They used to roll back unless you called `commit()`. The compiler
